@@ -38,6 +38,8 @@ export const fetchStoreProducts = async (params?: {
   page?: number;
   limit?: number;
   discounted?: boolean;
+  readyStock?: boolean;
+  preOrder?: boolean;
 }) => {
   const query = {
     search: params?.search ?? params?.q,
@@ -50,6 +52,8 @@ export const fetchStoreProducts = async (params?: {
     page: params?.page,
     limit: params?.limit,
     discounted: params?.discounted,
+    readyStock: params?.readyStock,
+    preOrder: params?.preOrder,
   };
   const { data } = await api.get<StoreProductsResponse>("/store/products", { params: query });
   return normalizeStorefrontProductsResponse(data);

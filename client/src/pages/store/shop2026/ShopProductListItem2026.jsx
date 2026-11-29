@@ -2,6 +2,7 @@ import {
   Heart,
   MapPin,
   Star,
+  Store,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -130,7 +131,8 @@ export default function ShopProductListItem2026({
   }, [card.soldCount, card.reviewCount, isIndo]);
 
   const ratingValue = Number(card.rating || 0).toFixed(1);
-  const storeBadge = card.storeName && card.storeName !== "Local store" ? "Star" : "TP";
+  const storeName =
+    card.storeName && card.storeName !== "Local store" ? card.storeName : "TP Preneurs";
 
   return (
     <article className="tp-shopee-list-item">
@@ -160,17 +162,20 @@ export default function ShopProductListItem2026({
 
         <div className="tp-shopee-list-item__content">
           <div className="tp-shopee-list-item__header">
-            <h3 className="tp-shopee-list-item__title">
-              <span className="tp-shopee-inline-pill">{storeBadge}</span>
-              {card.name}
-            </h3>
+            <div style={{ minWidth: 0 }}>
+              <div className="tp-shopee-card__store" style={{ marginBottom: 3 }}>
+                <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{storeName}</span>
+              </div>
+              <h3 className="tp-shopee-list-item__title">{card.name}</h3>
+            </div>
             <button
               type="button"
               className={`tp-shopee-list-item__wishlist ${isWishlisted ? "is-active" : ""}`}
               onClick={handleWishlistClick}
               aria-label={`${isWishlisted ? "Remove" : "Add"} wishlist`}
             >
-              <Heart className={`w-4 h-4 ${isWishlisted ? "fill-red-500 text-red-500" : "text-slate-400"}`} />
+              <Heart className={`w-4 h-4 ${isWishlisted ? "fill-red-500 text-red-500" : "tp-shopee-heart-idle"}`} />
             </button>
           </div>
 

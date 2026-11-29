@@ -64,6 +64,8 @@ export const useProducts = ({
   page,
   limit,
   discounted,
+  readyStock,
+  preOrder,
   enabled = true,
   keepPreviousData = true,
   staleTime = 1000 * 30,
@@ -85,6 +87,8 @@ export const useProducts = ({
       page || 1,
       limit || 12,
       discounted ? "discounted" : "",
+      readyStock ? "readyStock" : "",
+      preOrder ? "preOrder" : "",
     ],
     queryFn: () =>
       fetchProducts({
@@ -98,6 +102,8 @@ export const useProducts = ({
         page,
         limit,
         discounted,
+        readyStock,
+        preOrder,
       }),
     placeholderData: keepPreviousData ? prevData : undefined,
     enabled,

@@ -191,6 +191,9 @@ export default function StoreShopPage2026() {
   const minPrice = toNonNegativeNumber(searchParams.get("minPrice"));
   const maxPrice = toNonNegativeNumber(searchParams.get("maxPrice"));
   const minRating = toNonNegativeNumber(searchParams.get("minRating"));
+  const readyStock = searchParams.get("readyStock") === "true" || searchParams.get("readyStock") === "1";
+  const discounted = searchParams.get("discounted") === "true" || searchParams.get("discounted") === "1";
+  const preOrder = searchParams.get("preOrder") === "true" || searchParams.get("preOrder") === "1";
   const requestedSort = searchParams.get("sort") || "featured";
   const sort = SHOP_SORT_OPTIONS.some((option) => option.value === requestedSort) ? requestedSort : "featured";
   const page = toPositiveInteger(searchParams.get("page"), 1);
@@ -221,6 +224,10 @@ export default function StoreShopPage2026() {
       if (hasOwn(next, key)) assign(key, next[key]);
     });
 
+    ["readyStock", "discounted", "preOrder"].forEach((key) => {
+      if (hasOwn(next, key)) assign(key, next[key] ? "true" : "");
+    });
+
     if (hasOwn(next, "sort")) assign("sort", next.sort === "featured" ? "" : next.sort);
     if (hasOwn(next, "page")) assign("page", Math.max(1, Number(next.page) || 1));
     else if (resetPage) assign("page", 1);
@@ -236,12 +243,15 @@ export default function StoreShopPage2026() {
     minPrice: minPrice ?? undefined,
     maxPrice: maxPrice ?? undefined,
     minRating: minRating ?? undefined,
+    readyStock: readyStock || undefined,
+    discounted: discounted || undefined,
+    preOrder: preOrder || undefined,
     sort,
     page,
     limit,
     enabled: true,
     keepPreviousData: true,
-  }), [category, limit, maxPrice, minPrice, minRating, page, query, sort]);
+  }), [category, discounted, limit, maxPrice, minPrice, minRating, page, preOrder, query, readyStock, sort]);
 
   const categoriesQuery = useCategories({ parentsOnly: true });
   const productsQuery = useProducts(productParams);
@@ -270,6 +280,9 @@ export default function StoreShopPage2026() {
   const activeFilters = [
     query ? { key: "q", label: isIndo ? `Cari: ${query}` : `Search: ${query}` } : null,
     category ? { key: "category", label: activeCategoryName } : null,
+    readyStock ? { key: "readyStock", label: isIndo ? "Siap Kirim" : "Ready Stock" } : null,
+    discounted ? { key: "discounted", label: isIndo ? "Promo Diskon" : "On Sale" } : null,
+    preOrder ? { key: "preOrder", label: "Pre-Order" } : null,
     minPrice !== null || maxPrice !== null
       ? { key: "price", label: isIndo ? `Rp ${minPrice ?? 0} - Rp ${maxPrice ?? "Maks"}` : `Rp ${minPrice ?? 0} - Rp ${maxPrice ?? "Max"}` }
       : null,
@@ -278,7 +291,7 @@ export default function StoreShopPage2026() {
 
   const clearAll = () => {
     const params = new URLSearchParams(searchParams);
-    ["q", "query", "search", "category", "minPrice", "maxPrice", "minRating", "sort", "page"].forEach((key) => {
+    ["q", "query", "search", "category", "minPrice", "maxPrice", "minRating", "readyStock", "discounted", "preOrder", "sort", "page"].forEach((key) => {
       params.delete(key);
     });
     setSearchParams(params, { replace: true });
@@ -320,19 +333,26 @@ export default function StoreShopPage2026() {
     );
   };
 
-  const filters = (
+  const renderFilters = (showCategories) => (
     <ShopFilters2026
       categories={categories}
       activeCategory={category}
       minPrice={minPrice ?? ""}
       maxPrice={maxPrice ?? ""}
       minRating={minRating ?? ""}
+      readyStock={readyStock}
+      discounted={discounted}
+      preOrder={preOrder}
+      showCategories={showCategories}
       onCategoryChange={(value) => {
         commit({ category: value });
       }}
       onPriceChange={(minimum, maximum) => commit({ minPrice: minimum, maxPrice: maximum })}
       onRatingChange={(value) => {
         commit({ minRating: value });
+      }}
+      onToggleFilter={(key, nextVal) => {
+        commit({ [key]: nextVal });
       }}
       onClear={clearAll}
       onApply={() => setFiltersOpen(false)}
@@ -354,7 +374,11 @@ export default function StoreShopPage2026() {
         {/* Compact Search Header */}
         <ShopHero2026
           query={query}
+          readyStock={readyStock}
+          discounted={discounted}
           onSearch={(value) => commit({ q: value })}
+          onToggleReadyStock={() => commit({ readyStock: !readyStock })}
+          onToggleDiscounted={() => commit({ discounted: !discounted })}
           shopConfig={shopConfig}
         />
 
@@ -367,9 +391,9 @@ export default function StoreShopPage2026() {
 
         {/* Main Catalog with Desktop Sidebar & Results */}
         <div className="tp-shopee-layout">
-          {/* Desktop Left Filter Sidebar */}
+          {/* Desktop Left Filter Sidebar (categories hidden since top rail displays them clearly) */}
           <aside className="tp-shopee-sidebar">
-            {filters}
+            {renderFilters(false)}
           </aside>
 
           {/* Catalog Results Column */}
@@ -487,7 +511,7 @@ export default function StoreShopPage2026() {
                 <X className="w-5 h-5" />
               </button>
             </header>
-            {filters}
+            {renderFilters(true)}
           </div>
         </div>
       )}

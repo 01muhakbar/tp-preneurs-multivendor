@@ -122,8 +122,10 @@ export default function ShopQuickViewModal2026({ card, onClose, onAdd, onBuyNow 
               {detail.discount > 0 ? <span className="tp-product-card__discount">-{detail.discount}%</span> : null}
             </div>
             <div className="tp-shop-modal__content">
-              <p className="text-xs text-[#fe6f05] font-semibold">{detail.category}</p>
-              <h2 id="tp-quick-view-title" className="text-lg font-bold text-white">{detail.name}</h2>
+              <p className="text-xs text-[#fe6f05] font-semibold">
+                {detail.category} {detail.storeName && detail.storeName !== "Local store" ? `• ${detail.storeName}` : ""}
+              </p>
+              <h2 id="tp-quick-view-title" className="text-lg font-bold text-slate-900 dark:text-white">{detail.name}</h2>
               <div className="tp-product-card__rating">
                 <span className="tp-shop-stars">
                   {Array.from({ length: 5 }, (_, index) => <Star key={index} className={index < Math.round(detail.rating) ? "is-filled" : ""} />)}

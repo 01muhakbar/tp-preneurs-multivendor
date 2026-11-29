@@ -30,9 +30,14 @@ export default function ShopFilters2026({
   minPrice = "",
   maxPrice = "",
   minRating = "",
+  readyStock = false,
+  discounted = false,
+  preOrder = false,
+  showCategories = true,
   onCategoryChange,
   onPriceChange,
   onRatingChange,
+  onToggleFilter,
   onClear,
   onApply,
 }) {
@@ -125,44 +130,86 @@ export default function ShopFilters2026({
       </div>
 
       <div className="tp-shopee-filters__body">
-        {/* Category section as chips */}
+        {/* Category section only when explicitly shown (e.g. mobile drawer) */}
+        {showCategories ? (
+          <section className="tp-shopee-filters__group">
+            <h3 className="tp-shopee-filters__group-title">
+              {isIndo ? "Kategori" : "Categories"}
+            </h3>
+            <div className="tp-shopee-chips-grid">
+              <button
+                type="button"
+                className={`tp-shopee-filter-chip ${!activeCategory ? "is-selected" : ""}`}
+                onClick={() => {
+                  onCategoryChange("");
+                  if (onApply) onApply();
+                }}
+              >
+                {isIndo ? "Semua" : "All"}
+              </button>
+              {categories.slice(0, 12).map((cat) => {
+                const value = getShopCategoryValue(cat);
+                const rawLabel = readShopText(cat?.name, cat?.title, value);
+                const normalizedKey = rawLabel.toLowerCase().trim();
+                const label =
+                  !isIndo && CATEGORY_TRANSLATIONS[normalizedKey]
+                    ? CATEGORY_TRANSLATIONS[normalizedKey]
+                    : rawLabel;
+                const isSelected = activeCategory === value;
+                return (
+                  <button
+                    key={`filter-cat-${value}`}
+                    type="button"
+                    className={`tp-shopee-filter-chip ${isSelected ? "is-selected" : ""}`}
+                    onClick={() => {
+                      onCategoryChange(isSelected ? "" : value);
+                      if (onApply) onApply();
+                    }}
+                  >
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ) : null}
+
+        {/* Availability & Promo Filters synced with Seller & Admin catalog states */}
         <section className="tp-shopee-filters__group">
           <h3 className="tp-shopee-filters__group-title">
-            {isIndo ? "Kategori" : "Categories"}
+            {isIndo ? "Ketersediaan & Promo" : "Availability & Deals"}
           </h3>
           <div className="tp-shopee-chips-grid">
             <button
               type="button"
-              className={`tp-shopee-filter-chip ${!activeCategory ? "is-selected" : ""}`}
+              className={`tp-shopee-filter-chip ${readyStock ? "is-selected" : ""}`}
               onClick={() => {
-                onCategoryChange("");
+                onToggleFilter?.("readyStock", !readyStock);
                 if (onApply) onApply();
               }}
             >
-              {isIndo ? "Semua" : "All"}
+              {isIndo ? "Siap Kirim" : "Ready Stock"}
             </button>
-            {categories.slice(0, 12).map((cat) => {
-              const value = getShopCategoryValue(cat);
-              const rawLabel = readShopText(cat?.name, cat?.title, value);
-              const normalizedKey = rawLabel.toLowerCase().trim();
-              const label = !isIndo && CATEGORY_TRANSLATIONS[normalizedKey]
-                ? CATEGORY_TRANSLATIONS[normalizedKey]
-                : rawLabel;
-              const isSelected = activeCategory === value;
-              return (
-                <button
-                  key={`filter-cat-${value}`}
-                  type="button"
-                  className={`tp-shopee-filter-chip ${isSelected ? "is-selected" : ""}`}
-                  onClick={() => {
-                    onCategoryChange(isSelected ? "" : value);
-                    if (onApply) onApply();
-                  }}
-                >
-                  <span>{label}</span>
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              className={`tp-shopee-filter-chip ${discounted ? "is-selected" : ""}`}
+              onClick={() => {
+                onToggleFilter?.("discounted", !discounted);
+                if (onApply) onApply();
+              }}
+            >
+              {isIndo ? "Promo Diskon" : "On Sale"}
+            </button>
+            <button
+              type="button"
+              className={`tp-shopee-filter-chip ${preOrder ? "is-selected" : ""}`}
+              onClick={() => {
+                onToggleFilter?.("preOrder", !preOrder);
+                if (onApply) onApply();
+              }}
+            >
+              Pre-Order
+            </button>
           </div>
         </section>
 

@@ -4,20 +4,28 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Search,
   Sparkles,
+  Tag,
   X,
   Zap,
 } from "lucide-react";
 import { fetchStoreProducts } from "../../../api/storeProducts.ts";
 
 const DEFAULT_POPULAR_FALLBACK = [
-  "Dapoer D'Sayang",
-  "White Florist",
-  "Picturestic",
-  "Reparasi Kursi",
   "Kreasi Singkong",
+  "Game Interaktif",
+  "Pena Keluarga",
+  "Modul Matematika",
 ];
 
-export default function ShopHero2026({ query, onSearch, shopConfig }) {
+export default function ShopHero2026({
+  query,
+  readyStock = false,
+  discounted = false,
+  onSearch,
+  onToggleReadyStock,
+  onToggleDiscounted,
+  shopConfig,
+}) {
   const { i18n } = useTranslation();
   const [draft, setDraft] = useState(query || "");
 
@@ -179,15 +187,15 @@ export default function ShopHero2026({ query, onSearch, shopConfig }) {
     <div className="tp-shop-search-header">
       {/* Banner Hero Header when title or eyebrow or image is configured */}
       {shopConfig !== null && (
-        <div className="tp-shop-hero-banner-inner mb-2 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="tp-shop-hero-banner-inner mb-1 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="space-y-1">
             {eyebrowText ? (
-              <span className="inline-block rounded-full bg-[#fe6f05]/15 border border-[#fe6f05]/30 px-2.5 py-0.5 text-[10px] font-bold text-orange-400 uppercase tracking-wider">
+              <span className="inline-block rounded-full bg-[#fe6f05]/12 border border-[#fe6f05]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#c2410c] dark:text-orange-400 uppercase tracking-wider">
                 {eyebrowText}
               </span>
             ) : null}
             {titleText ? (
-              <h1 className="text-base sm:text-xl font-black text-white tracking-tight">
+              <h1 className="text-base sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
                 {titleText}{" "}
                 {titleAccentText ? (
                   <span className="text-[#fe6f05]">{titleAccentText}</span>
@@ -195,13 +203,13 @@ export default function ShopHero2026({ query, onSearch, shopConfig }) {
               </h1>
             ) : null}
             {descriptionText ? (
-              <p className="text-xs text-slate-300 max-w-xl line-clamp-2">
+              <p className="text-xs text-slate-600 dark:text-slate-300 max-w-xl line-clamp-2">
                 {descriptionText}
               </p>
             ) : null}
           </div>
           {shopConfig?.imageDataUrl ? (
-            <div className="h-16 w-28 shrink-0 overflow-hidden rounded-xl border border-white/10 hidden sm:block">
+            <div className="h-16 w-28 shrink-0 overflow-hidden rounded-xl border border-slate-200 dark:border-white/10 hidden sm:block">
               <img
                 src={shopConfig.imageDataUrl}
                 alt={titleText || "Shop header banner"}
@@ -240,26 +248,36 @@ export default function ShopHero2026({ query, onSearch, shopConfig }) {
         </button>
       </form>
 
-      {/* Quick popular chips */}
+      {/* Quick popular & status chips */}
       <div className="tp-shop-search-chips tp-shop-scrollbar-hidden" aria-label="Popular searches">
         <span className="tp-shop-chip-label">
           <Sparkles className="w-3.5 h-3.5 text-[#fe6f05]" />
-          <span>{isIndo ? "Populer:" : "Popular:"}</span>
+          <span>{isIndo ? "Cepat:" : "Quick:"}</span>
         </span>
         <button
           type="button"
-          className="tp-shop-chip tp-shop-chip--instant"
-          onClick={() => handleSelectSearch("Singkong")}
+          className={`tp-shop-chip tp-shop-chip--instant ${readyStock ? "is-active" : ""}`}
+          onClick={() => onToggleReadyStock?.()}
+          aria-pressed={readyStock}
         >
-          <Zap className="w-3 h-3 text-[#fe6f05]" />
-          <span>{isIndo ? "Siap Kirim" : "Fast Delivery"}</span>
+          <Zap className="w-3 h-3" />
+          <span>{isIndo ? "Siap Kirim" : "Ready Stock"}</span>
+        </button>
+        <button
+          type="button"
+          className={`tp-shop-chip tp-shop-chip--instant ${discounted ? "is-active" : ""}`}
+          onClick={() => onToggleDiscounted?.()}
+          aria-pressed={discounted}
+        >
+          <Tag className="w-3 h-3" />
+          <span>{isIndo ? "Promo" : "Promo"}</span>
         </button>
         {popularSearches.map((term) => (
           <button
             key={term}
             type="button"
             className={`tp-shop-chip ${query === term ? "is-active" : ""}`}
-            onClick={() => handleSelectSearch(term)}
+            onClick={() => handleSelectSearch(query === term ? "" : term)}
           >
             {term}
           </button>

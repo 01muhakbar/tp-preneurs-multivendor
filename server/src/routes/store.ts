@@ -1514,6 +1514,9 @@ router.get(
       const minRatingParam = Number(req.query.minRating);
       const sortParam = String(req.query.sort || "featured").trim().toLowerCase();
       const discountedOnly = parseBool(req.query.discounted) === true;
+      const readyStockOnly =
+        parseBool(req.query.readyStock ?? req.query.inStock) === true;
+      const preOrderOnly = parseBool(req.query.preOrder) === true;
       const storeSlug = normalizeStoreSlug(req.query.storeSlug);
       const hasMinPrice = Number.isFinite(minPriceParam) && minPriceParam >= 0;
       const hasMaxPrice = Number.isFinite(maxPriceParam) && maxPriceParam >= 0;
@@ -1530,7 +1533,30 @@ router.get(
 
       const where: any = buildPublicProductWhere();
       if (search) {
-        where.name = { [Op.like]: `%${search}%` };
+        const likeSearch = `%${search}%`;
+        where[Op.or] = [
+          { name: { [Op.like]: likeSearch } },
+          { sku: { [Op.like]: likeSearch } },
+          { "$store.name$": { [Op.like]: likeSearch } },
+          { "$category.name$": { [Op.like]: likeSearch } },
+        ];
+      }
+
+      if (readyStockOnly) {
+        where[Op.and] = [
+          ...(Array.isArray(where[Op.and]) ? where[Op.and] : []),
+          { stock: { [Op.gt]: 0 } },
+          {
+            [Op.or]: [{ preOrder: false }, { preOrder: null }],
+          },
+        ];
+      }
+
+      if (preOrderOnly) {
+        where[Op.and] = [
+          ...(Array.isArray(where[Op.and]) ? where[Op.and] : []),
+          { preOrder: true },
+        ];
       }
 
       if (hasMinPrice || hasMaxPrice) {

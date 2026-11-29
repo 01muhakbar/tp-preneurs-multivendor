@@ -2,6 +2,7 @@ import {
   Heart,
   MapPin,
   Star,
+  Store,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -135,7 +136,15 @@ export default function ShopProductCard2026({
   }, [card.soldCount, card.reviewCount, isIndo]);
 
   const ratingValue = Number(card.rating || 0).toFixed(1);
-  const storeBadge = card.storeName && card.storeName !== "Local store" ? "Star" : "TP";
+  const storeName =
+    card.storeName && card.storeName !== "Local store" ? card.storeName : "TP Preneurs";
+  const statusTag = !card.isPurchasable
+    ? (isIndo ? "Tidak Tersedia" : card.purchaseLabel || "Unavailable")
+    : card.isDigital
+      ? (isIndo ? "Produk Digital" : "Digital")
+      : card.preOrder
+        ? (card.preorderDays ? `Pre-Order ${card.preorderDays}h` : "Pre-Order")
+        : null;
 
   return (
     <article className="tp-shopee-card">
@@ -160,6 +169,23 @@ export default function ShopProductCard2026({
             </div>
           )}
 
+          {/* Top-left Status / Digital / Pre-Order Badge */}
+          {statusTag ? (
+            <div className="tp-shopee-card__badges-corner">
+              <span
+                className={`tp-shopee-badge-status ${
+                  !card.isPurchasable
+                    ? "is-muted"
+                    : card.isDigital
+                      ? "is-digital"
+                      : "is-preorder"
+                }`}
+              >
+                {statusTag}
+              </span>
+            </div>
+          ) : null}
+
           {/* Discount Tag */}
           {card.discount > 0 && (
             <span className="tp-shopee-badge-discount">
@@ -174,17 +200,24 @@ export default function ShopProductCard2026({
             onClick={handleWishlistClick}
             aria-label={`${isWishlisted ? "Remove" : "Add"} wishlist`}
           >
-            <Heart className={`w-3.5 h-3.5 ${isWishlisted ? "fill-red-500 text-red-500" : "text-white"}`} />
+            <Heart
+              className={`w-3.5 h-3.5 ${
+                isWishlisted ? "fill-red-500 text-red-500" : "tp-shopee-heart-idle"
+              }`}
+            />
           </button>
         </div>
 
         {/* Content Body */}
         <div className="tp-shopee-card__body">
-          {/* Title with inline store pill */}
-          <h3 className="tp-shopee-card__title">
-            <span className="tp-shopee-inline-pill">{storeBadge}</span>
-            {card.name}
-          </h3>
+          {/* Merchant Identity Row */}
+          <div className="tp-shopee-card__store" title={storeName}>
+            <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span>{storeName}</span>
+          </div>
+
+          {/* Product Title */}
+          <h3 className="tp-shopee-card__title">{card.name}</h3>
 
           {/* Price row */}
           <div className="tp-shopee-card__price-row">
@@ -212,13 +245,13 @@ export default function ShopProductCard2026({
           <div className="tp-shopee-card__footer">
             <div className="tp-shopee-card__meta">
               <span className="tp-shopee-card__city">
-                <MapPin className="w-2.5 h-2.5 opacity-60" />
+                <MapPin className="w-3 h-3 shrink-0" />
                 <small>{card.storeCity || "Makassar"}</small>
               </span>
             </div>
 
             {/* Quick Add to Cart Button */}
-            {card.isPurchasable && (
+            {card.isPurchasable ? (
               <button
                 type="button"
                 className="tp-shopee-card__quick-cart"
@@ -227,11 +260,15 @@ export default function ShopProductCard2026({
                 aria-label={isIndo ? "Tambah ke Keranjang" : "Add to Cart"}
               >
                 {isAdding ? (
-                  <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
                 ) : (
                   <ShoppingCartPlus className="w-3.5 h-3.5" />
                 )}
               </button>
+            ) : (
+              <span className="tp-shopee-card__unavailable">
+                {isIndo ? "Habis" : "Sold Out"}
+              </span>
             )}
           </div>
         </div>
