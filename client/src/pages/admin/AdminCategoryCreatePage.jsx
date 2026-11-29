@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import { ChevronRight, X } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import {
   createAdminCategory,
   fetchAdminCategories,
@@ -16,6 +16,7 @@ import {
   getAdminCategoryMessage,
   invalidateAdminCategorySurfaces,
   isImagePath,
+  resolveAdminIsIndonesian,
 } from "./AdminCategoriesPage.jsx";
 import "./productForm2026/admin-product-form-2026.css";
 import "./categoryForm2026/admin-category-form-2026.css";
@@ -23,11 +24,30 @@ import "./categoryForm2026/admin-category-form-2026.css";
 const text = (value) => String(value ?? "").trim();
 
 export default function AdminCategoryCreatePage() {
-  const { t } = useTranslation("admin");
+  const { i18n } = useTranslation("admin");
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const nameRef = useRef(null);
+  const [langTick, setLangTick] = useState(0);
+
+  useEffect(() => {
+    const sync = () => setLangTick((prev) => prev + 1);
+    i18n.on("languageChanged", sync);
+    window.addEventListener("adminLanguageChange", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      i18n.off("languageChanged", sync);
+      window.removeEventListener("adminLanguageChange", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [i18n]);
+
+  const isId = useMemo(
+    () => resolveAdminIsIndonesian(i18n.language),
+    [i18n.language, langTick]
+  );
+
   const parentId = text(searchParams.get("parentId"));
   const [form, setForm] = useState(() =>
     createAdminCategoryFormState({ parent_id: parentId })
@@ -66,26 +86,40 @@ export default function AdminCategoryCreatePage() {
     onSuccess: (response) => {
       const url = response?.data?.url || response?.url;
       if (!url) {
-        setUploadError(t("categories.Upload succeeded but no URL was returned.", "Upload succeeded but no URL was returned."));
+        setUploadError(
+          isId
+            ? "Upload berhasil tetapi URL gambar tidak tersedia."
+            : "Upload succeeded but no URL was returned."
+        );
         return;
       }
       setForm((prev) => ({ ...prev, icon: url }));
       setUploadError("");
-      toast.success(t("categories.Category image uploaded.", "Category image uploaded."));
+      toast.success(isId ? "Gambar kategori berhasil diunggah." : "Category image uploaded.");
     },
     onError: (error) =>
-      setUploadError(getAdminCategoryMessage(error, t("categories.Failed to upload image.", "Failed to upload image."))),
+      setUploadError(
+        getAdminCategoryMessage(
+          error,
+          isId ? "Gagal mengunggah gambar." : "Failed to upload image."
+        )
+      ),
   });
 
   const createMutation = useMutation({
     mutationFn: createAdminCategory,
     onSuccess: () => {
       invalidateAdminCategorySurfaces(queryClient);
-      toast.success(t("categories.Category created.", "Category created."));
+      toast.success(isId ? "Kategori baru berhasil dibuat." : "Category created.");
       navigate("/admin/catalog/categories", { replace: true });
     },
     onError: (error) =>
-      setFormError(getAdminCategoryMessage(error, t("categories.Failed to create category.", "Failed to create category."))),
+      setFormError(
+        getAdminCategoryMessage(
+          error,
+          isId ? "Gagal membuat kategori." : "Failed to create category."
+        )
+      ),
   });
 
   const isSubmitting = createMutation.isPending || uploadMutation.isPending;
@@ -109,7 +143,7 @@ export default function AdminCategoryCreatePage() {
   const handleSubmit = (event) => {
     event.preventDefault();
     if (!text(form.name)) {
-      setFormError(t("categories.Category name is required.", "Category name is required."));
+      setFormError(isId ? "Nama kategori wajib diisi." : "Category name is required.");
       return;
     }
     setFormError("");
@@ -118,29 +152,34 @@ export default function AdminCategoryCreatePage() {
 
   return (
     <div className="apf26-shell acf26-shell">
-      <header className="apf26-header">
+      <header className="acf26-header-wrap">
         <div>
-          <h1>{t("categories.Add Category", "Add Category")}</h1>
+          <span className="acf26-mode-pill is-create">
+            {isId ? "Tambah Baru" : "Create New"}
+          </span>
+          <h1 className="mt-2 text-xl sm:text-2xl font-black tracking-tight acf26-heading">
+            {isId ? "Tambah Kategori" : "Add Category"}
+          </h1>
           <nav className="acf26-breadcrumb" aria-label="Breadcrumb">
-            <span>{t("categories.Catalog", "Catalog")}</span>
+            <Link to="/admin/catalog/products">{isId ? "Katalog" : "Catalog"}</Link>
             <ChevronRight size={14} />
-            <span>{t("categories.Categories", "Categories")}</span>
+            <Link to="/admin/catalog/categories">{isId ? "Kategori" : "Categories"}</Link>
             <ChevronRight size={14} />
-            <span>{t("categories.Add Category", "Add Category")}</span>
+            <span>{isId ? "Tambah Kategori" : "Add Category"}</span>
           </nav>
         </div>
         <button
           type="button"
-          className="apf26-close"
+          className="acf26-btn-secondary inline-flex h-10 items-center gap-2 rounded-xl px-4 text-xs font-bold transition cursor-pointer"
           onClick={handleCancel}
-          aria-label={t("categories.Close", "Close")}
           disabled={isSubmitting}
         >
-          <X size={20} />
+          <ArrowLeft size={15} />
+          <span>{isId ? "Kembali ke Daftar" : "Back to Categories"}</span>
         </button>
       </header>
 
-      <main className="apf26-content acf26-content">
+      <main className="acf26-content">
         <div className="acf26-layout">
           <CategoryFormPanel
             formId="category-create-form"

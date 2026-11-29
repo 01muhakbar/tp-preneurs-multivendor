@@ -65,12 +65,40 @@ export const createAdminCategoryFormState = (overrides = {}) => ({
   ...overrides,
 });
 
-export const buildAdminCategoryPayload = (form, { includeEmptyParent = false } = {}) => {
+export const resolveAdminIsIndonesian = (i18nLanguage) => {
+  try {
+    if (typeof window !== "undefined") {
+      const raw = window.localStorage.getItem("adminLanguage");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const code = String(parsed?.isoCode || parsed?.code || parsed || "").toLowerCase();
+        if (code.startsWith("id")) return true;
+        if (code.startsWith("en")) return false;
+      }
+    }
+  } catch {
+    // ignore JSON error
+  }
+  return String(i18nLanguage || "en").toLowerCase().startsWith("id");
+};
+
+export const generateCategorySlug = (value) =>
+  String(value ?? "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32);
+
+export const buildAdminCategoryPayload = (
+  form,
+  { includeEmptyParent = false, includeNullables = false } = {}
+) => {
   const payload = {
     name: text(form.name),
-    code: text(form.code) || undefined,
-    description: text(form.description) || undefined,
-    icon: text(form.icon) || undefined,
+    code: text(form.code) || (includeNullables ? null : undefined),
+    description: text(form.description) || (includeNullables ? null : undefined),
+    icon: text(form.icon) || (includeNullables ? null : undefined),
     published: Boolean(form.published),
   };
   const parentId = text(form.parent_id);
@@ -262,42 +290,127 @@ export function CategoryFormPanel({
   formClassName = "",
   footerClassName = "pt-4",
   footerInnerClassName = "flex justify-end gap-3",
+  extraSidebarContent = null,
 }) {
-  const { t, i18n } = useTranslation("admin");
-  const isId = String(i18n.language || "").toLowerCase().startsWith("id");
+  const { i18n } = useTranslation("admin");
+  const [langTick, setLangTick] = useState(0);
+
+  useEffect(() => {
+    const sync = () => setLangTick((prev) => prev + 1);
+    i18n.on("languageChanged", sync);
+    window.addEventListener("adminLanguageChange", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      i18n.off("languageChanged", sync);
+      window.removeEventListener("adminLanguageChange", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [i18n]);
+
+  const isId = useMemo(
+    () => resolveAdminIsIndonesian(i18n.language),
+    [i18n.language, langTick]
+  );
+
   const fallbackNameRef = useRef(null);
   const activeNameRef = nameRef || fallbackNameRef;
   const fileInputRef = useRef(null);
   const isDrawer = layoutMode === "drawer";
+  const descLength = String(form.description || "").length;
+
+  const copy = isId
+    ? {
+        general: "Informasi Kategori",
+        generalHelp: "Nama, kode URL, induk, dan deskripsi untuk katalog.",
+        nameLabel: "Nama Kategori",
+        namePlaceholder: "Contoh: Produk Pembelajaran",
+        codeLabel: "Kode / Slug URL",
+        codePlaceholder: "produk-pembelajaran",
+        autoSlug: "Buat Slug",
+        parentLabel: "Kategori Induk",
+        topLevel: "Tingkat Teratas",
+        loadingParents: "Memuat kategori induk...",
+        descLabel: "Deskripsi Singkat",
+        descPlaceholder: "Jelaskan jenis produk dalam kategori ini secara singkat...",
+        media: "Media / Ikon Kategori",
+        replace: "Ganti",
+        removeImg: "Hapus gambar",
+        uploadCta: "Unggah gambar atau ikon",
+        uploadHint: "PNG, JPG, WEBP, SVG (Maks 2MB)",
+        selected: "Terpilih:",
+        uploading: "Mengunggah gambar...",
+        iconUrlLabel: "Atau tempel URL ikon / gambar",
+        visibilityTitle: "Status Publikasi",
+        active: "Aktif (Publik)",
+        draft: "Draf (Disembunyikan)",
+        visibilityHelpActive: "Tampil di form produk Seller & katalog Pembeli.",
+        visibilityHelpDraft: "Disembunyikan dari katalog Pembeli.",
+        cancel: "Batal",
+        saving: "Menyimpan...",
+        update: "Simpan Perubahan",
+        create: "Tambah Kategori",
+      }
+    : {
+        general: "Category Information",
+        generalHelp: "Name, URL slug, hierarchy, and catalog description.",
+        nameLabel: "Category Name",
+        namePlaceholder: "e.g. Learning Media",
+        codeLabel: "Code / URL Slug",
+        codePlaceholder: "learning-media",
+        autoSlug: "Auto Slug",
+        parentLabel: "Parent Category",
+        topLevel: "Top Level",
+        loadingParents: "Loading parent categories...",
+        descLabel: "Brief Description",
+        descPlaceholder: "Briefly describe products grouped in this category...",
+        media: "Category Media / Icon",
+        replace: "Replace",
+        removeImg: "Remove image",
+        uploadCta: "Upload image or icon",
+        uploadHint: "PNG, JPG, WEBP, SVG (Max 2MB)",
+        selected: "Selected:",
+        uploading: "Uploading image...",
+        iconUrlLabel: "Or paste icon / image URL",
+        visibilityTitle: "Visibility Status",
+        active: "Active (Public)",
+        draft: "Draft (Hidden)",
+        visibilityHelpActive: "Visible in Seller product form & Buyer catalog.",
+        visibilityHelpDraft: "Hidden from Buyer public catalog.",
+        cancel: "Cancel",
+        saving: "Saving...",
+        update: "Save Changes",
+        create: "Create Category",
+      };
 
   return (
     <div className="w-full">
       <form id={formId} onSubmit={onSubmit} className={formClassName}>
         {formError ? (
-          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
             {formError}
           </div>
         ) : null}
 
-        <div className={isDrawer ? "space-y-4" : "grid grid-cols-1 lg:grid-cols-3 gap-5"}>
+        <div className={isDrawer ? "space-y-4" : "grid grid-cols-1 lg:grid-cols-3 gap-5 items-start"}>
           {/* Main Content Column */}
           <div className={isDrawer ? "space-y-4" : "lg:col-span-2 space-y-4"}>
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
-              <div className="flex items-center gap-3 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#034c85]/10 text-[#034c85] dark:bg-sky-500/15 dark:text-sky-400">
+            <section className="acf26-panel rounded-2xl border p-5 sm:p-6 shadow-sm">
+              <div className="flex items-center gap-3 pb-3.5 mb-4 border-b acf26-divider">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#034c85]/10 text-[#034c85] dark:bg-sky-500/15 dark:text-sky-300">
                   <FolderTree className="h-4 w-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    {t("categories.General", "General")}
+                  <h3 className="text-sm font-extrabold acf26-heading">
+                    {copy.general}
                   </h3>
+                  <p className="text-xs acf26-subtext">{copy.generalHelp}</p>
                 </div>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="grid gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200 sm:col-span-2">
+                <label className="grid gap-1.5 text-sm font-bold acf26-label sm:col-span-2">
                   <span className="flex items-center gap-1">
-                    {t("categories.Name", "Name")}
+                    {copy.nameLabel}
                     <span className="text-[#fe6f05]">*</span>
                   </span>
                   <input
@@ -306,17 +419,30 @@ export function CategoryFormPanel({
                     name="name"
                     value={form.name}
                     onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
-                    className="h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-normal text-slate-900 outline-none focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-sky-950 transition"
-                    placeholder={isId ? "Contoh: Makanan & Minuman" : "e.g. Food & Beverages"}
+                    className="acf26-input h-11 rounded-xl px-3.5 text-sm font-normal outline-none transition"
+                    placeholder={copy.namePlaceholder}
                     required
                   />
                 </label>
 
-                <label className="grid gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  <span>{t("categories.Code / slug", "Code / slug")}</span>
+                <label className="grid gap-1.5 text-sm font-bold acf26-label">
+                  <span className="flex items-center justify-between gap-2">
+                    <span>{copy.codeLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const slug = generateCategorySlug(form.name);
+                        if (slug) setForm((prev) => ({ ...prev, code: slug }));
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#034c85]/25 bg-[#034c85]/8 px-2 py-0.5 text-[11px] font-bold text-[#034c85] hover:bg-[#034c85] hover:text-white dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-white transition cursor-pointer"
+                    >
+                      {copy.autoSlug}
+                    </button>
+                  </span>
                   <input
                     id="admin-category-code"
                     name="code"
+                    maxLength={32}
                     value={form.code}
                     onChange={(event) => {
                       const value = event.target.value
@@ -325,22 +451,22 @@ export function CategoryFormPanel({
                         .replace(/-+/g, "-");
                       setForm((prev) => ({ ...prev, code: value }));
                     }}
-                    className="h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-normal text-slate-900 outline-none focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-sky-950 transition"
-                    placeholder={isId ? "makanan-minuman" : "food-beverages"}
+                    className="acf26-input h-11 rounded-xl px-3.5 font-mono text-sm font-normal outline-none transition"
+                    placeholder={copy.codePlaceholder}
                   />
                 </label>
 
-                <label className="grid gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                  <span>{t("categories.Parent Category", "Parent Category")}</span>
+                <label className="grid gap-1.5 text-sm font-bold acf26-label">
+                  <span>{copy.parentLabel}</span>
                   <select
                     id="admin-category-parent"
                     name="parent_id"
                     value={form.parent_id}
                     onChange={(event) => setForm((prev) => ({ ...prev, parent_id: event.target.value }))}
-                    className="h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-normal text-slate-900 outline-none focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-sky-950 transition"
+                    className="acf26-input h-11 rounded-xl px-3.5 text-sm font-normal outline-none transition"
                   >
-                    <option value="">{t("categories.Top level", "Top level")}</option>
-                    {parentOptionsLoading ? <option disabled>{t("categories.Loading parents...", "Loading parents...")}</option> : null}
+                    <option value="">{copy.topLevel}</option>
+                    {parentOptionsLoading ? <option disabled>{copy.loadingParents}</option> : null}
                     {parentOptions
                       .filter((category) => !editing || Number(category.id) !== Number(editing.id))
                       .map((category) => (
@@ -351,8 +477,13 @@ export function CategoryFormPanel({
                   </select>
                 </label>
 
-                <label className="grid gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200 sm:col-span-2">
-                  <span>{t("categories.Description", "Description")}</span>
+                <label className="grid gap-1.5 text-sm font-bold acf26-label sm:col-span-2">
+                  <span className="flex items-center justify-between gap-2">
+                    <span>{copy.descLabel}</span>
+                    <span className="text-[11px] font-semibold acf26-subtext">
+                      {descLength}/255
+                    </span>
+                  </span>
                   <textarea
                     id="admin-category-description"
                     name="description"
@@ -360,40 +491,65 @@ export function CategoryFormPanel({
                     maxLength={255}
                     rows={3}
                     onChange={(event) => setForm((prev) => ({ ...prev, description: event.target.value }))}
-                    className="rounded-xl border border-slate-200 bg-white p-3.5 text-sm font-normal text-slate-900 outline-none focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-sky-950 transition resize-none"
-                    placeholder={isId ? "Deskripsi singkat kategori..." : "Brief category description..."}
+                    className="acf26-input rounded-xl p-3.5 text-sm font-normal outline-none transition resize-y"
+                    placeholder={copy.descPlaceholder}
                   />
                 </label>
               </div>
             </section>
           </div>
 
-          {/* Sidebar Column: Media & Visibility */}
+          {/* Sidebar Column: Visibility, Sync & Media */}
           <div className="space-y-4">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-3">
-                {t("categories.Media", "Media")}
-              </h3>
+            <section className="acf26-panel rounded-2xl border p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-extrabold acf26-heading">{copy.visibilityTitle}</h3>
+                  <span
+                    className={`inline-block mt-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                      form.published
+                        ? "bg-[#034c85] text-white"
+                        : "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                    }`}
+                  >
+                    {form.published ? copy.active : copy.draft}
+                  </span>
+                </div>
+                <PublishSwitch
+                  checked={Boolean(form.published)}
+                  label={copy.visibilityTitle}
+                  onClick={() => setForm((prev) => ({ ...prev, published: !Boolean(prev.published) }))}
+                />
+              </div>
+              <p className="mt-2.5 text-xs leading-relaxed acf26-subtext">
+                {form.published ? copy.visibilityHelpActive : copy.visibilityHelpDraft}
+              </p>
+            </section>
+
+            {extraSidebarContent}
+
+            <section className="acf26-panel rounded-2xl border p-5 shadow-sm">
+              <h3 className="text-sm font-extrabold acf26-heading mb-3">{copy.media}</h3>
 
               {previewImageUrl ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 bg-slate-50 dark:bg-slate-800/60 flex flex-col items-center justify-center">
+                <div className="acf26-dropzone-preview rounded-xl border p-3 flex flex-col items-center justify-center">
                   <img src={previewImageUrl} alt="Category preview" className="max-h-36 w-full rounded-lg object-contain" />
                   <div className="mt-3 flex w-full gap-2">
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                      className="acf26-btn-secondary flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
                     >
                       <Upload className="h-3.5 w-3.5" />
-                      {isId ? "Ganti" : "Replace"}
+                      {copy.replace}
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         setForm((prev) => ({ ...prev, icon: "" }));
                       }}
-                      className="min-h-[36px] px-3 inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
-                      aria-label={isId ? "Hapus gambar" : "Remove image"}
+                      className="min-h-[36px] px-3 inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                      aria-label={copy.removeImg}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -402,47 +558,31 @@ export function CategoryFormPanel({
               ) : (
                 <label
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/80 px-4 py-6 text-center text-sm text-slate-500 hover:border-[#034c85] hover:bg-blue-50/20 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400 dark:hover:border-sky-500 transition"
+                  className="acf26-dropzone flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center text-sm transition"
                 >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#034c85]/10 text-[#034c85] dark:bg-sky-500/15 dark:text-sky-400">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#034c85]/10 text-[#034c85] dark:bg-sky-500/15 dark:text-sky-300">
                     <Upload className="h-5 w-5" />
                   </div>
-                  <span className="font-semibold text-slate-700 dark:text-slate-200 text-xs">{t("categories.Upload category image", "Upload category image")}</span>
-                  <span className="text-[11px] text-slate-400">PNG, JPG, WEBP, SVG (Maks 2MB)</span>
+                  <span className="font-bold text-xs acf26-heading">{copy.uploadCta}</span>
+                  <span className="text-[11px] acf26-subtext">{copy.uploadHint}</span>
                 </label>
               )}
               <input ref={fileInputRef} id="admin-category-file" name="category_file" type="file" className="hidden" accept="image/*" onChange={onFileChange} />
-              {imageFileName ? <p className="mt-2 text-xs text-slate-500 dark:text-slate-400 truncate">{t("categories.Selected:", "Selected:")} {imageFileName}</p> : null}
-              {uploadPending ? <p className="mt-2 text-xs font-medium text-[#034c85] dark:text-sky-400">{t("categories.Uploading image...", "Uploading image...")}</p> : null}
-              {uploadError ? <p className="mt-2 text-xs text-rose-600">{uploadError}</p> : null}
+              {imageFileName ? <p className="mt-2 text-xs acf26-subtext truncate">{copy.selected} {imageFileName}</p> : null}
+              {uploadPending ? <p className="mt-2 text-xs font-semibold text-[#034c85] dark:text-sky-400">{copy.uploading}</p> : null}
+              {uploadError ? <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{uploadError}</p> : null}
 
               <div className="mt-3">
-                <label htmlFor="admin-category-icon" className="text-xs font-semibold text-slate-500 dark:text-slate-400 block mb-1">
-                  {t("categories.Icon or image URL", "Icon or image URL")}
+                <label htmlFor="admin-category-icon" className="text-xs font-semibold acf26-subtext block mb-1">
+                  {copy.iconUrlLabel}
                 </label>
                 <input
                   id="admin-category-icon"
                   name="icon"
                   value={form.icon}
                   onChange={(event) => setForm((prev) => ({ ...prev, icon: event.target.value }))}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 outline-none focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 transition"
+                  className="acf26-input h-10 w-full rounded-xl px-3 text-xs outline-none transition"
                   placeholder="https://..."
-                />
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t("categories.Published", "Published")}</h3>
-                  <span className={`inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full ${form.published ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"}`}>
-                    {form.published ? (isId ? "Aktif" : "Active") : (isId ? "Draf" : "Draft")}
-                  </span>
-                </div>
-                <PublishSwitch
-                  checked={Boolean(form.published)}
-                  label={t("categories.Toggle category published state", "Toggle category published state")}
-                  onClick={() => setForm((prev) => ({ ...prev, published: !Boolean(prev.published) }))}
                 />
               </div>
             </section>
@@ -456,17 +596,17 @@ export function CategoryFormPanel({
             type="button"
             onClick={onCancel}
             disabled={isSubmitting}
-            className="inline-flex min-h-[44px] h-11 items-center justify-center rounded-xl border border-slate-200 bg-white dark:bg-slate-800 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#034c85]/20 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-700 transition"
+            className="acf26-btn-secondary inline-flex min-h-[44px] h-11 items-center justify-center rounded-xl px-5 text-sm font-semibold disabled:opacity-60 transition cursor-pointer"
           >
-            {t("categories.Cancel", "Cancel")}
+            {copy.cancel}
           </button>
           <button
             type="submit"
             form={formId}
             disabled={isSubmitting}
-            className="inline-flex min-h-[44px] h-11 items-center justify-center gap-2 rounded-xl bg-[#fe6f05] px-6 text-sm font-semibold text-white shadow-md shadow-[#fe6f05]/25 hover:bg-[#e05f00] focus:outline-none focus:ring-2 focus:ring-[#fe6f05]/30 disabled:opacity-60 transition"
+            className="inline-flex min-h-[44px] h-11 items-center justify-center gap-2 rounded-xl bg-[#fe6f05] px-6 text-sm font-bold text-white shadow-md shadow-[#fe6f05]/25 hover:bg-[#e05f00] focus:outline-none focus:ring-2 focus:ring-[#fe6f05]/35 disabled:opacity-60 transition cursor-pointer"
           >
-            {isSubmitting ? t("categories.Saving...", "Saving...") : editing ? t("categories.Update Category", "Update Category") : t("categories.Add Category", "Add Category")}
+            {isSubmitting ? copy.saving : editing ? copy.update : copy.create}
           </button>
         </div>
       </div>
@@ -884,20 +1024,8 @@ export default function AdminCategoriesPage() {
   };
 
   const openEdit = (category) => {
-    setEditing(category);
-    setForm({
-      name: category?.name || "",
-      code: category?.code || "",
-      description: category?.description || "",
-      icon: category?.icon || "",
-      parent_id: getParentId(category) ? String(getParentId(category)) : "",
-      published: Boolean(category?.published ?? true),
-    });
-    setFormError("");
-    setImageFileName("");
-    setLocalPreviewUrl("");
-    setUploadError("");
-    setDrawerOpen(true);
+    if (!category?.id) return;
+    navigate(`/admin/catalog/categories/${encodeURIComponent(String(category.id))}/edit`);
   };
 
   const closeDrawer = () => {

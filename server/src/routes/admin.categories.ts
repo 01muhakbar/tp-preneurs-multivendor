@@ -308,12 +308,28 @@ router.post("/import", requireAdmin, upload.single("file"), async (req, res, nex
 router.get("/:id", requireStaffOrAdmin, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid category id" });
+    }
     const cat = await Category.findByPk(id, {
       include: [{ model: Category, as: "parent", attributes: ["id", "name", "code"] }],
     });
     if (!cat) return res.status(404).json({ success: false, message: "Not found" });
-    const productCountMap = await getCategoryProductCountMap([id]);
-    res.json({ data: serializeCategory(cat, productCountMap) });
+    const [productCountMap, children] = await Promise.all([
+      getCategoryProductCountMap([id]),
+      Category.findAll({
+        where: { parentId: id } as any,
+        attributes: ["id", "name", "code", "published"],
+        order: [["name", "ASC"]],
+      }),
+    ]);
+    res.json({
+      data: {
+        ...serializeCategory(cat, productCountMap),
+        childrenCount: children.length,
+        children,
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -335,12 +351,15 @@ async function wouldCauseCycle(id: number, parentId?: number | null) {
 router.patch("/:id", requireAdmin, async (req, res, next) => {
   try {
     const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: "Invalid category id" });
+    }
     const body = z
       .object({
-        code: z.string().max(32).optional(),
-        name: z.string().min(1),
-        description: z.string().max(255).optional(),
-        icon: z.string().max(255).optional(),
+        code: z.string().max(32).nullable().optional(),
+        name: z.string().min(1).max(120),
+        description: z.string().max(255).nullable().optional(),
+        icon: z.string().max(255).nullable().optional(),
         parent_id: z.number().int().positive().nullable().optional(),
         published: z.boolean().optional(),
       })
@@ -350,15 +369,33 @@ router.patch("/:id", requireAdmin, async (req, res, next) => {
     if (await wouldCauseCycle(id, body.parent_id as any)) {
       return res.status(400).json({ success: false, message: "Invalid parent_id: cycle detected" });
     }
+    const nextCode =
+      body.code !== undefined && String(body.code || "").trim()
+        ? String(body.code).trim()
+        : (cat as any).code;
+    const nextDescription =
+      body.description !== undefined
+        ? (String(body.description || "").trim() || null)
+        : (cat as any).description;
+    const nextIcon =
+      body.icon !== undefined
+        ? (String(body.icon || "").trim() || null)
+        : (cat as any).icon;
+
     await cat.update({
-      code: body.code ?? (cat as any).code,
-      name: body.name,
-      description: body.description,
-      icon: body.icon,
-      parentId: body.parent_id as any,
+      code: nextCode,
+      name: body.name.trim(),
+      description: nextDescription,
+      icon: nextIcon,
+      parentId: body.parent_id !== undefined ? (body.parent_id as any) : (cat as any).parentId,
       published: body.published ?? (cat as any).published,
     } as any);
-    res.json({ data: cat });
+
+    const refreshed = await Category.findByPk(id, {
+      include: [{ model: Category, as: "parent", attributes: ["id", "name", "code"] }],
+    });
+    const productCountMap = await getCategoryProductCountMap([id]);
+    res.json({ data: serializeCategory(refreshed || cat, productCountMap) });
   } catch (err) {
     if ((err as any)?.name === 'SequelizeUniqueConstraintError') {
       return res.status(409).json({ success: false, message: "Category code already exists" });

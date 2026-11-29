@@ -69,6 +69,7 @@ const AdminAttributeValueCreatePage = lazy(() =>
 );
 const AdminCategoriesPage = lazy(() => import("./pages/admin/AdminCategoriesPage.jsx"));
 const AdminCategoryCreatePage = lazy(() => import("./pages/admin/AdminCategoryCreatePage.jsx"));
+const AdminCategoryEditPage = lazy(() => import("./pages/admin/AdminCategoryEditPage.jsx"));
 const AdminSubCategoriesPage = lazy(() =>
   import("./pages/admin/AdminSubCategoriesPage.jsx")
 );
@@ -697,6 +698,22 @@ export default function App() {
                 element={
                   <RequirePerm perm="CATEGORIES_CRUD">
                     <AdminCategoryCreatePage />
+                  </RequirePerm>
+                }
+              />
+              <Route
+                path="catalog/categories/:id/edit"
+                element={
+                  <RequirePerm perm="CATEGORIES_CRUD">
+                    <AdminCategoryEditPage />
+                  </RequirePerm>
+                }
+              />
+              <Route
+                path="catalog/categories/:id/:slug/edit"
+                element={
+                  <RequirePerm perm="CATEGORIES_CRUD">
+                    <AdminCategoryEditPage />
                   </RequirePerm>
                 }
               />

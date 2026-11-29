@@ -1111,6 +1111,7 @@ router.get("/categories", async (req, res, next) => {
                 getAttr(category, "image") ??
                 getAttr(category, "imageUrl") ??
                 null;
+            const descriptionRaw = getAttr(category, "description") ?? null;
             if (!name)
                 return null;
             const safeCode = code || String(id ?? "").trim();
@@ -1120,6 +1121,7 @@ router.get("/categories", async (req, res, next) => {
                 name,
                 slug,
                 code: safeCode || slug,
+                description: descriptionRaw ? String(descriptionRaw).trim() : null,
                 image: imageRaw ? String(imageRaw).trim() : null,
                 icon: imageRaw ? String(imageRaw).trim() : null,
                 productCount: Number(getAttr(category, "productCount") ?? 0),

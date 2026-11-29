@@ -290,20 +290,8 @@ export default function AdminSubCategoriesPage({ resolveMode = "code" }) {
   };
 
   const openEdit = (category) => {
-    if (!parentCategory) return;
-    setEditing(category);
-    setImageFileName("");
-    setForm({
-      name: category?.name || "",
-      code: category?.code || "",
-      description: category?.description || "",
-      parent_id: String(parentCategory.id),
-      icon: category?.icon || "",
-      published: Boolean(category?.published ?? true),
-    });
-    setLocalPreviewUrl("");
-    setUploadError("");
-    setIsFormOpen(true);
+    if (!category?.id) return;
+    navigate(`/admin/catalog/categories/${encodeURIComponent(String(category.id))}/edit`);
   };
 
   const closeForm = () => {
