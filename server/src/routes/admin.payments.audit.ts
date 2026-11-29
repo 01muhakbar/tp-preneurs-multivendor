@@ -263,7 +263,7 @@ const auditListInclude = [
   {
     model: User,
     as: "customer",
-    attributes: ["id", "name", "email"],
+    attributes: ["id", "name", "email", "phoneNumber"],
     required: false,
   },
   {
@@ -295,7 +295,7 @@ const auditListInclude = [
       {
         model: Store,
         as: "store",
-        attributes: ["id", "name", "slug"],
+        attributes: ["id", "name", "slug", "phone", "whatsapp"],
         required: false,
       },
       {
@@ -362,7 +362,7 @@ const detailInclude = [
   {
     model: User,
     as: "customer",
-    attributes: ["id", "name", "email", "role"],
+    attributes: ["id", "name", "email", "phoneNumber", "role"],
     required: false,
   },
   {
@@ -424,7 +424,7 @@ const detailInclude = [
       {
         model: Store,
         as: "store",
-        attributes: ["id", "ownerUserId", "name", "slug", "status"],
+        attributes: ["id", "ownerUserId", "name", "slug", "status", "phone", "whatsapp"],
         required: false,
       },
       {
@@ -631,19 +631,110 @@ const summarizeAuditRow = (order: any) => {
     });
   });
 
-  const uniqueStoreIds = Array.from(
-    new Set(
-      suborders
-        .map((suborder: any) => toNumber(getAttr(suborder, "storeId"), 0))
-        .filter((storeId: number) => storeId > 0)
-    )
-  );
+  const storesMap = new Map<
+    number,
+    { id: number; name: string; slug: string | null; phone: string | null; whatsapp: string | null }
+  >();
+  suborders.forEach((suborder: any) => {
+    const storeId = toNumber(getAttr(suborder, "storeId"), 0);
+    if (storeId > 0 && !storesMap.has(storeId)) {
+      storesMap.set(storeId, {
+        id: storeId,
+        name: String(getAttr(suborder?.store, "name") || `Store #${storeId}`),
+        slug: getAttr(suborder?.store, "slug") ? String(getAttr(suborder?.store, "slug")) : null,
+        phone: getAttr(suborder?.store, "phone") ? String(getAttr(suborder?.store, "phone")) : null,
+        whatsapp: getAttr(suborder?.store, "whatsapp")
+          ? String(getAttr(suborder?.store, "whatsapp"))
+          : null,
+      });
+    }
+  });
+  const stores = Array.from(storesMap.values());
 
   const customer = order?.customer ?? order?.get?.("customer") ?? null;
   const orderId = toNumber(getAttr(order, "id"));
   const invoiceNo = String(getAttr(order, "invoiceNo") || "");
   const createdAt = getAttr(order, "createdAt") || null;
+  const updatedAt = getAttr(order, "updatedAt") || createdAt;
   const compactOrderNo = formatCompactOrderNumber(invoiceNo, orderId, createdAt);
+  const orderStatus = String(getAttr(order, "status") || "pending");
+
+  const paidLikeSet = new Set(["PAID", "APPROVED", "SETTLED", "SUCCESS", "COMPLETED", "GATEWAY_VERIFIED"]);
+  const blockedLikeSet = new Set(["BLOCKED", "FAILED", "REJECTED"]);
+  const closedLikeSet = new Set(["EXPIRED", "CANCELLED", "EXPIRED_CLOSED", "GATEWAY_CLOSED"]);
+  const isPaid = (val: unknown) => paidLikeSet.has(toUpper(val));
+  const isBlocked = (val: unknown) => blockedLikeSet.has(toUpper(val));
+  const railUpper = toUpper(collection.collectionRail, "");
+  const isGateway =
+    railUpper.includes("DUITKU") || railUpper.includes("STRIPE") || railUpper.includes("MIDTRANS");
+  const isTerminalUnpaid =
+    !isPaid(paymentStatus) &&
+    (toUpper(orderStatus) === "CANCELLED" ||
+      toUpper(orderStatus) === "EXPIRED" ||
+      toUpper(collection.claimState) === "EXPIRED" ||
+      toUpper(collection.attemptStatus) === "EXPIRED" ||
+      toUpper(collection.attemptStatus) === "CANCELLED");
+
+  let splitStatus = paymentStatus || "UNKNOWN";
+  if (rejectedPayments > 0) {
+    splitStatus = "REJECTED";
+  } else if (
+    isTerminalUnpaid ||
+    (operationalFinalNegativeSuborders > 0 && paidSuborders === 0 && !isPaid(paymentStatus))
+  ) {
+    splitStatus =
+      toUpper(orderStatus) === "EXPIRED" || toUpper(collection.attemptStatus) === "EXPIRED"
+        ? "EXPIRED"
+        : "CANCELLED";
+  } else if (pendingSuborders > 0) {
+    splitStatus = "PENDING";
+  } else if (unpaidSuborders > 0) {
+    splitStatus = paidSuborders > 0 ? "MISMATCH" : "UNPAID";
+  } else if (paidSuborders > 0) {
+    splitStatus = "PAID";
+  }
+
+  const latestProofs = allPayments
+    .map((p: any) => normalizeProofSummary(p?.proofs ?? []))
+    .filter(Boolean);
+  let proofReviewStatus = "NO_PROOF";
+  if (latestProofs.some((p: any) => p.reviewStatus === "REJECTED") || rejectedPayments > 0) {
+    proofReviewStatus = "REJECTED";
+  } else if (latestProofs.some((p: any) => ["PENDING", "UNDER_REVIEW"].includes(p.reviewStatus))) {
+    proofReviewStatus = "UNDER_REVIEW";
+  } else if (latestProofs.some((p: any) => p.reviewStatus === "APPROVED")) {
+    proofReviewStatus = "APPROVED";
+  } else if (isGateway) {
+    if (paidSuborders > 0 || isPaid(paymentStatus)) proofReviewStatus = "GATEWAY_VERIFIED";
+    else if (isTerminalUnpaid) proofReviewStatus = "GATEWAY_CLOSED";
+    else proofReviewStatus = "AWAITING_GATEWAY";
+  } else if (pendingSuborders > 0) {
+    proofReviewStatus = "UNDER_REVIEW";
+  } else if (paidSuborders > 0) {
+    proofReviewStatus = "APPROVED";
+  }
+
+  const hasMismatch =
+    splitStatus === "MISMATCH" ||
+    (isPaid(paymentStatus) && !isPaid(splitStatus)) ||
+    (!isPaid(paymentStatus) && isPaid(splitStatus)) ||
+    (isGateway &&
+      toUpper(collection.callbackState) === "BOUND" &&
+      toUpper(collection.claimState) === "PAID" &&
+      !isPaid(paymentStatus));
+
+  let risk: "mismatch" | "blocked" | "proof_review" | "urgent" | "clear" = "clear";
+  if (hasMismatch) {
+    risk = "mismatch";
+  } else if (isBlocked(paymentStatus) || isBlocked(splitStatus) || isBlocked(proofReviewStatus)) {
+    risk = "blocked";
+  } else if (proofReviewStatus === "UNDER_REVIEW") {
+    risk = "proof_review";
+  } else if (closedLikeSet.has(toUpper(splitStatus)) && !isPaid(paymentStatus)) {
+    risk = "clear";
+  } else if (!isPaid(paymentStatus) || !isPaid(splitStatus)) {
+    risk = "urgent";
+  }
 
   return {
     orderId,
@@ -655,13 +746,24 @@ const summarizeAuditRow = (order: any) => {
       "LEGACY",
     buyerName: String(getAttr(order, "customerName") || getAttr(customer, "name") || "Guest"),
     buyerEmail: getAttr(customer, "email") ? String(getAttr(customer, "email")) : null,
-    totalStores: uniqueStoreIds.length,
+    buyerPhone: getAttr(order, "customerPhone")
+      ? String(getAttr(order, "customerPhone"))
+      : getAttr(customer, "phoneNumber")
+        ? String(getAttr(customer, "phoneNumber"))
+        : null,
+    totalStores: stores.length,
+    stores,
     grandTotal: toNumber(getAttr(order, "totalAmount")),
-    orderStatus: String(getAttr(order, "status") || "pending"),
-    orderStatusMeta: buildOrderStatusMeta(getAttr(order, "status") || "pending"),
+    orderStatus,
+    orderStatusMeta: buildOrderStatusMeta(orderStatus),
     paymentStatus,
     paymentStatusMeta: buildPaymentStatusMeta(paymentStatus),
-    createdAt: getAttr(order, "createdAt") || null,
+    splitStatus,
+    proofReviewStatus,
+    hasMismatch,
+    risk,
+    createdAt,
+    updatedAt,
     collection,
     collectionRail: collection.collectionRail,
     claimState: collection.claimState,
@@ -726,6 +828,11 @@ const serializeAuditDetail = (order: any) => {
             id: toNumber(getAttr(customer, "id"), 0) || null,
             name: String(getAttr(customer, "name") || ""),
             email: getAttr(customer, "email") ? String(getAttr(customer, "email")) : null,
+            phone: getAttr(customer, "phoneNumber")
+              ? String(getAttr(customer, "phoneNumber"))
+              : getAttr(order, "customerPhone")
+                ? String(getAttr(order, "customerPhone"))
+                : null,
             role: getAttr(customer, "role") ? String(getAttr(customer, "role")) : null,
           }
         : null,
@@ -778,6 +885,12 @@ const serializeAuditDetail = (order: any) => {
             : null,
           status: getAttr(suborder?.store, "status")
             ? String(getAttr(suborder?.store, "status"))
+            : null,
+          phone: getAttr(suborder?.store, "phone")
+            ? String(getAttr(suborder?.store, "phone"))
+            : null,
+          whatsapp: getAttr(suborder?.store, "whatsapp")
+            ? String(getAttr(suborder?.store, "whatsapp"))
             : null,
         },
         subtotalAmount: toNumber(getAttr(suborder, "subtotalAmount")),
@@ -888,11 +1001,20 @@ router.get("/", async (req, res) => {
       1,
       100
     );
-    const offset = (page - 1) * pageSize;
-    const parsed = await buildAuditWhere(req.query || {});
+    const search = String(asSingle(req.query.search) ?? asSingle(req.query.q) ?? "").trim();
+    const paymentStatus = toUpper(asSingle(req.query.paymentStatus));
+    const reviewStatus = toUpper(asSingle(req.query.reviewStatus));
+    const checkoutMode = toUpper(asSingle(req.query.checkoutMode));
+    const riskFilter = String(asSingle(req.query.risk) ?? "all").trim().toLowerCase() || "all";
+    const storeId = toNumber(asSingle(req.query.storeId), 0);
 
-    const loadList = () =>
-      Order.findAndCountAll({
+    const parsed = await buildAuditWhere({
+      checkoutMode,
+      storeId: storeId > 0 ? storeId : undefined,
+    });
+
+    const loadAllRows = () =>
+      Order.findAll({
         where: parsed.where,
         include: auditListInclude,
         attributes: [
@@ -900,35 +1022,129 @@ router.get("/", async (req, res) => {
           "invoiceNo",
           "checkoutMode",
           "customerName",
+          "customerPhone",
           "paymentStatus",
+          "status",
           "totalAmount",
           "createdAt",
+          "updatedAt",
         ],
         order: [["createdAt", "DESC"]],
-        limit: pageSize,
-        offset,
-        distinct: true,
-        col: "id",
-        subQuery: false,
       });
 
-    let { rows, count } = await loadList();
-    const expired = await expireOverduePaymentsForAuditOrders(rows);
-    if (expired) {
-      const refreshed = await loadList();
-      rows = refreshed.rows;
-      count = refreshed.count;
+    const [initialRows, allStores] = await Promise.all([
+      loadAllRows(),
+      Store.findAll({
+        attributes: ["id", "name", "slug"],
+        order: [["name", "ASC"]],
+      }),
+    ]);
+
+    let rows = initialRows;
+    const unpaidCandidates = rows.filter(
+      (order: any) => toUpper(getAttr(order, "paymentStatus"), "UNPAID") === "UNPAID"
+    );
+    if (unpaidCandidates.length > 0) {
+      const expired = await expireOverduePaymentsForAuditOrders(unpaidCandidates);
+      if (expired) {
+        rows = await loadAllRows();
+      }
     }
+
+    const searchLower = search.toLowerCase();
+    const paidStatuses = new Set(["PAID", "APPROVED", "SETTLED", "SUCCESS", "COMPLETED", "GATEWAY_VERIFIED"]);
+
+    const baseFiltered = rows.map(summarizeAuditRow).filter((item) => {
+      if (searchLower) {
+        const haystacks = [
+          item.compactOrderNo,
+          item.invoiceNo,
+          item.orderNumber,
+          item.buyerName,
+          item.buyerEmail,
+          item.buyerPhone,
+          item.collection?.paymentCode,
+          `PP-${item.orderId}`,
+          ...item.stores.flatMap((store) => [store.name, store.slug]),
+        ]
+          .filter(Boolean)
+          .map((value) => String(value).toLowerCase());
+        if (!haystacks.some((textVal) => textVal.includes(searchLower))) {
+          return false;
+        }
+      }
+
+      if (paymentStatus) {
+        const parentSt = toUpper(item.paymentStatus);
+        const splitSt = toUpper(item.splitStatus);
+        if (parentSt !== paymentStatus && splitSt !== paymentStatus) {
+          return false;
+        }
+      }
+
+      if (reviewStatus && toUpper(item.proofReviewStatus) !== reviewStatus) {
+        return false;
+      }
+
+      return true;
+    });
+
+    const summary = baseFiltered.reduce(
+      (acc, item) => {
+        if (item.risk !== "clear") acc.flagged += 1;
+        if (paidStatuses.has(toUpper(item.paymentStatus))) acc.paid += 1;
+        if (toUpper(item.proofReviewStatus) === "UNDER_REVIEW") acc.proofReview += 1;
+        if (item.hasMismatch) acc.mismatch += 1;
+        acc[item.risk] = (acc[item.risk] || 0) + 1;
+        return acc;
+      },
+      {
+        totalOrders: baseFiltered.length,
+        flagged: 0,
+        paid: 0,
+        proofReview: 0,
+        mismatch: 0,
+        urgent: 0,
+        proof_review: 0,
+        blocked: 0,
+        clear: 0,
+      }
+    );
+
+    const riskFiltered =
+      riskFilter && riskFilter !== "all"
+        ? baseFiltered.filter((item) => item.risk === riskFilter)
+        : baseFiltered;
+
+    const total = riskFiltered.length;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const safePage = Math.min(page, totalPages);
+    const offset = (safePage - 1) * pageSize;
+    const pagedItems = riskFiltered.slice(offset, offset + pageSize);
 
     return res.json({
       success: true,
       data: {
-        items: rows.map(summarizeAuditRow),
-        total: count,
-        page,
+        items: pagedItems,
+        total,
+        page: safePage,
         pageSize,
-        totalPages: Math.max(1, Math.ceil(count / pageSize)),
-        filters: parsed.filters,
+        totalPages,
+        summary,
+        storeOptions: allStores.map((store: any) => ({
+          id: toNumber(getAttr(store, "id")),
+          name: String(getAttr(store, "name") || ""),
+          slug: getAttr(store, "slug") ? String(getAttr(store, "slug")) : null,
+        })),
+        lastSyncedAt: new Date().toISOString(),
+        filters: {
+          search,
+          paymentStatus,
+          reviewStatus,
+          checkoutMode: allowedCheckoutModes.has(checkoutMode) ? checkoutMode : "",
+          storeId: storeId > 0 ? storeId : null,
+          risk: riskFilter,
+        },
       },
     });
   } catch (error) {

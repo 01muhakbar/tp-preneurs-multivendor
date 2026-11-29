@@ -1,261 +1,199 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
+  ExternalLink,
   Eye,
   Flag,
-  MoreHorizontal,
   RefreshCw,
   Search,
   ShieldCheck,
   Store,
-  X,
 } from "lucide-react";
 import { fetchAdminPaymentAudit } from "../../api/adminPaymentAudit.ts";
 import { formatCurrency } from "../../utils/format.js";
 import "./AdminPaymentAuditPage.css";
 
-const RISK_TABS = [
-  { value: "all", label: "All" },
-  { value: "urgent", label: "Urgent" },
-  { value: "proof_review", label: "Proof Review" },
-  { value: "mismatch", label: "Mismatch" },
-  { value: "blocked", label: "Blocked" },
-  { value: "clear", label: "Clear" },
-];
-
-const PARENT_PAYMENT_OPTIONS = [
-  { value: "", label: "All" },
-  { value: "PAID", label: "Paid" },
-  { value: "PENDING", label: "Pending" },
-  { value: "FAILED", label: "Failed" },
-  { value: "EXPIRED", label: "Expired" },
-  { value: "REFUNDED", label: "Refunded" },
-];
-
-const PROOF_REVIEW_OPTIONS = [
-  { value: "", label: "All" },
-  { value: "APPROVED", label: "Approved" },
-  { value: "PENDING", label: "Pending" },
-  { value: "UNDER_REVIEW", label: "Under Review" },
-  { value: "REJECTED", label: "Rejected" },
-  { value: "NO_PROOF", label: "No Proof" },
-];
-
-const CHECKOUT_MODE_OPTIONS = [
-  { value: "", label: "All" },
-  { value: "SINGLE_STORE", label: "Single Store" },
-  { value: "MULTI_STORE", label: "Multi-Store" },
-];
+const COPY = {
+  id: {
+    eyebrow: "Toko Online",
+    title: "Audit Pembayaran",
+    subtitle: "Pantau status pembayaran pesanan, verifikasi bukti transfer, dan selisih gateway antar toko.",
+    ordersSuffix: "pesanan",
+    attentionStatus: "{{count}} perlu perhatian",
+    healthyStatus: "Semua pembayaran sinkron",
+    lastSynced: "Diperbarui:",
+    exportCsv: "Ekspor CSV",
+    refresh: "Muat Ulang",
+    kpiFlagged: "Perlu Perhatian",
+    kpiFlaggedHelp: "Menunggu bayar, cek bukti, atau selisih",
+    kpiPaid: "Sudah Lunas",
+    kpiPaidHelp: "Pembayaran terkonfirmasi",
+    kpiProofReview: "Verifikasi Bukti",
+    kpiProofReviewHelp: "Menunggu konfirmasi bukti manual",
+    kpiMismatch: "Selisih Data",
+    kpiMismatchHelp: "Perbedaan status gateway & toko",
+    queueTitle: "Antrean Prioritas",
+    tabAll: "Semua",
+    tabUrgent: "Menunggu Bayar",
+    tabProofReview: "Cek Bukti",
+    tabMismatch: "Selisih Data",
+    tabBlocked: "Ditolak / Gagal",
+    tabClear: "Selesai / Bersih",
+    searchLabel: "Cari Pesanan / Pembeli / Toko",
+    searchPlaceholder: "Cari TP-..., nama pembeli, toko, atau ref...",
+    paymentFilterLabel: "Status Pembayaran",
+    reviewFilterLabel: "Status Verifikasi",
+    storeFilterLabel: "Toko",
+    allOption: "Semua",
+    allStoresOption: "Semua Toko",
+    reset: "Reset",
+    colOrderBuyer: "Pesanan & Pembeli",
+    colStoreMode: "Toko & Mode",
+    colPaymentChannel: "Tagihan & Kanal",
+    colStatusAudit: "Status & Verifikasi",
+    colAction: "Aksi",
+    singleStore: "Toko Tunggal",
+    multiStore: "Multi-Toko",
+    btnAudit: "Audit",
+    btnOpenOrderTitle: "Buka Detail Pesanan",
+    emptyTitle: "Tidak ada data audit pembayaran",
+    emptySubtitle: "Coba ubah filter atau kata kunci pencarian.",
+    resetFilters: "Reset Filter",
+    errorTitle: "Gagal memuat data audit pembayaran",
+    retry: "Coba Lagi",
+    showingRange: "Menampilkan {{start}} - {{end}} dari {{total}} pesanan",
+    perPageSuffix: "/ halaman",
+    prevPage: "Halaman sebelumnya",
+    nextPage: "Halaman berikutnya",
+    railGateway: "Duitku (Payment Gateway)",
+    railManual: "QRIS / Transfer Toko",
+    callbackBound: "Callback Terikat",
+    statusLabels: {
+      PAID: "Lunas",
+      UNPAID: "Menunggu Bayar",
+      PENDING: "Menunggu Verifikasi",
+      PARTIALLY_PAID: "Sebagian Lunas",
+      EXPIRED: "Kadaluarsa",
+      CANCELLED: "Dibatalkan",
+      REJECTED: "Ditolak",
+      FAILED: "Gagal",
+      MISMATCH: "Selisih Data",
+      APPROVED: "Disetujui",
+      UNDER_REVIEW: "Perlu Cek Bukti",
+      NO_PROOF: "Belum Ada Bukti",
+      GATEWAY_VERIFIED: "Terverifikasi Gateway",
+      GATEWAY_CLOSED: "Ditutup Sistem",
+      AWAITING_GATEWAY: "Menunggu Pembayaran Gateway",
+      UNKNOWN: "Tidak Diketahui",
+    },
+  },
+  en: {
+    eyebrow: "Online Store",
+    title: "Payment Audit",
+    subtitle: "Monitor order payments, review manual transfer proofs, and resolve gateway splits.",
+    ordersSuffix: "orders",
+    attentionStatus: "{{count}} need attention",
+    healthyStatus: "All payments synced",
+    lastSynced: "Updated:",
+    exportCsv: "Export CSV",
+    refresh: "Refresh",
+    kpiFlagged: "Needs Attention",
+    kpiFlaggedHelp: "Unpaid active, proof review, or mismatch",
+    kpiPaid: "Paid Orders",
+    kpiPaidHelp: "Confirmed as paid",
+    kpiProofReview: "Proof Review",
+    kpiProofReviewHelp: "Awaiting manual proof check",
+    kpiMismatch: "Data Mismatch",
+    kpiMismatchHelp: "Gateway vs store split drift",
+    queueTitle: "Priority Queue",
+    tabAll: "All",
+    tabUrgent: "Awaiting Payment",
+    tabProofReview: "Proof Review",
+    tabMismatch: "Mismatch",
+    tabBlocked: "Rejected / Failed",
+    tabClear: "Closed / Clear",
+    searchLabel: "Search Order / Buyer / Store",
+    searchPlaceholder: "Search TP-..., buyer name, store, or ref...",
+    paymentFilterLabel: "Payment Status",
+    reviewFilterLabel: "Verification Status",
+    storeFilterLabel: "Store",
+    allOption: "All",
+    allStoresOption: "All Stores",
+    reset: "Reset",
+    colOrderBuyer: "Order & Buyer",
+    colStoreMode: "Store & Mode",
+    colPaymentChannel: "Amount & Channel",
+    colStatusAudit: "Payment & Verification",
+    colAction: "Action",
+    singleStore: "Single Store",
+    multiStore: "Multi-Store",
+    btnAudit: "Audit",
+    btnOpenOrderTitle: "Open Order Detail",
+    emptyTitle: "No payment audit rows found",
+    emptySubtitle: "Try adjusting your filters or search keyword.",
+    resetFilters: "Reset Filters",
+    errorTitle: "Failed to load payment audit",
+    retry: "Retry",
+    showingRange: "Showing {{start}} - {{end}} of {{total}} orders",
+    perPageSuffix: "/ page",
+    prevPage: "Previous page",
+    nextPage: "Next page",
+    railGateway: "Duitku (Payment Gateway)",
+    railManual: "Store QRIS / Transfer",
+    callbackBound: "Callback Bound",
+    statusLabels: {
+      PAID: "Paid",
+      UNPAID: "Awaiting Payment",
+      PENDING: "Pending Verification",
+      PARTIALLY_PAID: "Partially Paid",
+      EXPIRED: "Expired",
+      CANCELLED: "Cancelled",
+      REJECTED: "Rejected",
+      FAILED: "Failed",
+      MISMATCH: "Data Mismatch",
+      APPROVED: "Approved",
+      UNDER_REVIEW: "Under Proof Review",
+      NO_PROOF: "No Proof Uploaded",
+      GATEWAY_VERIFIED: "Gateway Verified",
+      GATEWAY_CLOSED: "Closed by System",
+      AWAITING_GATEWAY: "Awaiting Gateway Payment",
+      UNKNOWN: "Unknown",
+    },
+  },
+};
 
 const PAID_LIKE = new Set(["PAID", "APPROVED", "SETTLED", "SUCCESS", "COMPLETED", "GATEWAY_VERIFIED"]);
 const REVIEW_LIKE = new Set(["PENDING", "UNDER_REVIEW", "NEEDS_REVIEW", "SUBMITTED", "AWAITING_GATEWAY"]);
 const BLOCKED_LIKE = new Set(["BLOCKED", "FAILED", "REJECTED"]);
 const CLOSED_LIKE = new Set(["EXPIRED", "CANCELLED", "EXPIRED_CLOSED", "GATEWAY_CLOSED"]);
-const BACKEND_PARENT_FILTERS = new Set(["PAID", "UNPAID", "PARTIALLY_PAID"]);
-const BACKEND_REVIEW_FILTERS = new Set(["PENDING", "APPROVED", "REJECTED"]);
 
-const text = (value, fallback = "-") => {
+function text(value, fallback = "-") {
   const normalized = String(value ?? "").trim();
   return normalized || fallback;
-};
+}
 
-const normalizeStatus = (value, fallback = "UNKNOWN") => text(value, fallback).toUpperCase();
+function normalizeStatus(value, fallback = "UNKNOWN") {
+  return text(value, fallback).toUpperCase();
+}
 
-const isPaidLike = (value) => PAID_LIKE.has(normalizeStatus(value));
-const isReviewLike = (value) => REVIEW_LIKE.has(normalizeStatus(value));
-const isBlockedLike = (value) => BLOCKED_LIKE.has(normalizeStatus(value));
+function isPaidLike(value) {
+  return PAID_LIKE.has(normalizeStatus(value));
+}
 
-const formatDateTime = (value) => {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-};
+function isReviewLike(value) {
+  return REVIEW_LIKE.has(normalizeStatus(value));
+}
 
-const initials = (value) =>
-  text(value, "NA")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase();
-
-const labelize = (value, fallback = "Unknown") =>
-  text(value, fallback)
-    .toLowerCase()
-    .split(/[_\s-]+/)
-    .filter(Boolean)
-    .map((part) => part[0].toUpperCase() + part.slice(1))
-    .join(" ");
-
-const getOrderNumber = (entry) =>
-  text(
-    entry?.compactOrderNo ||
-      entry?.invoiceNo ||
-      entry?.invoiceNumber ||
-      entry?.orderNumber ||
-      entry?.orderNo ||
-      entry?.order?.invoiceNo ||
-      entry?.order?.invoiceNumber ||
-      entry?.order?.orderNumber ||
-      entry?.id
-  );
-
-const getRawInvoiceNumber = (entry) =>
-  text(entry?.invoiceNo || entry?.orderNumber || entry?.id, "");
-
-const getOrderId = (entry) =>
-  entry?.orderId || entry?.id || entry?.order?.id || entry?.order?.orderId || getOrderNumber(entry);
-
-const getBuyer = (entry) => {
-  const source = entry?.customer || entry?.buyer || entry?.user || entry?.order?.customer || {};
-  return {
-    name: text(entry?.buyerName || source.name || entry?.customerName, "Guest"),
-    email: entry?.buyerEmail || source.email || entry?.customerEmail || null,
-  };
-};
-
-const getParentPayment = (entry) => {
-  const payment = entry?.parentPayment || entry?.payment || entry?.order?.payment || {};
-  const status = normalizeStatus(
-    payment.status || entry?.paymentStatus || entry?.parentPaymentStatus,
-    "UNKNOWN"
-  );
-  return {
-    reference: text(
-      payment.internalReference ||
-        payment.externalReference ||
-        payment.reference ||
-        entry?.paymentReference ||
-        entry?.parentPaymentReference ||
-        `PP-${getOrderId(entry)}`
-    ),
-    amount: Number(payment.amount || entry?.grandTotal || entry?.totalAmount || 0),
-    status,
-    label: entry?.paymentStatusMeta?.label || payment.statusMeta?.label || labelize(status),
-    tone: entry?.paymentStatusMeta?.tone || payment.statusMeta?.tone || getStatusTone(status),
-  };
-};
-
-const getCollection = (entry) => {
-  const collection = entry?.collection || entry?.parent?.collection || {};
-  return {
-    rail: text(entry?.collectionRail || collection.collectionRail, "LEGACY_QRIS"),
-    claimState: text(entry?.claimState || collection.claimState, "-"),
-    attemptStatus: text(entry?.attemptStatus || collection.attemptStatus, "-"),
-    callbackState: text(entry?.callbackState || collection.callbackState, "NONE"),
-  };
-};
-
-const isGatewayRail = (entry) => {
-  const rail = normalizeStatus(entry?.collectionRail || entry?.collection?.collectionRail, "");
-  return rail.includes("DUITKU") || rail.includes("STRIPE") || rail.includes("MIDTRANS");
-};
-
-const isTerminalUnpaidOrder = (entry) => {
-  const parentStatus = normalizeStatus(entry?.paymentStatus || entry?.parentPayment?.status, "UNPAID");
-  if (isPaidLike(parentStatus)) return false;
-  const orderStatus = normalizeStatus(entry?.orderStatus, "");
-  const claimState = normalizeStatus(entry?.claimState || entry?.collection?.claimState, "");
-  const attemptStatus = normalizeStatus(entry?.attemptStatus || entry?.collection?.attemptStatus, "");
-  return (
-    orderStatus === "CANCELLED" ||
-    orderStatus === "EXPIRED" ||
-    claimState === "EXPIRED" ||
-    attemptStatus === "EXPIRED" ||
-    attemptStatus === "CANCELLED"
-  );
-};
-
-const getSplitStatus = (entry) => {
-  const counts = entry?.operationalCounts || entry?.counts || {};
-  const paid = Number(counts.paidSuborders || 0);
-  const pending = Number(counts.pendingSuborders || 0);
-  const unpaid = Number(counts.unpaidSuborders || 0);
-  const rejected = Number(counts.rejectedPayments || 0);
-  const finalNegative = Number(counts.finalNegativeSuborders || 0);
-
-  if (entry?.splitStatus || entry?.splitPaymentStatus) {
-    return normalizeStatus(entry.splitStatus || entry.splitPaymentStatus);
-  }
-  if (rejected > 0) return "REJECTED";
-  if (isTerminalUnpaidOrder(entry) || (finalNegative > 0 && paid === 0 && !isPaidLike(entry?.paymentStatus))) {
-    return normalizeStatus(entry?.orderStatus, "") === "EXPIRED" ||
-      normalizeStatus(entry?.attemptStatus, "") === "EXPIRED"
-      ? "EXPIRED"
-      : "CANCELLED";
-  }
-  if (pending > 0) return "PENDING";
-  if (unpaid > 0) return paid > 0 ? "MISMATCH" : "UNPAID";
-  if (paid > 0) return "PAID";
-  return normalizeStatus(entry?.paymentStatus, "UNKNOWN");
-};
-
-const getProofReviewStatus = (entry) => {
-  const proof =
-    entry?.proof ||
-    entry?.paymentProof ||
-    entry?.parentPayment?.proof ||
-    entry?.payment?.proof ||
-    entry?.latestProof ||
-    {};
-  const explicit = proof.reviewStatus || entry?.proofReviewStatus || entry?.reviewStatus;
-  if (explicit) return normalizeStatus(explicit);
-
-  const counts = entry?.operationalCounts || entry?.counts || {};
-  const paid = Number(counts.paidSuborders || 0);
-  const parentPaid = isPaidLike(entry?.paymentStatus);
-
-  if (isGatewayRail(entry)) {
-    if (paid > 0 || parentPaid) return "GATEWAY_VERIFIED";
-    if (isTerminalUnpaidOrder(entry)) return "GATEWAY_CLOSED";
-    return "AWAITING_GATEWAY";
-  }
-
-  if (Number(counts.rejectedPayments || 0) > 0) return "REJECTED";
-  if (Number(counts.pendingSuborders || 0) > 0) return "UNDER_REVIEW";
-  if (paid > 0) return "APPROVED";
-  return "NO_PROOF";
-};
-
-const getCheckoutMode = (entry) => {
-  const mode = normalizeStatus(entry?.checkoutMode || entry?.order?.checkoutMode, "SINGLE_STORE");
-  if (mode === "MULTI_STORE") return { code: mode, label: "Multi-Store" };
-  return { code: "SINGLE_STORE", label: "Single Store" };
-};
-
-const getStores = (entry) => {
-  const candidates = entry?.stores || entry?.storeSummaries || entry?.suborders || entry?.split?.groups;
-  if (Array.isArray(candidates) && candidates.length) {
-    return candidates.map((item, index) => {
-      const store = item?.store || item;
-      return {
-        id: store?.id || store?.storeId || item?.storeId || index + 1,
-        name: text(store?.name || store?.storeName || item?.storeName, `Store ${index + 1}`),
-      };
-    });
-  }
-  const count = Math.max(0, Number(entry?.totalStores || entry?.storeCount || 0));
-  return Array.from({ length: count }, (_, index) => ({
-    id: index + 1,
-    name: `Store ${index + 1}`,
-  }));
-};
-
-const getUpdatedAt = (entry) =>
-  entry?.updatedAt || entry?.payment?.updatedAt || entry?.parentPayment?.updatedAt || entry?.order?.updatedAt || entry?.createdAt;
+function isBlockedLike(value) {
+  return BLOCKED_LIKE.has(normalizeStatus(value));
+}
 
 function getStatusTone(status) {
   const value = normalizeStatus(status, "UNKNOWN");
@@ -267,61 +205,148 @@ function getStatusTone(status) {
   return "neutral";
 }
 
-const hasTruePaymentMismatch = (entry) => {
+function formatDateTime(value, isId) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function formatShortTime(value, isId) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-US", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function initials(value) {
+  return text(value, "NA")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase();
+}
+
+function getStatusLabel(status, dict) {
+  const code = normalizeStatus(status, "UNKNOWN");
+  if (dict.statusLabels[code]) return dict.statusLabels[code];
+  return code
+    .toLowerCase()
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function getOrderNumber(entry) {
+  return text(
+    entry?.compactOrderNo ||
+      entry?.invoiceNo ||
+      entry?.orderNumber ||
+      entry?.id
+  );
+}
+
+function getOrderId(entry) {
+  return entry?.orderId || entry?.id || getOrderNumber(entry);
+}
+
+function getBuyer(entry) {
+  const source = entry?.customer || entry?.buyer || entry?.user || {};
+  return {
+    name: text(entry?.buyerName || source.name || entry?.customerName, "Guest"),
+    email: entry?.buyerEmail || source.email || null,
+    phone: entry?.buyerPhone || source.phoneNumber || null,
+  };
+}
+
+function getParentPayment(entry) {
+  const payment = entry?.parentPayment || entry?.payment || {};
+  const status = normalizeStatus(
+    payment.status || entry?.paymentStatus,
+    "UNKNOWN"
+  );
+  return {
+    reference: text(
+      entry?.collection?.internalReference ||
+        entry?.collection?.externalReference ||
+        payment.internalReference ||
+        `PP-${getOrderId(entry)}`
+    ),
+    amount: Number(payment.amount || entry?.grandTotal || 0),
+    status,
+  };
+}
+
+function getCollection(entry) {
+  const collection = entry?.collection || {};
+  return {
+    rail: text(entry?.collectionRail || collection.collectionRail, "LEGACY_QRIS"),
+    claimState: text(entry?.claimState || collection.claimState, "-"),
+    attemptStatus: text(entry?.attemptStatus || collection.attemptStatus, "-"),
+    callbackState: text(entry?.callbackState || collection.callbackState, "NONE"),
+  };
+}
+
+function isGatewayRail(entry) {
+  const rail = normalizeStatus(entry?.collectionRail || entry?.collection?.collectionRail, "");
+  return rail.includes("DUITKU") || rail.includes("STRIPE") || rail.includes("MIDTRANS");
+}
+
+function getSplitStatus(entry) {
+  if (entry?.splitStatus) return normalizeStatus(entry.splitStatus);
+  return normalizeStatus(entry?.paymentStatus, "UNKNOWN");
+}
+
+function getProofReviewStatus(entry) {
+  if (entry?.proofReviewStatus) return normalizeStatus(entry.proofReviewStatus);
+  return isGatewayRail(entry) ? "AWAITING_GATEWAY" : "NO_PROOF";
+}
+
+function getRisk(entry) {
+  if (entry?.risk) return String(entry.risk).toLowerCase();
   const parent = getParentPayment(entry).status;
   const split = getSplitStatus(entry);
-  const collection = getCollection(entry);
-
-  if (split === "MISMATCH") return true;
-  if (isPaidLike(parent) && !isPaidLike(split)) return true;
-  if (!isPaidLike(parent) && isPaidLike(split)) return true;
-  if (
-    isGatewayRail(entry) &&
-    normalizeStatus(collection.callbackState, "") === "BOUND" &&
-    normalizeStatus(collection.claimState, "") === "PAID" &&
-    !isPaidLike(parent)
-  ) {
-    return true;
-  }
-  return false;
-};
-
-const getRisk = (entry) => {
-  const parent = getParentPayment(entry).status;
-  const split = getSplitStatus(entry);
-  const proof = getProofReviewStatus(entry);
-  const explicit = normalizeStatus(entry?.risk || entry?.riskLevel || "", "");
-
-  if (explicit && explicit !== "UNKNOWN") {
-    return explicit === "PROOF_REVIEW" ? "proof_review" : explicit.toLowerCase();
-  }
-  if (hasTruePaymentMismatch(entry)) return "mismatch";
-  if (isBlockedLike(parent) || isBlockedLike(split) || isBlockedLike(proof)) return "blocked";
-  if (isReviewLike(proof) && proof === "UNDER_REVIEW") return "proof_review";
+  if (entry?.hasMismatch || split === "MISMATCH") return "mismatch";
+  if (isBlockedLike(parent) || isBlockedLike(split)) return "blocked";
   if (CLOSED_LIKE.has(split) && !isPaidLike(parent)) return "clear";
   if (!isPaidLike(parent) || !isPaidLike(split)) return "urgent";
   return "clear";
-};
-
-const getRiskRank = (risk) =>
-  ({ blocked: 5, mismatch: 4, proof_review: 3, urgent: 2, clear: 0 }[risk] ?? 1);
+}
 
 function Badge({ children, tone = "neutral" }) {
   return <span className={`paa-badge paa-badge--${tone}`}>{children}</span>;
 }
 
-function KpiCard({ icon: Icon, label, value, helper, tone }) {
+function KpiCard({ icon: Icon, label, value, helper, tone, active, onClick }) {
   return (
-    <section className={`paa-kpi paa-kpi--${tone}`}>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`paa-kpi paa-kpi--${tone} is-clickable ${active ? "is-active" : ""}`}
+    >
       <span className="paa-kpi__icon" aria-hidden="true">
-        <Icon size={28} />
+        <Icon size={26} />
       </span>
       <div>
         <p>{label}</p>
         <strong>{value}</strong>
         <small>{helper}</small>
       </div>
-    </section>
+    </button>
   );
 }
 
@@ -332,7 +357,7 @@ function SkeletonRows() {
         <tbody>
           {Array.from({ length: 6 }).map((_, index) => (
             <tr key={index}>
-              {Array.from({ length: 9 }).map((__, cellIndex) => (
+              {Array.from({ length: 5 }).map((__, cellIndex) => (
                 <td key={cellIndex}>
                   <span className="paa-skeleton" />
                 </td>
@@ -345,184 +370,162 @@ function SkeletonRows() {
   );
 }
 
-function EmptyState({ onReset }) {
-  return (
-    <div className="paa-empty">
-      <ShieldCheck size={30} aria-hidden="true" />
-      <strong>No payment audit rows</strong>
-      <span>Try a different filter.</span>
-      <button type="button" onClick={onReset}>
-        Reset filters
-      </button>
-    </div>
-  );
-}
-
-function ErrorState({ message, onRetry }) {
-  return (
-    <div className="paa-error">
-      <Flag size={30} aria-hidden="true" />
-      <strong>Failed to load payment audit</strong>
-      <span>{message}</span>
-      <button type="button" onClick={onRetry}>
-        <RefreshCw size={16} aria-hidden="true" />
-        Retry
-      </button>
-    </div>
-  );
-}
-
 export default function AdminPaymentAuditPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [riskFilter, setRiskFilter] = useState("all");
-  const [draft, setDraft] = useState({
-    search: searchParams.get("search") || "",
-    paymentStatus: searchParams.get("paymentStatus") || "",
-    reviewStatus: searchParams.get("reviewStatus") || "",
-    checkoutMode: searchParams.get("checkoutMode") || "",
-    storeId: searchParams.get("storeId") || "",
-  });
+  const { i18n } = useTranslation("admin");
+  const [langTick, setLangTick] = useState(0);
+  const [searchInput, setSearchInput] = useState(searchParams.get("search") || "");
+
+  useEffect(() => {
+    const sync = () => setLangTick((prev) => prev + 1);
+    i18n.on("languageChanged", sync);
+    window.addEventListener("adminLanguageChange", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      i18n.off("languageChanged", sync);
+      window.removeEventListener("adminLanguageChange", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [i18n]);
+
+  const isId = useMemo(() => {
+    const stored =
+      typeof window !== "undefined" ? window.localStorage.getItem("adminLanguage") : "";
+    const active = (stored || i18n.language || "id").toLowerCase();
+    return active.startsWith("id");
+  }, [i18n.language, langTick]);
+
+  const dict = isId ? COPY.id : COPY.en;
 
   const params = useMemo(() => {
     const page = Math.max(1, Number(searchParams.get("page") || 1));
     const pageSize = Math.max(1, Number(searchParams.get("pageSize") || 10));
-    const paymentStatus = searchParams.get("paymentStatus") || "";
-    const reviewStatus = searchParams.get("reviewStatus") || "";
-
     return {
       page,
       pageSize,
       search: searchParams.get("search") || "",
-      paymentStatus: BACKEND_PARENT_FILTERS.has(paymentStatus) ? paymentStatus : "",
-      reviewStatus: BACKEND_REVIEW_FILTERS.has(reviewStatus) ? reviewStatus : "",
-      checkoutMode: searchParams.get("checkoutMode") || "",
+      paymentStatus: searchParams.get("paymentStatus") || "",
+      reviewStatus: searchParams.get("reviewStatus") || "",
       storeId: searchParams.get("storeId") || "",
-      uiPaymentStatus: paymentStatus,
-      uiReviewStatus: reviewStatus,
+      risk: searchParams.get("risk") || "all",
     };
   }, [searchParams]);
 
-  const queryParams = useMemo(
-    () => ({
-      page: params.page,
-      pageSize: params.pageSize,
-      search: params.search,
-      paymentStatus: params.paymentStatus,
-      reviewStatus: params.reviewStatus,
-      checkoutMode: params.checkoutMode,
-      storeId: params.storeId,
-    }),
-    [params]
-  );
-
   const auditQuery = useQuery({
-    queryKey: ["admin", "payment-audit", queryParams],
-    queryFn: () => fetchAdminPaymentAudit(queryParams),
+    queryKey: ["admin", "payment-audit", params],
+    queryFn: () => fetchAdminPaymentAudit(params),
   });
 
   const updateParams = (patch) => {
     const next = new URLSearchParams(searchParams);
     Object.entries(patch).forEach(([key, value]) => {
       const normalized = String(value ?? "").trim();
-      if (!normalized) next.delete(key);
-      else next.set(key, normalized);
+      if (!normalized || (key === "risk" && normalized === "all")) {
+        next.delete(key);
+      } else {
+        next.set(key, normalized);
+      }
     });
-    if (!Object.prototype.hasOwnProperty.call(patch, "page")) next.set("page", "1");
+    if (!Object.prototype.hasOwnProperty.call(patch, "page")) {
+      next.set("page", "1");
+    }
     setSearchParams(next);
   };
 
-  const applyFilters = () => updateParams(draft);
+  useEffect(() => {
+    if (searchInput === params.search) return;
+    const timer = window.setTimeout(() => {
+      updateParams({ search: searchInput });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, params.search]);
 
   const resetFilters = () => {
-    setDraft({ search: "", paymentStatus: "", reviewStatus: "", checkoutMode: "", storeId: "" });
-    setRiskFilter("all");
-    setSearchParams(new URLSearchParams({ page: "1", pageSize: String(params.pageSize || 10) }));
+    setSearchInput("");
+    setSearchParams(
+      new URLSearchParams({
+        page: "1",
+        pageSize: String(params.pageSize || 10),
+      })
+    );
   };
 
   const items = Array.isArray(auditQuery.data?.items) ? auditQuery.data.items : [];
+  const storeOptions = Array.isArray(auditQuery.data?.storeOptions)
+    ? auditQuery.data.storeOptions
+    : [];
   const meta = auditQuery.data || { total: 0, page: 1, pageSize: 10, totalPages: 1 };
+  const serverSummary = auditQuery.data?.summary || {};
+  const globalTotal = Number(serverSummary.totalOrders ?? meta.total ?? items.length);
 
-  const locallyFilteredItems = useMemo(() => {
-    return items.filter((entry) => {
-      if (params.uiPaymentStatus && !BACKEND_PARENT_FILTERS.has(params.uiPaymentStatus)) {
-        if (getParentPayment(entry).status !== params.uiPaymentStatus) return false;
-      }
-      if (params.uiReviewStatus && !BACKEND_REVIEW_FILTERS.has(params.uiReviewStatus)) {
-        if (getProofReviewStatus(entry) !== params.uiReviewStatus) return false;
-      }
-      if (riskFilter !== "all" && getRisk(entry) !== riskFilter) return false;
-      return true;
-    });
-  }, [items, params.uiPaymentStatus, params.uiReviewStatus, riskFilter]);
+  const summary = {
+    flagged: Number(serverSummary.flagged ?? 0),
+    paid: Number(serverSummary.paid ?? 0),
+    proofReview: Number(serverSummary.proofReview ?? 0),
+    mismatch: Number(serverSummary.mismatch ?? 0),
+    urgent: Number(serverSummary.urgent ?? 0),
+    proof_review: Number(serverSummary.proof_review ?? 0),
+    blocked: Number(serverSummary.blocked ?? 0),
+    clear: Number(serverSummary.clear ?? 0),
+  };
 
-  const summary = useMemo(() => {
-    return items.reduce(
-      (acc, entry) => {
-        const risk = getRisk(entry);
-        const parent = getParentPayment(entry).status;
-        const split = getSplitStatus(entry);
-        const proof = getProofReviewStatus(entry);
+  const riskTabs = [
+    { value: "all", label: dict.tabAll, count: globalTotal },
+    { value: "urgent", label: dict.tabUrgent, count: summary.urgent },
+    { value: "proof_review", label: dict.tabProofReview, count: summary.proof_review },
+    { value: "mismatch", label: dict.tabMismatch, count: summary.mismatch },
+    { value: "blocked", label: dict.tabBlocked, count: summary.blocked },
+    { value: "clear", label: dict.tabClear, count: summary.clear },
+  ];
 
-        if (risk !== "clear") acc.flagged += 1;
-        if (isPaidLike(parent)) acc.paid += 1;
-        if (proof === "UNDER_REVIEW") acc.proofReview += 1;
-        if (hasTruePaymentMismatch(entry)) acc.mismatch += 1;
-        acc[risk] = (acc[risk] || 0) + 1;
-        return acc;
-      },
-      {
-        flagged: 0,
-        paid: 0,
-        proofReview: 0,
-        mismatch: 0,
-        urgent: 0,
-        proof_review: 0,
-        blocked: 0,
-        clear: 0,
-      }
-    );
-  }, [items]);
-
-  const clearCount = summary.clear || 0;
-  const attentionCount = items.length - clearCount;
   const start = meta.total ? (meta.page - 1) * meta.pageSize + 1 : 0;
   const end = Math.min(meta.total || items.length, (meta.page || 1) * (meta.pageSize || 10));
   const totalPages = Math.max(1, Number(meta.totalPages || 1));
+  const attentionCount = summary.flagged;
 
   const handleExportCsv = () => {
-    if (!locallyFilteredItems.length) return;
+    if (!items.length) return;
     const headers = [
       "Order Number",
+      "Invoice Reference",
       "Created At",
       "Buyer Name",
       "Buyer Email",
+      "Buyer Phone",
+      "Stores",
+      "Checkout Mode",
       "Parent Reference",
       "Amount",
       "Split Status",
       "Proof Review",
-      "Checkout Mode",
-      "Stores Count",
+      "Channel",
     ];
-    const rows = locallyFilteredItems.map((entry) => {
+    const rows = items.map((entry) => {
       const buyer = getBuyer(entry);
       const parent = getParentPayment(entry);
+      const stores = Array.isArray(entry?.stores) ? entry.stores : [];
       return [
         getOrderNumber(entry),
-        formatDateTime(entry?.createdAt),
+        entry?.invoiceNo || "",
+        formatDateTime(entry?.createdAt, isId),
         buyer.name,
         buyer.email || "",
+        buyer.phone || "",
+        stores.map((s) => s.name).join("; "),
+        entry?.checkoutMode === "MULTI_STORE" ? dict.multiStore : dict.singleStore,
         parent.reference,
         parent.amount,
-        getSplitStatus(entry),
-        getProofReviewStatus(entry),
-        getCheckoutMode(entry).label,
-        getStores(entry).length,
+        getStatusLabel(getSplitStatus(entry), dict),
+        getStatusLabel(getProofReviewStatus(entry), dict),
+        isGatewayRail(entry) ? dict.railGateway : dict.railManual,
       ];
     });
 
     const csvContent = [
       headers.map((h) => `"${h}"`).join(","),
-      ...rows.map((row) => row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")),
+      ...rows.map((row) =>
+        row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(",")
+      ),
     ].join("\n");
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -533,201 +536,260 @@ export default function AdminPaymentAuditPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (
     <div className="admin-payment-audit-page">
       <section className="paa-hero">
         <div>
-          <span className="paa-eyebrow">Online Store</span>
-          <h1>Payment Audit</h1>
-          <p>Split payment review and order truth.</p>
+          <span className="paa-eyebrow">{dict.eyebrow}</span>
+          <h1>{dict.title}</h1>
+          <p>{dict.subtitle}</p>
           <div className="paa-hero__badges">
-            <Badge tone="success">Ready</Badge>
-            <Badge tone="success">Verified</Badge>
+            <Badge tone={attentionCount > 0 ? "warning" : "success"}>
+              {attentionCount > 0
+                ? dict.attentionStatus.replace("{{count}}", String(attentionCount))
+                : dict.healthyStatus}
+            </Badge>
+            {auditQuery.data?.lastSyncedAt ? (
+              <Badge tone="neutral">
+                <Clock size={12} style={{ marginRight: 5 }} aria-hidden="true" />
+                {dict.lastSynced} {formatShortTime(auditQuery.data.lastSyncedAt, isId)}
+              </Badge>
+            ) : null}
           </div>
         </div>
         <div className="paa-hero__actions">
-          <span className="paa-total">{meta.total || 0} orders</span>
+          <span className="paa-total">
+            {globalTotal} {dict.ordersSuffix}
+          </span>
+          <button
+            type="button"
+            className="paa-reset-button"
+            style={{ height: 42 }}
+            onClick={handleExportCsv}
+            disabled={items.length === 0}
+            title={dict.exportCsv}
+          >
+            <Download size={16} aria-hidden="true" />
+            {dict.exportCsv}
+          </button>
           <button
             type="button"
             className="paa-refresh"
-            onClick={handleExportCsv}
-            disabled={locallyFilteredItems.length === 0}
-            title="Export filtered audit list to CSV"
+            onClick={() => auditQuery.refetch()}
+            disabled={auditQuery.isFetching}
           >
-            <Download size={17} aria-hidden="true" />
-            Export CSV
-          </button>
-          <button type="button" className="paa-refresh" onClick={() => auditQuery.refetch()}>
-            <RefreshCw size={17} aria-hidden="true" />
-            Refresh
+            <RefreshCw
+              size={16}
+              className={auditQuery.isFetching ? "animate-spin" : ""}
+              aria-hidden="true"
+            />
+            {dict.refresh}
           </button>
         </div>
       </section>
 
       <section className="paa-kpis">
-        <KpiCard icon={Flag} label="Flagged" value={summary.flagged} helper="Need attention" tone="red" />
-        <KpiCard icon={CheckCircle2} label="Paid" value={summary.paid} helper="Confirmed as paid" tone="green" />
-        <KpiCard icon={Eye} label="Proof Review" value={summary.proofReview} helper="Awaiting proof" tone="amber" />
-        <KpiCard icon={ShieldCheck} label="Mismatch" value={summary.mismatch} helper="Mismatch detected" tone="blue" />
+        <KpiCard
+          icon={Flag}
+          label={dict.kpiFlagged}
+          value={summary.flagged}
+          helper={dict.kpiFlaggedHelp}
+          tone="red"
+          active={params.risk === "urgent"}
+          onClick={() =>
+            updateParams({
+              risk: params.risk === "urgent" ? "all" : "urgent",
+              paymentStatus: "",
+              reviewStatus: "",
+            })
+          }
+        />
+        <KpiCard
+          icon={CheckCircle2}
+          label={dict.kpiPaid}
+          value={summary.paid}
+          helper={dict.kpiPaidHelp}
+          tone="green"
+          active={params.paymentStatus === "PAID"}
+          onClick={() =>
+            updateParams({
+              paymentStatus: params.paymentStatus === "PAID" ? "" : "PAID",
+              risk: "all",
+              reviewStatus: "",
+            })
+          }
+        />
+        <KpiCard
+          icon={Eye}
+          label={dict.kpiProofReview}
+          value={summary.proofReview}
+          helper={dict.kpiProofReviewHelp}
+          tone="amber"
+          active={params.risk === "proof_review"}
+          onClick={() =>
+            updateParams({
+              risk: params.risk === "proof_review" ? "all" : "proof_review",
+              paymentStatus: "",
+            })
+          }
+        />
+        <KpiCard
+          icon={ShieldCheck}
+          label={dict.kpiMismatch}
+          value={summary.mismatch}
+          helper={dict.kpiMismatchHelp}
+          tone="blue"
+          active={params.risk === "mismatch"}
+          onClick={() =>
+            updateParams({
+              risk: params.risk === "mismatch" ? "all" : "mismatch",
+              paymentStatus: "",
+              reviewStatus: "",
+            })
+          }
+        />
       </section>
 
       <section className="paa-risk">
         <div className="paa-risk__tabs">
           <h2>
-            <ShieldCheck size={18} aria-hidden="true" />
-            Risk Queue
+            <ShieldCheck size={17} aria-hidden="true" />
+            {dict.queueTitle}
           </h2>
           <div>
-            {RISK_TABS.map((tab) => {
-              const count = tab.value === "all" ? items.length : summary[tab.value] || 0;
-              return (
-                <button
-                  key={tab.value}
-                  type="button"
-                  className={riskFilter === tab.value ? "is-active" : ""}
-                  onClick={() => setRiskFilter(tab.value)}
-                >
-                  {tab.label}
-                  {count > 0 ? <span>{count}</span> : null}
-                </button>
-              );
-            })}
+            {riskTabs.map((tab) => (
+              <button
+                key={tab.value}
+                type="button"
+                className={params.risk === tab.value ? "is-active" : ""}
+                onClick={() => updateParams({ risk: tab.value })}
+              >
+                {tab.label}
+                {tab.count > 0 ? <span>{tab.count}</span> : null}
+              </button>
+            ))}
           </div>
-        </div>
-        <div className={`paa-risk-banner ${attentionCount > 0 ? "is-attention" : ""}`}>
-          <div className="paa-spark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </div>
-          <div>
-            <strong>
-              {attentionCount > 0
-                ? `${attentionCount} orders need attention`
-                : "Audit queue looks healthy"}
-            </strong>
-            <p>{clearCount} orders are clear</p>
-          </div>
-          <button type="button" aria-label="Dismiss banner">
-            <X size={18} />
-          </button>
         </div>
       </section>
 
       <section className="paa-filters">
         <label>
-          <span>Search Order / Buyer</span>
+          <span>{dict.searchLabel}</span>
           <div className="paa-search-field">
-            <Search size={18} aria-hidden="true" />
+            <Search size={17} aria-hidden="true" />
             <input
-              value={draft.search}
-              onChange={(event) => setDraft((value) => ({ ...value, search: event.target.value }))}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") applyFilters();
+              value={searchInput}
+              onChange={(event) => {
+                const nextVal = event.target.value;
+                setSearchInput(nextVal);
+                if (!nextVal.trim() && params.search) {
+                  updateParams({ search: "" });
+                }
               }}
-              placeholder="Order # or buyer name..."
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  updateParams({ search: searchInput });
+                }
+              }}
+              placeholder={dict.searchPlaceholder}
             />
           </div>
         </label>
         <label>
-          <span>Parent Payment</span>
+          <span>{dict.paymentFilterLabel}</span>
           <select
-            value={draft.paymentStatus}
-            onChange={(event) => setDraft((value) => ({ ...value, paymentStatus: event.target.value }))}
+            value={params.paymentStatus}
+            onChange={(event) => updateParams({ paymentStatus: event.target.value })}
           >
-            {PARENT_PAYMENT_OPTIONS.map((option) => (
-              <option key={option.value || "all"} value={option.value}>
-                {option.label}
+            <option value="">{dict.allOption}</option>
+            <option value="UNPAID">{dict.statusLabels.UNPAID}</option>
+            <option value="PENDING">{dict.statusLabels.PENDING}</option>
+            <option value="PAID">{dict.statusLabels.PAID}</option>
+            <option value="PARTIALLY_PAID">{dict.statusLabels.PARTIALLY_PAID}</option>
+            <option value="EXPIRED">{dict.statusLabels.EXPIRED}</option>
+            <option value="CANCELLED">{dict.statusLabels.CANCELLED}</option>
+            <option value="REJECTED">{dict.statusLabels.REJECTED}</option>
+          </select>
+        </label>
+        <label>
+          <span>{dict.reviewFilterLabel}</span>
+          <select
+            value={params.reviewStatus}
+            onChange={(event) => updateParams({ reviewStatus: event.target.value })}
+          >
+            <option value="">{dict.allOption}</option>
+            <option value="UNDER_REVIEW">{dict.statusLabels.UNDER_REVIEW}</option>
+            <option value="AWAITING_GATEWAY">{dict.statusLabels.AWAITING_GATEWAY}</option>
+            <option value="GATEWAY_VERIFIED">{dict.statusLabels.GATEWAY_VERIFIED}</option>
+            <option value="APPROVED">{dict.statusLabels.APPROVED}</option>
+            <option value="REJECTED">{dict.statusLabels.REJECTED}</option>
+            <option value="GATEWAY_CLOSED">{dict.statusLabels.GATEWAY_CLOSED}</option>
+            <option value="NO_PROOF">{dict.statusLabels.NO_PROOF}</option>
+          </select>
+        </label>
+        <label>
+          <span>{dict.storeFilterLabel}</span>
+          <select
+            value={params.storeId}
+            onChange={(event) => updateParams({ storeId: event.target.value })}
+          >
+            <option value="">{dict.allStoresOption}</option>
+            {storeOptions.map((store) => (
+              <option key={store.id} value={String(store.id)}>
+                {store.name}
               </option>
             ))}
           </select>
         </label>
-        <label>
-          <span>Proof Review</span>
-          <select
-            value={draft.reviewStatus}
-            onChange={(event) => setDraft((value) => ({ ...value, reviewStatus: event.target.value }))}
-          >
-            {PROOF_REVIEW_OPTIONS.map((option) => (
-              <option key={option.value || "all"} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Checkout Mode</span>
-          <select
-            value={draft.checkoutMode}
-            onChange={(event) => setDraft((value) => ({ ...value, checkoutMode: event.target.value }))}
-          >
-            {CHECKOUT_MODE_OPTIONS.map((option) => (
-              <option key={option.value || "all"} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Store ID</span>
-          <input
-            value={draft.storeId}
-            onChange={(event) => setDraft((value) => ({ ...value, storeId: event.target.value }))}
-            placeholder="All"
-            inputMode="numeric"
-          />
-        </label>
-        <button type="button" className="paa-search-button" onClick={applyFilters}>
-          <Search size={17} aria-hidden="true" />
-          Search
-        </button>
         <button type="button" className="paa-reset-button" onClick={resetFilters}>
-          Reset
+          {dict.reset}
         </button>
       </section>
 
       <section className="paa-table-card">
         {auditQuery.isLoading ? <SkeletonRows /> : null}
         {auditQuery.isError ? (
-          <ErrorState
-            message={
-              auditQuery.error?.response?.data?.message ||
-              auditQuery.error?.message ||
-              "Please retry."
-            }
-            onRetry={() => auditQuery.refetch()}
-          />
+          <div className="paa-error">
+            <Flag size={30} aria-hidden="true" />
+            <strong>{dict.errorTitle}</strong>
+            <span>
+              {auditQuery.error?.response?.data?.message ||
+                auditQuery.error?.message ||
+                dict.retry}
+            </span>
+            <button type="button" onClick={() => auditQuery.refetch()}>
+              <RefreshCw size={16} aria-hidden="true" />
+              {dict.retry}
+            </button>
+          </div>
         ) : null}
         {!auditQuery.isLoading && !auditQuery.isError && items.length === 0 ? (
-          <EmptyState onReset={resetFilters} />
+          <div className="paa-empty">
+            <ShieldCheck size={30} aria-hidden="true" />
+            <strong>{dict.emptyTitle}</strong>
+            <span>{dict.emptySubtitle}</span>
+            <button type="button" onClick={resetFilters}>
+              {dict.resetFilters}
+            </button>
+          </div>
         ) : null}
         {!auditQuery.isLoading && !auditQuery.isError && items.length > 0 ? (
           <div className="paa-table-wrap">
             <table className="paa-table">
               <thead>
                 <tr>
-                  <th>Order</th>
-                  <th>Buyer</th>
-                  <th>Parent Payment</th>
-                  <th>Split Status</th>
-                  <th>Proof Review</th>
-                  <th>Checkout Mode</th>
-                  <th>Stores</th>
-                  <th>Updated</th>
-                  <th>Action</th>
+                  <th>{dict.colOrderBuyer}</th>
+                  <th>{dict.colStoreMode}</th>
+                  <th>{dict.colPaymentChannel}</th>
+                  <th>{dict.colStatusAudit}</th>
+                  <th>{dict.colAction}</th>
                 </tr>
               </thead>
               <tbody>
-                {locallyFilteredItems.length === 0 ? (
-                  <tr>
-                    <td colSpan={9}>
-                      <EmptyState onReset={resetFilters} />
-                    </td>
-                  </tr>
-                ) : null}
-                {locallyFilteredItems.map((entry) => {
+                {items.map((entry) => {
                   const orderNumber = getOrderNumber(entry);
                   const orderId = getOrderId(entry);
                   const buyer = getBuyer(entry);
@@ -735,62 +797,106 @@ export default function AdminPaymentAuditPage() {
                   const collection = getCollection(entry);
                   const split = getSplitStatus(entry);
                   const proof = getProofReviewStatus(entry);
-                  const mode = getCheckoutMode(entry);
-                  const stores = getStores(entry);
+                  const stores = Array.isArray(entry?.stores) ? entry.stores : [];
                   const visibleStores = stores.slice(0, 2);
+                  const isMultiStore = entry?.checkoutMode === "MULTI_STORE";
+                  const gatewayRail = isGatewayRail(entry);
 
                   return (
                     <tr key={orderId}>
                       <td>
-                        <strong>{orderNumber}</strong>
-                        <span>{formatDateTime(entry?.createdAt)}</span>
-                        {getRawInvoiceNumber(entry) && getRawInvoiceNumber(entry) !== orderNumber && (
-                          <small style={{ display: "block", fontSize: "10px", opacity: 0.65, fontFamily: "monospace" }}>
-                            {getRawInvoiceNumber(entry)}
-                          </small>
-                        )}
-                      </td>
-                      <td>
-                        <div className="paa-buyer">
-                          <span>{initials(buyer.name)}</span>
-                          <div>
-                            <strong>{buyer.name}</strong>
-                            <small>{buyer.email || "-"}</small>
+                        <div className="paa-cell-stack">
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <strong
+                              className="paa-cell-title"
+                              title={entry?.invoiceNo || orderNumber}
+                            >
+                              {orderNumber}
+                            </strong>
+                            <span className="paa-cell-sub">
+                              • {formatShortTime(entry?.createdAt, isId)}
+                            </span>
+                          </div>
+                          <div className="paa-buyer">
+                            <span>{initials(buyer.name)}</span>
+                            <div>
+                              <strong>{buyer.name}</strong>
+                              <small>{buyer.email || buyer.phone || "-"}</small>
+                            </div>
                           </div>
                         </div>
                       </td>
+
                       <td>
-                        <strong>{parent.reference}</strong>
-                        <span>{formatCurrency(parent.amount)}</span>
-                        <span>{labelize(collection.rail)} / {labelize(collection.claimState)}</span>
-                      </td>
-                      <td>
-                        <Badge tone={getStatusTone(split)}>{labelize(split)}</Badge>
-                      </td>
-                      <td>
-                        <Badge tone={getStatusTone(proof)}>{labelize(proof)}</Badge>
-                      </td>
-                      <td>{mode.label}</td>
-                      <td>
-                        <div className="paa-stores">
-                          {visibleStores.map((store) => (
-                            <span key={`${orderId}-${store.id}`} title={store.name}>
-                              <Store size={14} aria-hidden="true" />
-                            </span>
-                          ))}
-                          {stores.length > 2 ? <b>+{stores.length - 2}</b> : null}
+                        <div className="paa-cell-stack">
+                          <div className="paa-store-list">
+                            {visibleStores.length > 0 ? (
+                              visibleStores.map((store) => (
+                                <span
+                                  key={`${orderId}-${store.id}`}
+                                  className="paa-store-pill"
+                                >
+                                  <Store size={13} aria-hidden="true" />
+                                  {store.name}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="paa-cell-sub">-</span>
+                            )}
+                            {stores.length > 2 ? (
+                              <span className="paa-store-pill">+{stores.length - 2}</span>
+                            ) : null}
+                          </div>
+                          <span className="paa-cell-sub">
+                            {isMultiStore ? dict.multiStore : dict.singleStore}
+                          </span>
                         </div>
                       </td>
-                      <td>{formatDateTime(getUpdatedAt(entry))}</td>
+
                       <td>
-                        <Link
-                          className="paa-action"
-                          to={`/admin/online-store/payment-audit/${encodeURIComponent(String(orderId))}`}
-                          aria-label={`Inspect proof & audit detail ${orderNumber}`}
-                          title="Inspect Proof & Audit Detail"
-                        >
-                          <Eye size={18} aria-hidden="true" />
-                        </Link>
+                        <div className="paa-cell-stack">
+                          <strong className="paa-cell-title">
+                            {formatCurrency(parent.amount)}
+                          </strong>
+                          <span className="paa-cell-sub">
+                            {gatewayRail ? dict.railGateway : dict.railManual}
+                          </span>
+                          <span className="paa-cell-mono">
+                            {parent.reference}
+                            {collection.callbackState === "BOUND" ? ` • ${dict.callbackBound}` : ""}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td>
+                        <div className="paa-status-stack">
+                          <Badge tone={getStatusTone(split)}>
+                            {getStatusLabel(split, dict)}
+                          </Badge>
+                          <Badge tone={getStatusTone(proof)}>
+                            {getStatusLabel(proof, dict)}
+                          </Badge>
+                        </div>
+                      </td>
+
+                      <td>
+                        <div className="paa-action-group">
+                          <Link
+                            className="paa-action-btn"
+                            to={`/admin/online-store/payment-audit/${encodeURIComponent(orderNumber)}`}
+                          >
+                            <Eye size={15} aria-hidden="true" />
+                            {dict.btnAudit}
+                          </Link>
+                          <Link
+                            className="paa-action"
+                            to={`/admin/orders/${encodeURIComponent(orderNumber)}`}
+                            title={dict.btnOpenOrderTitle}
+                            aria-label={`${dict.btnOpenOrderTitle} ${orderNumber}`}
+                          >
+                            <ExternalLink size={15} aria-hidden="true" />
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -803,22 +909,25 @@ export default function AdminPaymentAuditPage() {
 
       <section className="paa-pagination">
         <p>
-          Showing {start} to {end} of {meta.total || 0} orders
+          {dict.showingRange
+            .replace("{{start}}", String(start))
+            .replace("{{end}}", String(end))
+            .replace("{{total}}", String(meta.total || 0))}
         </p>
         <div>
           <select
             value={String(meta.pageSize || params.pageSize || 10)}
             onChange={(event) => updateParams({ pageSize: event.target.value, page: 1 })}
           >
-            <option value="10">10 / page</option>
-            <option value="25">25 / page</option>
-            <option value="50">50 / page</option>
+            <option value="10">10 {dict.perPageSuffix}</option>
+            <option value="25">25 {dict.perPageSuffix}</option>
+            <option value="50">50 {dict.perPageSuffix}</option>
           </select>
           <button
             type="button"
             disabled={(meta.page || 1) <= 1}
             onClick={() => updateParams({ page: Math.max(1, (meta.page || 1) - 1) })}
-            aria-label="Previous page"
+            aria-label={dict.prevPage}
           >
             <ChevronLeft size={18} aria-hidden="true" />
           </button>
@@ -827,7 +936,7 @@ export default function AdminPaymentAuditPage() {
             type="button"
             disabled={(meta.page || 1) >= totalPages}
             onClick={() => updateParams({ page: Math.min(totalPages, (meta.page || 1) + 1) })}
-            aria-label="Next page"
+            aria-label={dict.nextPage}
           >
             <ChevronRight size={18} aria-hidden="true" />
           </button>

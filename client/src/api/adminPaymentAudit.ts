@@ -23,13 +23,26 @@ export type AdminPaymentAuditListItem = {
   checkoutMode: string;
   buyerName: string;
   buyerEmail?: string | null;
+  buyerPhone?: string | null;
   totalStores: number;
+  stores?: Array<{
+    id: number;
+    name: string;
+    slug?: string | null;
+    phone?: string | null;
+    whatsapp?: string | null;
+  }>;
   grandTotal: number;
   orderStatus: string;
   orderStatusMeta?: StatusMeta;
   paymentStatus: string;
   paymentStatusMeta?: StatusMeta;
+  splitStatus?: string;
+  proofReviewStatus?: string;
+  hasMismatch?: boolean;
+  risk?: string;
   createdAt?: string | null;
+  updatedAt?: string | null;
   collection?: PaymentCollectionDto;
   collectionRail?: string | null;
   claimState?: string | null;
@@ -61,12 +74,16 @@ export type AdminPaymentAuditListResponse = {
     page: number;
     pageSize: number;
     totalPages: number;
+    summary?: Record<string, number>;
+    storeOptions?: Array<{ id: number; name: string; slug?: string | null }>;
+    lastSyncedAt?: string | null;
     filters: {
       search?: string;
       paymentStatus?: string;
       reviewStatus?: string;
       checkoutMode?: string;
       storeId?: number | null;
+      risk?: string;
     };
   };
 };
@@ -121,6 +138,9 @@ const normalizeListResponse = (payload: unknown) => {
     page,
     pageSize,
     totalPages,
+    summary: asRecord(metaRecord.summary),
+    storeOptions: Array.isArray(metaRecord.storeOptions) ? metaRecord.storeOptions : [],
+    lastSyncedAt: typeof metaRecord.lastSyncedAt === "string" ? metaRecord.lastSyncedAt : null,
     filters: asRecord(metaRecord.filters),
   };
 };
