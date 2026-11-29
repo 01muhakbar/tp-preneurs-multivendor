@@ -389,10 +389,20 @@ export default function AdminPaymentAuditPage() {
   }, [i18n]);
 
   const isId = useMemo(() => {
-    const stored =
-      typeof window !== "undefined" ? window.localStorage.getItem("adminLanguage") : "";
-    const active = (stored || i18n.language || "id").toLowerCase();
-    return active.startsWith("id");
+    try {
+      if (typeof window !== "undefined") {
+        const raw = window.localStorage.getItem("adminLanguage");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const code = String(parsed?.isoCode || parsed?.code || parsed || "").toLowerCase();
+          if (code.startsWith("id")) return true;
+          if (code.startsWith("en")) return false;
+        }
+      }
+    } catch {
+      // ignore JSON parse error and fallback to i18n
+    }
+    return String(i18n.language || "en").toLowerCase().startsWith("id");
   }, [i18n.language, langTick]);
 
   const dict = isId ? COPY.id : COPY.en;

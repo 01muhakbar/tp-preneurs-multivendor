@@ -2,17 +2,21 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { MessageCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  ExternalLink,
+  MessageCircle,
+  Package,
+  RefreshCw,
+  ShieldCheck,
+  Store,
+  Truck,
+} from "lucide-react";
 import {
   fetchAdminPaymentAuditDetail,
   reconcileAdminPaymentAudit,
 } from "../../api/adminPaymentAudit.ts";
 import { formatCurrency } from "../../utils/format.js";
-import {
-  CheckoutModeBadge,
-  PaymentStatusBadge,
-  ProofReviewBadge,
-} from "../../components/payments/PaymentReadModelBadges.jsx";
 import {
   getSplitOperationalBridge,
   getSplitOperationalFinality,
@@ -20,20 +24,24 @@ import {
   getSplitOperationalShipment,
   getSplitOperationalStatusSummary,
 } from "../../utils/splitOperationalTruth.ts";
+import "./AdminPaymentAuditPage.css";
 
 const DETAIL_COPY = {
   id: {
-    backToList: "← Kembali ke Daftar Audit Pembayaran",
-    syncBtn: "↻ Sinkronkan & Audit Status",
+    backToList: "← Kembali ke Daftar Audit",
+    syncBtn: "Sinkronkan Status",
     syncingBtn: "Menyinkronkan...",
     syncSuccess: "Audit & status pembayaran berhasil disinkronkan.",
     syncFail: "Gagal menyinkronkan status audit pembayaran.",
     openOrder: "Buka Order",
     pageEyebrow: "Detail Audit Pembayaran",
     buyerPrefix: "Pembeli:",
+    singleStore: "Toko Tunggal",
+    multiStore: "Multi-Toko",
+    legacyMode: "Order Legacy",
     parentSummaryTitle: "Ringkasan Pesanan Induk",
     buyerLabel: "Informasi Pembeli",
-    totalsLabel: "Rincian Nominal",
+    totalsLabel: "Rincian Tagihan",
     itemsCount: "Jumlah Item",
     subtotal: "Subtotal Produk",
     shipping: "Ongkos Kirim",
@@ -41,59 +49,100 @@ const DETAIL_COPY = {
     grandTotal: "Total Pembayaran",
     paidSplits: "Split Lunas",
     underReview: "Cek Bukti",
-    notConfirmed: "Belum Lunas / Tutup",
+    notConfirmed: "Belum Lunas",
     rejectedProofs: "Bukti Ditolak",
-    notConfirmedHelper:
-      "Kategori 'Belum Lunas / Tutup' mencakup split toko berstatus belum dibayar, kedaluwarsa, gagal, atau dibatalkan.",
     auditContextTitle: "Konteks Gateway & Audit",
     invoiceRef: "Ref Invoice",
-    checkoutMode: "Mode Checkout",
     paymentMethod: "Metode Bayar",
     channelLabel: "Kanal Pembayaran",
-    claimState: "Status Sesi Tagihan",
-    attemptStatus: "Status Percobaan Gateway",
-    callbackState: "Status Callback Webhook",
-    hostedUrl: "Tautan Gateway",
+    sessionStatus: "Status Sesi Gateway",
+    callbackState: "Webhook Callback",
+    hostedUrl: "Halaman Gateway",
     openGateway: "Buka Halaman Duitku ↗",
     createdAt: "Dibuat",
     updatedAt: "Diperbarui",
-    parentTruthNote:
-      "Status induk bersifat ringkasan agregat. Kartu suborder toko di bawah adalah status operasional sebenarnya bagi Pembeli dan Seller.",
     legacyNotice:
-      "Pesanan ini dibuat sebelum sistem split-payment aktif. Audit hanya membaca data induk legacy.",
+      "Pesanan ini dibuat sebelum sistem split-payment aktif. Audit membaca data induk legacy.",
     storeSplitTotal: "Total Tagihan Toko",
     chatBuyerWa: "Chat WA Pembeli",
     chatSellerWa: "Chat WA Penjual",
-    paymentProfile: "Profil Rekening / QRIS Toko",
-    itemsTitle: "Daftar Produk Toko",
-    noPaymentRecords: "Belum ada catatan pembayaran pada suborder toko ini.",
-    noPaymentClosed:
-      "Tidak ada pembayaran aktif tersisa. Suborder toko ini sudah berstatus tutup permanen.",
+    itemsTitle: "Produk dalam Pesanan",
+    paymentProfile: "Profil Pembayaran Toko",
+    shipmentOverview: "Status Pengiriman Toko",
+    escrowRailTitle: "Escrow Platform TP Preneurs (Duitku)",
+    escrowRailDesc:
+      "Dana diverifikasi otomatis melalui gateway platform; penjual memproses pesanan setelah status Lunas.",
+    noPaymentProfile: "Tidak ada profil rekening manual.",
+    noPaymentRecords: "Belum ada catatan pembayaran pada suborder ini.",
+    noPaymentClosed: "Suborder sudah berstatus tutup permanen tanpa pembayaran aktif.",
     escrowGateNote:
       "Gerbang Operasional Seller: Pengiriman dikunci sistem sampai pembayaran suborder berstatus Lunas (PAID).",
+    escrowClearNote: "Pembayaran telah terkonfirmasi — hak pengiriman Seller terbuka.",
+    paymentCardTitle: "Tagihan Pembayaran",
+    channelField: "Kanal",
+    typeField: "Tipe",
+    amountField: "Nominal",
+    paidAtField: "Dibayar Pada",
+    expiresField: "Kedaluwarsa",
+    proofField: "Bukti Manual",
+    yesLabel: "Ada",
+    noLabel: "Tidak Diperlukan / Belum Ada",
     gatewayAutoTitle: "Verifikasi Otomatis Gateway",
     gatewayPaidBadge: "Webhook Terverifikasi (Lunas)",
-    gatewayClosedBadge: "Sesi Gateway Berakhir / Dibatalkan",
+    gatewayClosedBadge: "Sesi Berakhir / Dibatalkan",
     gatewayPendingBadge: "Menunggu Callback Gateway",
     gatewayAutoDesc:
-      "Transaksi divalidasi otomatis melalui Webhook Gateway sehingga Pembeli tidak perlu mengunggah bukti transfer manual.",
-    latestProof: "Bukti Pembayaran Terbaru",
+      "Validasi berjalan otomatis via Webhook Gateway sehingga Pembeli tidak perlu mengunggah bukti manual.",
+    latestProof: "Bukti Transfer Manual",
+    senderLabel: "Pengirim",
+    walletLabel: "Bank / E-Wallet",
+    transferAmtLabel: "Nominal Transfer",
+    transferTimeLabel: "Waktu Transfer",
+    buyerNoteLabel: "Catatan Pembeli",
+    reviewNoteLabel: "Catatan Verifikator",
+    reviewedByLabel: "Diverifikasi Oleh",
+    openProofPdf: "Buka Dokumen Bukti (PDF) ↗",
+    openProofImg: "Lihat Foto Bukti Penuh ↗",
     noProofManual: "Belum ada bukti transfer yang diunggah Pembeli.",
     timelineTitle: "Riwayat Status Pembayaran",
     eventsSuffix: "aktivitas",
-    noLogs: "Belum ada catatan perubahan status.",
+    techDetailToggle: "Lihat detail audit teknis",
+    noLogs: "Belum ada riwayat perubahan status.",
     railGateway: "Duitku (Payment Gateway)",
-    railManual: "QRIS / Transfer Manual Toko",
+    railManual: "QRIS / Transfer Toko",
+    statusMap: {
+      PAID: "Lunas",
+      UNPAID: "Belum Dibayar",
+      PENDING: "Menunggu Verifikasi",
+      PENDING_CONFIRMATION: "Perlu Cek Bukti",
+      PARTIALLY_PAID: "Sebagian Lunas",
+      EXPIRED: "Kedaluwarsa",
+      CANCELLED: "Dibatalkan",
+      REJECTED: "Ditolak",
+      FAILED: "Gagal",
+      DELIVERED: "Terkirim",
+      COMPLETED: "Selesai",
+      SHIPPED: "Dikirim",
+      IN_TRANSIT: "Dalam Pengiriman",
+      PACKED: "Dikemas",
+      UNFULFILLED: "Belum Dikemas",
+      CREATED: "Dibuat",
+      BOUND: "Terikat (Valid)",
+      NONE: "Belum Ada",
+    },
   },
   en: {
-    backToList: "← Back to Payment Audit List",
-    syncBtn: "↻ Sync & Reconcile Status",
+    backToList: "← Back to Payment Audit",
+    syncBtn: "Sync Status",
     syncingBtn: "Syncing...",
     syncSuccess: "Payment audit & statuses synchronized successfully.",
     syncFail: "Failed to synchronize payment audit status.",
     openOrder: "Open Order",
     pageEyebrow: "Payment Audit Detail",
     buyerPrefix: "Buyer:",
+    singleStore: "Single Store",
+    multiStore: "Multi-Store",
+    legacyMode: "Legacy Order",
     parentSummaryTitle: "Parent Order Summary",
     buyerLabel: "Buyer Information",
     totalsLabel: "Amount Breakdown",
@@ -103,54 +152,109 @@ const DETAIL_COPY = {
     serviceFee: "Service Fee",
     grandTotal: "Grand Total",
     paidSplits: "Paid Splits",
-    underReview: "Under Review",
-    notConfirmed: "Not Confirmed",
+    underReview: "Proof Review",
+    notConfirmed: "Unpaid / Closed",
     rejectedProofs: "Rejected Proofs",
-    notConfirmedHelper:
-      "Not confirmed groups unpaid, expired, failed, and cancelled store splits into one bucket.",
     auditContextTitle: "Gateway & Audit Context",
     invoiceRef: "Invoice Ref",
-    checkoutMode: "Checkout Mode",
     paymentMethod: "Payment Method",
     channelLabel: "Payment Channel",
-    claimState: "Collection Session State",
-    attemptStatus: "Attempt Status",
-    callbackState: "Webhook Callback State",
+    sessionStatus: "Gateway Session",
+    callbackState: "Webhook Callback",
     hostedUrl: "Gateway URL",
     openGateway: "Open Duitku Page ↗",
     createdAt: "Created",
     updatedAt: "Updated",
-    parentTruthNote:
-      "Parent badges stay aggregate. Store split cards below are the operational truth for split payment and shipment.",
     legacyNotice:
-      "This order predates split-payment flow. Audit is limited to legacy parent order data.",
+      "This order predates split-payment flow. Audit reflects legacy parent order data.",
     storeSplitTotal: "Store Split Total",
     chatBuyerWa: "WhatsApp Buyer",
     chatSellerWa: "WhatsApp Seller",
-    paymentProfile: "Store Payment Profile",
     itemsTitle: "Store Items",
-    noPaymentRecords: "No payment records are attached to this store split yet.",
-    noPaymentClosed:
-      "No payment records remain attached. This store split is closed in a final-negative state.",
+    paymentProfile: "Store Payment Profile",
+    shipmentOverview: "Store Delivery Status",
+    escrowRailTitle: "TP Preneurs Platform Escrow (Duitku)",
+    escrowRailDesc:
+      "Validated automatically via platform gateway; seller fulfills the split once marked Paid.",
+    noPaymentProfile: "No manual store payment profile attached.",
+    noPaymentRecords: "No payment records attached to this store split yet.",
+    noPaymentClosed: "This store split is closed permanently with no active payment.",
     escrowGateNote:
-      "Seller Operational Gate: Shipment processing stays locked until suborder payment reaches PAID.",
+      "Seller Operational Gate: Fulfillment remains locked until suborder payment reaches PAID.",
+    escrowClearNote: "Payment confirmed — seller fulfillment gate is unlocked.",
+    paymentCardTitle: "Payment Record",
+    channelField: "Channel",
+    typeField: "Type",
+    amountField: "Amount",
+    paidAtField: "Paid At",
+    expiresField: "Expires",
+    proofField: "Manual Proof",
+    yesLabel: "Submitted",
+    noLabel: "Not Required / None",
     gatewayAutoTitle: "Automated Gateway Verification",
     gatewayPaidBadge: "Webhook Verified (Paid)",
-    gatewayClosedBadge: "Gateway Session Expired / Cancelled",
+    gatewayClosedBadge: "Session Expired / Cancelled",
     gatewayPendingBadge: "Awaiting Gateway Callback",
     gatewayAutoDesc:
-      "This transaction is validated automatically via Gateway Webhook; manual transfer proof upload is not required.",
-    latestProof: "Latest Proof",
-    noProofManual: "No payment proof found for this payment.",
+      "Validated automatically via Gateway Webhook; manual transfer proof upload is not required.",
+    latestProof: "Manual Transfer Proof",
+    senderLabel: "Sender",
+    walletLabel: "Bank / Wallet",
+    transferAmtLabel: "Transfer Amount",
+    transferTimeLabel: "Transfer Time",
+    buyerNoteLabel: "Buyer Note",
+    reviewNoteLabel: "Reviewer Note",
+    reviewedByLabel: "Reviewed By",
+    openProofPdf: "Open Proof PDF ↗",
+    openProofImg: "Open Full Image ↗",
+    noProofManual: "No transfer proof uploaded yet.",
     timelineTitle: "Payment Status Timeline",
     eventsSuffix: "events",
+    techDetailToggle: "View technical metadata",
     noLogs: "No payment activity logs yet.",
     railGateway: "Duitku (Payment Gateway)",
     railManual: "Store QRIS / Manual Transfer",
+    statusMap: {
+      PAID: "Paid",
+      UNPAID: "Unpaid",
+      PENDING: "Pending",
+      PENDING_CONFIRMATION: "Under Review",
+      PARTIALLY_PAID: "Partially Paid",
+      EXPIRED: "Expired",
+      CANCELLED: "Cancelled",
+      REJECTED: "Rejected",
+      FAILED: "Failed",
+      DELIVERED: "Delivered",
+      COMPLETED: "Completed",
+      SHIPPED: "Shipped",
+      IN_TRANSIT: "In Transit",
+      PACKED: "Packed",
+      UNFULFILLED: "Unfulfilled",
+      CREATED: "Created",
+      BOUND: "Bound (Valid)",
+      NONE: "None",
+    },
   },
 };
 
-const normalizeWaHref = (phoneRaw, messageText = "") => {
+function resolveIsIndonesian(i18nLanguage) {
+  try {
+    if (typeof window !== "undefined") {
+      const raw = window.localStorage.getItem("adminLanguage");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const code = String(parsed?.isoCode || parsed?.code || parsed || "").toLowerCase();
+        if (code.startsWith("id")) return true;
+        if (code.startsWith("en")) return false;
+      }
+    }
+  } catch {
+    // ignore JSON error
+  }
+  return String(i18nLanguage || "en").toLowerCase().startsWith("id");
+}
+
+function normalizeWaHref(phoneRaw, messageText = "") {
   const digits = String(phoneRaw || "").replace(/\D/g, "");
   if (!digits) return null;
   const intl = digits.startsWith("0")
@@ -160,23 +264,48 @@ const normalizeWaHref = (phoneRaw, messageText = "") => {
       : digits;
   const encoded = messageText ? `?text=${encodeURIComponent(messageText)}` : "";
   return `https://wa.me/${intl}${encoded}`;
-};
+}
 
-const formatDateTime = (value) => {
+function formatDateTime(value, isId) {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
-  return date.toLocaleString();
-};
+  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
 
-const renderStatusTransition = (log) => {
-  const oldLabel = log?.oldStatusMeta?.label || log?.oldStatus || null;
-  const nextLabel = log?.newStatusMeta?.label || log?.newStatus || "-";
-  if (!oldLabel) return nextLabel;
-  return `${oldLabel} -> ${nextLabel}`;
-};
+function mapStatusText(raw, dict) {
+  const code = String(raw || "").trim().toUpperCase();
+  if (!code) return "-";
+  return dict.statusMap[code] || raw;
+}
 
-const readCollection = (source) => {
+function toneToClass(tone) {
+  const t = String(tone || "").toLowerCase();
+  if (t === "emerald" || t === "success" || t === "green") return "is-success";
+  if (t === "amber" || t === "warning" || t === "orange") return "is-warning";
+  if (t === "rose" || t === "danger" || t === "red") return "is-danger";
+  if (t === "sky" || t === "indigo" || t === "blue" || t === "info") return "is-info";
+  return "";
+}
+
+function splitAuditNote(rawNote) {
+  const text = String(rawNote || "").trim();
+  if (!text) return { summary: "", technical: "" };
+  const idx = text.indexOf("[audit ");
+  if (idx === -1) return { summary: text, technical: "" };
+  return {
+    summary: text.slice(0, idx).trim(),
+    technical: text.slice(idx).trim(),
+  };
+}
+
+function readCollection(source) {
   const collection = source?.collection || {};
   return {
     rail: source?.collectionRail || collection.collectionRail || "LEGACY_QRIS",
@@ -185,103 +314,21 @@ const readCollection = (source) => {
     paymentUrl: source?.paymentUrl || collection.paymentUrl || null,
     callbackState: source?.callbackState || collection.callbackState || "NONE",
     manualReviewReason: source?.manualReviewReason || collection.manualReviewReason || null,
-    allocations: Array.isArray(collection.allocations) ? collection.allocations : [],
   };
-};
-
-const getToneBadgeClass = (tone) => {
-  const value = String(tone || "").trim().toLowerCase();
-  if (value === "amber") return "bg-amber-100 text-amber-700";
-  if (value === "sky") return "bg-sky-100 text-sky-700";
-  if (value === "indigo") return "bg-indigo-100 text-indigo-700";
-  if (value === "emerald") return "bg-[var(--admin-primary-soft)] text-[var(--admin-primary)]";
-  if (value === "rose") return "bg-rose-100 text-rose-700";
-  if (value === "orange") return "bg-orange-100 text-orange-700";
-  return "bg-slate-100 text-slate-700";
-};
-
-function StatusMetaBadge({ label, tone, prefix = "" }) {
-  const text = String(label || "-").trim() || "-";
-  return (
-    <span
-      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${getToneBadgeClass(tone)}`}
-    >
-      {prefix ? `${prefix} ${text}` : text}
-    </span>
-  );
 }
 
-const NOT_CONFIRMED_HELPER =
-  "Not confirmed groups unpaid, expired, failed, and cancelled store splits into one compatibility bucket.";
-
-const getSuborderPaymentSummary = (suborder) => {
-  const payment = getSplitOperationalPayment(suborder);
-  const shipment = getSplitOperationalShipment(suborder);
-  const bridge = getSplitOperationalBridge(suborder);
-  const summary = getSplitOperationalStatusSummary(suborder);
-
-  if (payment.status === "PAID" && suborder?.paidAt) {
-    return `Paid ${formatDateTime(suborder.paidAt)}`;
-  }
-  if (bridge.shipmentBlockedReason) return bridge.shipmentBlockedReason;
-  if (summary?.description) return summary.description;
-  if (shipment.statusMeta?.description) return shipment.statusMeta.description;
-  return `Payment ${payment.statusMeta?.label || payment.status || "-"}`;
-};
-
-const getSuborderOperationalDescription = (suborder) => {
-  const summary = getSplitOperationalStatusSummary(suborder);
-  const payment = getSplitOperationalPayment(suborder);
-  const shipment = getSplitOperationalShipment(suborder);
-  const bridge = getSplitOperationalBridge(suborder);
-  const finality = getSplitOperationalFinality(suborder);
-
-  if (finality.isFinalNegative) {
-    return (
-      summary?.description ||
-      shipment.blockedReason ||
-      shipment.statusMeta?.description ||
-      payment.statusMeta?.description ||
-      "This store split is closed in a final-negative state."
-    );
-  }
-  if (bridge.shipmentBlockedReason) return bridge.shipmentBlockedReason;
-  return (
-    summary?.description ||
-    payment.statusMeta?.description ||
-    shipment.statusMeta?.description ||
-    "-"
-  );
-};
-
-const summarizeOperationalCounts = (suborders) =>
-  (Array.isArray(suborders) ? suborders : []).reduce(
+function summarizeOperationalCounts(suborders) {
+  return (Array.isArray(suborders) ? suborders : []).reduce(
     (acc, suborder) => {
       const payment = getSplitOperationalPayment(suborder);
-      const summary = getSplitOperationalStatusSummary(suborder);
-      const finality = getSplitOperationalFinality(suborder);
-
       if (payment.status === "PAID") acc.paidSuborders += 1;
       else if (payment.status === "PENDING_CONFIRMATION") acc.pendingSuborders += 1;
       else acc.unpaidSuborders += 1;
-
-      if (summary?.lane === "SHIPMENT" && !finality.isFinalNegative) {
-        acc.shipmentLaneSuborders += 1;
-      }
-      if (finality.isFinalNegative) {
-        acc.finalNegativeSuborders += 1;
-      }
-
       return acc;
     },
-    {
-      paidSuborders: 0,
-      pendingSuborders: 0,
-      unpaidSuborders: 0,
-      shipmentLaneSuborders: 0,
-      finalNegativeSuborders: 0,
-    }
+    { paidSuborders: 0, pendingSuborders: 0, unpaidSuborders: 0 }
   );
+}
 
 export default function AdminPaymentAuditDetailPage() {
   const { orderId } = useParams();
@@ -302,13 +349,7 @@ export default function AdminPaymentAuditDetailPage() {
     };
   }, [i18n]);
 
-  const isId = useMemo(() => {
-    const stored =
-      typeof window !== "undefined" ? window.localStorage.getItem("adminLanguage") : "";
-    const active = (stored || i18n.language || "id").toLowerCase();
-    return active.startsWith("id");
-  }, [i18n.language, langTick]);
-
+  const isId = useMemo(() => resolveIsIndonesian(i18n.language), [i18n.language, langTick]);
   const dict = isId ? DETAIL_COPY.id : DETAIL_COPY.en;
 
   const normalizedLookup = String(orderId || "").trim();
@@ -331,78 +372,59 @@ export default function AdminPaymentAuditDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["admin", "payment-audit"], exact: false });
       queryClient.invalidateQueries({ queryKey: ["admin-order"], exact: false });
       queryClient.invalidateQueries({ queryKey: ["admin-orders"], exact: false });
-      setReconcileNotice({
-        type: "success",
-        message: dict.syncSuccess,
-      });
+      setReconcileNotice({ type: "success", message: dict.syncSuccess });
     },
     onError: (err) => {
       setReconcileNotice({
         type: "error",
-        message:
-          err?.response?.data?.message ||
-          err?.message ||
-          dict.syncFail,
+        message: err?.response?.data?.message || err?.message || dict.syncFail,
       });
     },
   });
 
   if (!isValidLookup) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700">
-        <p className="font-semibold">Invalid audit order identifier: &quot;{orderId}&quot;</p>
-        <p className="mt-1 text-xs text-rose-600">Use numeric order ID, TP-YYMMDD-XXXX, or invoice reference.</p>
-        <Link
-          to="/admin/online-store/payment-audit"
-          className="mt-4 inline-block rounded-lg border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-700 shadow-sm"
-        >
-          {dict.backToList}
-        </Link>
+      <div className="pad2026-page">
+        <div className="pad2026-card">
+          <p className="font-semibold">Identifier order tidak valid: &quot;{orderId}&quot;</p>
+          <div className="mt-4">
+            <Link to="/admin/online-store/payment-audit" className="pad2026-btn-outline">
+              {dict.backToList}
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
 
   if (auditQuery.isLoading) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-        Loading audit detail...
+      <div className="pad2026-page">
+        <div className="pad2026-card text-sm pad2026-muted">Loading...</div>
       </div>
     );
   }
 
-  if (auditQuery.isError) {
+  if (auditQuery.isError || !auditQuery.data) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700">
-        <p className="font-semibold">
-          {auditQuery.error?.response?.data?.message ||
-            auditQuery.error?.message ||
-            "Failed to load payment audit detail."}
-        </p>
-        <Link
-          to="/admin/online-store/payment-audit"
-          className="mt-4 inline-block rounded-lg border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-700 shadow-sm"
-        >
-          {dict.backToList}
-        </Link>
+      <div className="pad2026-page">
+        <div className="pad2026-card">
+          <p className="font-semibold">
+            {auditQuery.error?.response?.data?.message ||
+              auditQuery.error?.message ||
+              "Data audit tidak ditemukan."}
+          </p>
+          <div className="mt-4">
+            <Link to="/admin/online-store/payment-audit" className="pad2026-btn-outline">
+              {dict.backToList}
+            </Link>
+          </div>
+        </div>
       </div>
     );
   }
 
   const detail = auditQuery.data;
-  if (!detail) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-        <p className="font-semibold text-slate-700">Audit detail not found for Order #{orderId}.</p>
-        <Link
-          to="/admin/online-store/payment-audit"
-          className="mt-4 inline-block rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-sm"
-        >
-          {dict.backToList}
-        </Link>
-      </div>
-    );
-  }
-
   const parent = detail.parent;
   const parentCollection = readCollection(parent);
   const operationalCounts = summarizeOperationalCounts(detail.suborders);
@@ -411,17 +433,21 @@ export default function AdminPaymentAuditDetailPage() {
   const buyerPhone = parent.customerPhone || parent.buyer?.phone || null;
   const buyerWaHref = normalizeWaHref(
     buyerPhone,
-    `Halo ${parent.customerName || "Pelanggan"}, terkait status pembayaran pesanan ${displayOrderNo} di TP Preneurs:`
+    `Halo ${parent.customerName || "Pelanggan"}, terkait pembayaran pesanan ${displayOrderNo} di TP Preneurs:`
   );
   const isParentGateway = String(parentCollection.rail || "").toUpperCase().includes("DUITKU");
+  const modeLabel =
+    parent.checkoutMode === "MULTI_STORE"
+      ? dict.multiStore
+      : parent.checkoutMode === "LEGACY"
+        ? dict.legacyMode
+        : dict.singleStore;
 
   return (
-    <div className="space-y-5">
+    <div className="pad2026-page">
+      {/* Top Action Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          to="/admin/online-store/payment-audit"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
-        >
+        <Link to="/admin/online-store/payment-audit" className="pad2026-btn-outline">
           {dict.backToList}
         </Link>
         <div className="flex flex-wrap items-center gap-2">
@@ -432,269 +458,255 @@ export default function AdminPaymentAuditDetailPage() {
               reconcileMutation.mutate();
             }}
             disabled={reconcileMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-[#034c85] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-[#023b68] disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#034c85] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#023b68] disabled:opacity-60 cursor-pointer"
           >
+            <RefreshCw
+              size={14}
+              className={reconcileMutation.isPending ? "animate-spin" : ""}
+              aria-hidden="true"
+            />
             <span>{reconcileMutation.isPending ? dict.syncingBtn : dict.syncBtn}</span>
           </button>
           <Link
             to={adminOrderHref}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-orange-500/40 bg-[#fe6f05] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-[#e56200]"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#fe6f05] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#e56200]"
           >
-            <span>{dict.openOrder} {displayOrderNo} ↗</span>
+            <span>
+              {dict.openOrder} {displayOrderNo}
+            </span>
+            <ExternalLink size={14} aria-hidden="true" />
           </Link>
         </div>
       </div>
 
-      {reconcileNotice && (
+      {reconcileNotice ? (
         <div
-          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
-            reconcileNotice.type === "error"
-              ? "border-rose-300 bg-rose-50 text-rose-800"
-              : "border-emerald-300 bg-emerald-50 text-emerald-800"
+          className={`pad2026-pill ${
+            reconcileNotice.type === "error" ? "is-danger" : "is-success"
           }`}
+          style={{ padding: "10px 14px", borderRadius: 12 }}
         >
-          {reconcileNotice.message}
+          <CheckCircle2 size={15} aria-hidden="true" />
+          <span>{reconcileNotice.message}</span>
         </div>
-      )}
+      ) : null}
 
-      <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+      {/* Hero Header Card */}
+      <section className="pad2026-card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-sm text-slate-500">{dict.pageEyebrow}</p>
-          <h1 className="text-[22px] font-semibold text-slate-800">{displayOrderNo}</h1>
-          {parent.invoiceNo && parent.invoiceNo !== displayOrderNo ? (
-            <p className="mt-0.5 font-mono text-xs text-slate-500">Ref: {parent.invoiceNo}</p>
-          ) : null}
+          <span className="pad2026-eyebrow">{dict.pageEyebrow}</span>
+          <h1 className="pad2026-title">{displayOrderNo}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <CheckoutModeBadge mode={parent.checkoutMode} />
-            <span className="text-sm text-slate-500">
-              {dict.buyerPrefix} {parent.customerName}
+            <span className="pad2026-pill is-info">{modeLabel}</span>
+            <span className="text-sm font-medium pad2026-muted">
+              {dict.buyerPrefix} <strong style={{ color: "var(--pad-text)" }}>{parent.customerName}</strong>
             </span>
+            {parent.invoiceNo && parent.invoiceNo !== displayOrderNo ? (
+              <span className="pad2026-mono">• {parent.invoiceNo}</span>
+            ) : null}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <PaymentStatusBadge
-            status={parent.paymentStatus}
-            label={parent.paymentStatusMeta?.label}
-            tone={parent.paymentStatusMeta?.tone}
-            prefix="Parent"
-          />
-          <StatusMetaBadge
-            label={parent.orderStatusMeta?.label || parent.orderStatus}
-            tone={parent.orderStatusMeta?.tone}
-            prefix="Order"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`pad2026-pill ${toneToClass(parent.paymentStatusMeta?.tone)}`}>
+            <ShieldCheck size={14} aria-hidden="true" />
+            {mapStatusText(parent.paymentStatus, dict)}
+          </span>
+          <span className={`pad2026-pill ${toneToClass(parent.orderStatusMeta?.tone)}`}>
+            <Truck size={14} aria-hidden="true" />
+            {mapStatusText(parent.orderStatus, dict)}
+          </span>
         </div>
-      </div>
+      </section>
 
+      {/* Top Balanced 2-Column Summary */}
       <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-          <h2 className="text-base font-semibold text-slate-900">{dict.parentSummaryTitle}</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {dict.buyerLabel}
-              </p>
-              <div className="mt-2 space-y-1 text-sm text-slate-700">
-                <p className="font-semibold text-slate-900">{parent.customerName}</p>
-                {parent.buyer?.email ? <p>{parent.buyer.email}</p> : null}
-                {buyerPhone ? <p>{buyerPhone}</p> : null}
-                {parent.customerAddress ? <p>{parent.customerAddress}</p> : null}
+        <section className="pad2026-card flex flex-col justify-between gap-4">
+          <div>
+            <h2 className="pad2026-section-title">{dict.parentSummaryTitle}</h2>
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              <div className="space-y-1.5 text-sm">
+                <p className="pad2026-eyebrow">{dict.buyerLabel}</p>
+                <p className="font-bold">{parent.customerName}</p>
+                {parent.buyer?.email ? <p className="pad2026-muted">{parent.buyer.email}</p> : null}
+                {buyerPhone ? <p className="pad2026-muted">{buyerPhone}</p> : null}
+                {parent.customerAddress ? (
+                  <p className="text-xs leading-relaxed pad2026-muted">{parent.customerAddress}</p>
+                ) : null}
                 {buyerWaHref ? (
-                  <a
-                    href={buyerWaHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/30 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-                  >
-                    <MessageCircle size={14} aria-hidden="true" />
-                    {dict.chatBuyerWa}
-                  </a>
+                  <div className="pt-1.5">
+                    <a
+                      href={buyerWaHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="pad2026-wa-btn"
+                    >
+                      <MessageCircle size={13} aria-hidden="true" />
+                      {dict.chatBuyerWa}
+                    </a>
+                  </div>
                 ) : null}
               </div>
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {dict.totalsLabel}
-              </p>
-              <div className="mt-2 space-y-1 text-sm text-slate-700">
-                <p>{dict.itemsCount}: {parent.summary.totalItems}</p>
-                <p>{dict.subtotal}: {formatCurrency(parent.summary.subtotalAmount)}</p>
-                <p>{dict.shipping}: {formatCurrency(parent.summary.shippingAmount)}</p>
-                <p>{dict.serviceFee}: {formatCurrency(parent.summary.serviceFeeAmount)}</p>
-                <p className="font-semibold text-slate-900">
-                  {dict.grandTotal}: {formatCurrency(parent.summary.grandTotal)}
-                </p>
+
+              <div className="space-y-1.5 text-sm">
+                <p className="pad2026-eyebrow">{dict.totalsLabel}</p>
+                <div className="flex justify-between gap-2">
+                  <span className="pad2026-muted">{dict.itemsCount}</span>
+                  <strong>{parent.summary.totalItems}</strong>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="pad2026-muted">{dict.subtotal}</span>
+                  <span>{formatCurrency(parent.summary.subtotalAmount)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="pad2026-muted">{dict.shipping}</span>
+                  <span>{formatCurrency(parent.summary.shippingAmount)}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="pad2026-muted">{dict.serviceFee}</span>
+                  <span>{formatCurrency(parent.summary.serviceFeeAmount)}</span>
+                </div>
+                <div
+                  className="flex justify-between gap-2 border-t pt-2 font-bold"
+                  style={{ borderColor: "var(--pad-border)" }}
+                >
+                  <span>{dict.grandTotal}</span>
+                  <span style={{ color: "var(--pad-orange)" }}>
+                    {formatCurrency(parent.summary.grandTotal)}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
-          <div className="mt-4 grid gap-3 sm:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {dict.paidSplits}
-              </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
-                {operationalCounts.paidSuborders}
-              </p>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="pad2026-subcard" style={{ padding: "10px 12px" }}>
+              <p className="pad2026-eyebrow">{dict.paidSplits}</p>
+              <p className="mt-1 text-lg font-extrabold">{operationalCounts.paidSuborders}</p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {dict.underReview}
-              </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
-                {operationalCounts.pendingSuborders}
-              </p>
+            <div className="pad2026-subcard" style={{ padding: "10px 12px" }}>
+              <p className="pad2026-eyebrow">{dict.underReview}</p>
+              <p className="mt-1 text-lg font-extrabold">{operationalCounts.pendingSuborders}</p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {dict.notConfirmed}
-              </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
-                {operationalCounts.unpaidSuborders}
-              </p>
+            <div className="pad2026-subcard" style={{ padding: "10px 12px" }}>
+              <p className="pad2026-eyebrow">{dict.notConfirmed}</p>
+              <p className="mt-1 text-lg font-extrabold">{operationalCounts.unpaidSuborders}</p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                {dict.rejectedProofs}
-              </p>
-              <p className="mt-1 text-sm font-semibold text-slate-900">
-                {detail.counts.rejectedPayments}
-              </p>
+            <div className="pad2026-subcard" style={{ padding: "10px 12px" }}>
+              <p className="pad2026-eyebrow">{dict.rejectedProofs}</p>
+              <p className="mt-1 text-lg font-extrabold">{detail.counts.rejectedPayments}</p>
             </div>
           </div>
-          <p className="mt-3 text-sm text-slate-500">{dict.notConfirmedHelper}</p>
-          {operationalCounts.shipmentLaneSuborders > 0 ||
-          operationalCounts.finalNegativeSuborders > 0 ? (
-            <div className="mt-3 flex flex-wrap gap-2 text-xs text-slate-500">
-              {operationalCounts.shipmentLaneSuborders > 0 ? (
-                <span className="rounded-full bg-slate-100 px-3 py-1">
-                  Shipment lane {operationalCounts.shipmentLaneSuborders}
-                </span>
-              ) : null}
-              {operationalCounts.finalNegativeSuborders > 0 ? (
-                <span className="rounded-full bg-rose-50 px-3 py-1 text-rose-700">
-                  Final-negative {operationalCounts.finalNegativeSuborders}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-          <h2 className="text-base font-semibold text-slate-900">{dict.auditContextTitle}</h2>
-          <div className="mt-4 space-y-2 text-sm text-slate-700">
-            <p>{dict.invoiceRef}: <span className="font-mono text-xs">{parent.invoiceNo || parent.orderNumber}</span></p>
-            <p>{dict.checkoutMode}: {parent.checkoutMode}</p>
-            <p>{dict.paymentMethod}: {parent.paymentMethod || "-"}</p>
-            <p>{dict.channelLabel}: <strong>{isParentGateway ? dict.railGateway : dict.railManual}</strong></p>
-            <p>{dict.claimState}: {parentCollection.claimState}</p>
-            <p>{dict.attemptStatus}: {parentCollection.attemptStatus}</p>
-            <p>{dict.callbackState}: {parentCollection.callbackState}</p>
+        <section className="pad2026-card space-y-3">
+          <h2 className="pad2026-section-title">{dict.auditContextTitle}</h2>
+          <div className="grid gap-2 text-sm">
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="pad2026-muted">{dict.channelLabel}</span>
+              <strong>{isParentGateway ? dict.railGateway : dict.railManual}</strong>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="pad2026-muted">{dict.paymentMethod}</span>
+              <span className="font-semibold">{parent.paymentMethod || "-"}</span>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="pad2026-muted">{dict.sessionStatus}</span>
+              <span className="font-semibold">
+                {mapStatusText(parentCollection.claimState, dict)}
+              </span>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="pad2026-muted">{dict.callbackState}</span>
+              <span className="font-semibold">
+                {mapStatusText(parentCollection.callbackState, dict)}
+              </span>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="pad2026-muted">{dict.createdAt}</span>
+              <span>{formatDateTime(parent.createdAt, isId)}</span>
+            </div>
+            <div className="flex flex-wrap justify-between gap-2">
+              <span className="pad2026-muted">{dict.updatedAt}</span>
+              <span>{formatDateTime(parent.updatedAt, isId)}</span>
+            </div>
             {parentCollection.paymentUrl ? (
-              <p>
-                {dict.hostedUrl}:{" "}
-                <a href={parentCollection.paymentUrl} target="_blank" rel="noreferrer" className="font-semibold text-[var(--admin-primary)]">
+              <div className="flex flex-wrap justify-between gap-2 pt-1">
+                <span className="pad2026-muted">{dict.hostedUrl}</span>
+                <a
+                  href={parentCollection.paymentUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-bold underline"
+                  style={{ color: "var(--pad-orange)" }}
+                >
                   {dict.openGateway}
                 </a>
-              </p>
+              </div>
             ) : null}
-            {parentCollection.manualReviewReason ? (
-              <p>Manual Review: {parentCollection.manualReviewReason}</p>
-            ) : null}
-            <p>{dict.createdAt}: {formatDateTime(parent.createdAt)}</p>
-            <p>{dict.updatedAt}: {formatDateTime(parent.updatedAt)}</p>
           </div>
-          <div className="mt-4 space-y-2 text-sm text-slate-600">
-            <p>{parent.paymentStatusMeta?.description || "-"}</p>
-            <p>{parent.orderStatusMeta?.description || "-"}</p>
-            <p>{dict.parentTruthNote}</p>
-          </div>
+
           {detail.split.checkoutMode === "LEGACY" ? (
-            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              {dict.legacyNotice}
-            </div>
+            <div className="pad2026-gate-alert">{dict.legacyNotice}</div>
           ) : null}
         </section>
       </div>
 
+      {/* Store Split Operational Cards */}
       <div className="space-y-4">
         {detail.suborders.map((suborder) => {
-          const summary = getSplitOperationalStatusSummary(suborder);
           const payment = getSplitOperationalPayment(suborder);
           const shipment = getSplitOperationalShipment(suborder);
           const bridge = getSplitOperationalBridge(suborder);
           const finality = getSplitOperationalFinality(suborder);
           const suborderCollection = readCollection(suborder);
+          const isSuborderGateway = String(suborderCollection.rail || "")
+            .toUpperCase()
+            .includes("DUITKU");
           const sellerPhone = suborder.store?.whatsapp || suborder.store?.phone || null;
           const sellerWaHref = normalizeWaHref(
             sellerPhone,
-            `Halo ${suborder.store?.name || "Seller"}, terkait status pembayaran suborder ${suborder.compactSuborderNo || suborder.suborderNumber} (${displayOrderNo}) di TP Preneurs:`
+            `Halo ${suborder.store?.name || "Seller"}, terkait status pembayaran suborder ${
+              suborder.compactSuborderNo || suborder.suborderNumber
+            } (${displayOrderNo}) di TP Preneurs:`
           );
 
           return (
-            <section
-              key={suborder.suborderId}
-              className="rounded-xl border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
-            >
+            <section key={suborder.suborderId} className="pad2026-card space-y-4">
+              {/* Suborder Header */}
               <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
+                <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-semibold text-slate-900">
+                    <h2 className="text-lg font-extrabold">
                       {suborder.compactSuborderNo || suborder.suborderNumber}
                     </h2>
-                    <StatusMetaBadge
-                      label={summary?.label || summary?.code || "Operational status"}
-                      tone={summary?.tone}
-                      prefix={summary?.lane === "SHIPMENT" ? "Shipment Lane" : "Payment Lane"}
-                    />
-                    <PaymentStatusBadge
-                      status={payment.status}
-                      label={payment.statusMeta?.label}
-                      tone={payment.statusMeta?.tone}
-                      prefix="Split Payment"
-                    />
-                    <StatusMetaBadge
-                      label={shipment.statusMeta?.label || shipment.status}
-                      tone={shipment.statusMeta?.tone}
-                      prefix="Shipment"
-                    />
-                  </div>
-                  <p className="mt-1 text-sm text-slate-500">
-                    <strong>{suborder.store.name}</strong> • Store ID {suborder.store.id || "-"} •{" "}
-                    {getSuborderPaymentSummary(suborder)}
-                  </p>
-                  <p className="mt-2 text-sm text-slate-600">
-                    {getSuborderOperationalDescription(suborder)}
-                  </p>
-                  {bridge.shipmentBlocked ? (
-                    <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
-                      {dict.escrowGateNote}
-                    </p>
-                  ) : null}
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                    {bridge.currentLane ? (
-                      <span className="rounded-full bg-slate-100 px-3 py-1">
-                        Current lane {bridge.currentLane}
-                      </span>
-                    ) : null}
-                    {finality.isFinalNegative ? (
-                      <span className="rounded-full bg-rose-50 px-3 py-1 text-rose-700">
-                        Final-negative split
-                      </span>
-                    ) : null}
-                    <span className="rounded-full bg-slate-100 px-3 py-1">
-                      {String(suborderCollection.rail || "").toUpperCase().includes("DUITKU")
-                        ? dict.railGateway
-                        : dict.railManual}
+                    <span className={`pad2026-pill ${toneToClass(payment.statusMeta?.tone)}`}>
+                      {mapStatusText(payment.status, dict)}
                     </span>
-                    <span className="rounded-full bg-slate-100 px-3 py-1">
-                      Callback {suborderCollection.callbackState}
+                    <span className={`pad2026-pill ${toneToClass(shipment.statusMeta?.tone)}`}>
+                      {mapStatusText(shipment.status, dict)}
+                    </span>
+                    <span className="pad2026-pill is-info">
+                      {isSuborderGateway ? dict.railGateway : dict.railManual}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 text-sm pad2026-muted">
+                    <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: "var(--pad-text)" }}>
+                      <Store size={14} aria-hidden="true" />
+                      {suborder.store.name}
+                    </span>
+                    <span>•</span>
+                    <span>
+                      {suborder.paidAt
+                        ? `${dict.paidAtField}: ${formatDateTime(suborder.paidAt, isId)}`
+                        : mapStatusText(payment.status, dict)}
                     </span>
                     {sellerWaHref ? (
                       <a
                         href={sellerWaHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-full border border-emerald-600/30 bg-emerald-50 px-3 py-1 font-semibold text-emerald-700 hover:bg-emerald-100"
+                        className="pad2026-wa-btn"
                       >
                         <MessageCircle size={12} aria-hidden="true" />
                         {dict.chatSellerWa}
@@ -702,170 +714,212 @@ export default function AdminPaymentAuditDetailPage() {
                     ) : null}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-right">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    {dict.storeSplitTotal}
-                  </p>
-                  <p className="mt-1 text-lg font-semibold text-slate-900">
+
+                <div className="pad2026-subcard text-right" style={{ padding: "10px 14px" }}>
+                  <p className="pad2026-eyebrow">{dict.storeSplitTotal}</p>
+                  <p className="mt-0.5 text-lg font-black" style={{ color: "var(--pad-orange)" }}>
                     {formatCurrency(suborder.totalAmount)}
                   </p>
                 </div>
               </div>
 
-              <div className="mt-4 grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
-                <div className="space-y-4">
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      {dict.paymentProfile}
-                    </p>
-                    {suborder.paymentProfile ? (
-                      <div className="mt-3 space-y-2 text-sm text-slate-700">
-                        <p>Provider: {suborder.paymentProfile.providerCode}</p>
-                        <p>Type: {suborder.paymentProfile.paymentType}</p>
-                        <p>Account: {suborder.paymentProfile.accountName}</p>
-                        <p>Merchant: {suborder.paymentProfile.merchantName}</p>
-                        <p>Merchant ID: {suborder.paymentProfile.merchantId || "-"}</p>
-                        <p>Status: {suborder.paymentProfile.verificationStatus}</p>
-                        <p>Active: {suborder.paymentProfile.isActive ? "Yes" : "No"}</p>
-                        {suborder.paymentProfile.instructionText ? (
-                          <p>Instruction: {suborder.paymentProfile.instructionText}</p>
-                        ) : null}
-                      </div>
-                    ) : String(suborderCollection.rail || "").toUpperCase().includes("DUITKU") ? (
-                      <div className="mt-3 space-y-1 text-sm text-slate-600">
-                        <p className="font-semibold text-slate-800">
-                          Platform Escrow Rail ({suborderCollection.rail})
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          Pembayaran ditangani otomatis melalui gateway platform TP Preneurs (Duitku), sehingga tidak menggunakan profil rekening toko manual.
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="mt-3 text-sm text-slate-500">No payment profile snapshot found.</p>
-                    )}
-                  </div>
+              {bridge.shipmentBlocked ? (
+                <div className="pad2026-gate-alert">{dict.escrowGateNote}</div>
+              ) : null}
 
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      Items
-                    </p>
-                    <div className="mt-3 space-y-3">
+              {/* Balanced 2-Column Content */}
+              <div className="grid gap-4 lg:grid-cols-2">
+                {/* Left Column: Items + Store Payment Profile + Shipment Overview */}
+                <div className="space-y-4">
+                  <div className="pad2026-subcard">
+                    <div className="flex items-center gap-2">
+                      <Package size={15} className="pad2026-muted" aria-hidden="true" />
+                      <p className="pad2026-eyebrow">{dict.itemsTitle}</p>
+                    </div>
+                    <div className="mt-3 space-y-2">
                       {suborder.items.map((item) => (
                         <div
                           key={`${suborder.suborderId}-${item.id || item.productId}`}
-                          className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-3 text-sm"
+                          className="pad2026-inner-box flex items-center justify-between gap-3 text-sm"
                         >
-                          <div>
-                            <p className="font-semibold text-slate-900">{item.productName}</p>
-                            <p className="text-xs text-slate-500">
+                          <div className="min-w-0">
+                            <p className="font-bold truncate">{item.productName}</p>
+                            <p className="text-xs pad2026-muted">
                               {item.qty} × {formatCurrency(item.price)}
                               {item.sku ? ` • SKU ${item.sku}` : ""}
                             </p>
                           </div>
-                          <div className="font-semibold text-slate-900">
+                          <div className="font-bold shrink-0">
                             {formatCurrency(item.totalPrice)}
                           </div>
                         </div>
                       ))}
                     </div>
                   </div>
+
+                  <div className="pad2026-subcard">
+                    <p className="pad2026-eyebrow">{dict.paymentProfile}</p>
+                    {suborder.paymentProfile ? (
+                      <div className="mt-2.5 grid gap-1.5 text-sm">
+                        <div className="flex justify-between gap-2">
+                          <span className="pad2026-muted">Provider</span>
+                          <strong>{suborder.paymentProfile.providerCode}</strong>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="pad2026-muted">Account</span>
+                          <span>{suborder.paymentProfile.accountName}</span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className="pad2026-muted">Merchant</span>
+                          <span>{suborder.paymentProfile.merchantName}</span>
+                        </div>
+                      </div>
+                    ) : isSuborderGateway ? (
+                      <div className="mt-2 space-y-1 text-sm">
+                        <p className="font-bold">{dict.escrowRailTitle}</p>
+                        <p className="text-xs leading-relaxed pad2026-muted">
+                          {dict.escrowRailDesc}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-sm pad2026-muted">{dict.noPaymentProfile}</p>
+                    )}
+                  </div>
+
+                  <div className="pad2026-subcard">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="pad2026-eyebrow">{dict.shipmentOverview}</p>
+                      <span className={`pad2026-pill ${toneToClass(shipment.statusMeta?.tone)}`}>
+                        {mapStatusText(shipment.status, dict)}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs leading-relaxed pad2026-muted">
+                      {bridge.shipmentBlocked ? dict.escrowGateNote : dict.escrowClearNote}
+                    </p>
+                  </div>
                 </div>
 
+                {/* Right Column: Payment Record(s) + Proof/Gateway + Concise Timeline */}
                 <div className="space-y-4">
                   {suborder.payments.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                      {finality.isFinalNegative
-                        ? "No payment records remain attached. This store split is already closed in a final-negative state."
-                        : bridge.shipmentBlockedReason ||
-                          "No payment records are attached to this store split yet."}
+                    <div className="pad2026-subcard text-sm pad2026-muted">
+                      {finality.isFinalNegative ? dict.noPaymentClosed : dict.noPaymentRecords}
                     </div>
                   ) : null}
 
-                  {suborder.payments.map((paymentRecord) => (
-                    <div
-                      key={paymentRecord.id}
-                      className="rounded-2xl border border-slate-200 bg-slate-50 p-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                            Payment
-                          </p>
-                          <p className="mt-1 text-sm font-semibold text-slate-900">
-                            {paymentRecord.internalReference}
-                          </p>
-                        </div>
-                        <PaymentStatusBadge
-                          status={paymentRecord.status}
-                          label={paymentRecord.statusMeta?.label}
-                          tone={paymentRecord.statusMeta?.tone}
-                          prefix="Payment"
-                        />
-                      </div>
-                      <div className="mt-3 grid gap-3 text-sm text-slate-700 md:grid-cols-2">
-                        <p>Channel: {paymentRecord.paymentChannel}</p>
-                        <p>Type: {paymentRecord.paymentType}</p>
-                        <p>Amount: {formatCurrency(paymentRecord.amount)}</p>
-                        <p>Paid At: {formatDateTime(paymentRecord.paidAt)}</p>
-                        <p>Expires: {formatDateTime(paymentRecord.expiresAt)}</p>
-                        <p>Proof Submitted: {paymentRecord.proofSubmitted ? "Yes" : "No"}</p>
-                        <p>Collection Rail: {readCollection(paymentRecord).rail}</p>
-                        <p>Callback State: {readCollection(paymentRecord).callbackState}</p>
-                      </div>
-                      <p className="mt-3 text-sm text-slate-600">
-                        {paymentRecord.statusMeta?.description || "-"}
-                      </p>
+                  {suborder.payments.map((paymentRecord) => {
+                    const isRecordGateway =
+                      String(paymentRecord.paymentChannel || "").toUpperCase() === "DUITKU" ||
+                      String(readCollection(paymentRecord).rail || "").toUpperCase().includes("DUITKU");
+                    const logs = Array.isArray(paymentRecord.logs) ? paymentRecord.logs : [];
 
-                      {paymentRecord.proof ? (
-                        <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-700">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-semibold text-slate-900">Latest Proof</p>
-                            <ProofReviewBadge
-                              status={paymentRecord.proof.reviewStatus}
-                              label={paymentRecord.proof.reviewMeta?.label}
-                              prefix="Proof"
-                            />
+                    return (
+                      <div key={paymentRecord.id} className="pad2026-subcard space-y-3.5">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="pad2026-eyebrow">
+                              {dict.paymentCardTitle} #{paymentRecord.id}
+                            </p>
+                            <p className="pad2026-mono mt-0.5">
+                              {paymentRecord.internalReference}
+                            </p>
                           </div>
-                          <div className="mt-3 space-y-1.5">
-                            <p>Sender: {paymentRecord.proof.senderName}</p>
-                            <p>Wallet/Bank: {paymentRecord.proof.senderBankOrWallet}</p>
-                            <p>
-                              Transfer Amount: {formatCurrency(paymentRecord.proof.transferAmount)}
-                            </p>
-                            <p>Transfer Time: {formatDateTime(paymentRecord.proof.transferTime)}</p>
-                            <p>Buyer Note: {paymentRecord.proof.note || "-"}</p>
-                            <p>Review Note: {paymentRecord.proof.reviewNote || "-"}</p>
-                            <p>
-                              Review Status:{" "}
-                              {paymentRecord.proof.reviewMeta?.label ||
-                                paymentRecord.proof.reviewStatus}
-                            </p>
-                            <p>Uploaded By: {paymentRecord.proof.uploadedByName || "-"}</p>
-                            <p>Reviewed By: {paymentRecord.proof.reviewedByName || "-"}</p>
-                            <p>Reviewed At: {formatDateTime(paymentRecord.proof.reviewedAt)}</p>
+                          <span
+                            className={`pad2026-pill ${toneToClass(
+                              paymentRecord.statusMeta?.tone
+                            )}`}
+                          >
+                            {mapStatusText(paymentRecord.status, dict)}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+                          <div>
+                            <span className="text-xs pad2026-muted">{dict.channelField}: </span>
+                            <strong>{paymentRecord.paymentChannel}</strong>
+                          </div>
+                          <div>
+                            <span className="text-xs pad2026-muted">{dict.amountField}: </span>
+                            <strong>{formatCurrency(paymentRecord.amount)}</strong>
+                          </div>
+                          <div>
+                            <span className="text-xs pad2026-muted">{dict.paidAtField}: </span>
+                            <span>{formatDateTime(paymentRecord.paidAt, isId)}</span>
+                          </div>
+                          <div>
+                            <span className="text-xs pad2026-muted">{dict.expiresField}: </span>
+                            <span>{formatDateTime(paymentRecord.expiresAt, isId)}</span>
+                          </div>
+                        </div>
+
+                        {paymentRecord.proof ? (
+                          <div className="pad2026-inner-box space-y-2 text-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="font-bold">{dict.latestProof}</p>
+                              <span
+                                className={`pad2026-pill ${toneToClass(
+                                  paymentRecord.proof.reviewMeta?.tone
+                                )}`}
+                              >
+                                {mapStatusText(paymentRecord.proof.reviewStatus, dict)}
+                              </span>
+                            </div>
+                            <div className="grid gap-1 text-xs pad2026-muted">
+                              <p>
+                                {dict.senderLabel}:{" "}
+                                <strong style={{ color: "var(--pad-text)" }}>
+                                  {paymentRecord.proof.senderName}
+                                </strong>{" "}
+                                ({paymentRecord.proof.senderBankOrWallet})
+                              </p>
+                              <p>
+                                {dict.transferAmtLabel}:{" "}
+                                <strong style={{ color: "var(--pad-text)" }}>
+                                  {formatCurrency(paymentRecord.proof.transferAmount)}
+                                </strong>
+                              </p>
+                              <p>
+                                {dict.transferTimeLabel}:{" "}
+                                {formatDateTime(paymentRecord.proof.transferTime, isId)}
+                              </p>
+                              {paymentRecord.proof.note ? (
+                                <p>
+                                  {dict.buyerNoteLabel}: {paymentRecord.proof.note}
+                                </p>
+                              ) : null}
+                              {paymentRecord.proof.reviewNote ? (
+                                <p>
+                                  {dict.reviewNoteLabel}: {paymentRecord.proof.reviewNote}
+                                </p>
+                              ) : null}
+                            </div>
                             {paymentRecord.proof.proofImageUrl ? (() => {
-                              const isPdf = /\.pdf($|\?)/i.test(String(paymentRecord.proof.proofImageUrl));
+                              const isPdf = /\.pdf($|\?)/i.test(
+                                String(paymentRecord.proof.proofImageUrl)
+                              );
                               return (
-                                <div className="mt-3 space-y-2">
+                                <div className="pt-1 space-y-2">
                                   <a
                                     href={paymentRecord.proof.proofImageUrl}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
+                                    className="pad2026-btn-outline"
+                                    style={{ height: 32, padding: "0 12px", fontSize: "0.75rem" }}
                                   >
-                                    {isPdf ? "Open Proof PDF Document ↗" : "Open Full Proof Image ↗"}
+                                    {isPdf ? dict.openProofPdf : dict.openProofImg}
                                   </a>
                                   {!isPdf ? (
                                     <a
                                       href={paymentRecord.proof.proofImageUrl}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="block max-w-xs overflow-hidden rounded-lg border border-slate-200"
+                                      className="block max-w-[220px] overflow-hidden rounded-lg border"
+                                      style={{ borderColor: "var(--pad-border)" }}
                                     >
                                       <img
                                         src={paymentRecord.proof.proofImageUrl}
                                         alt="Payment Proof"
-                                        className="h-32 w-full object-cover"
+                                        className="h-28 w-full object-cover"
                                       />
                                     </a>
                                   ) : null}
@@ -873,88 +927,93 @@ export default function AdminPaymentAuditDetailPage() {
                               );
                             })() : null}
                           </div>
-                        </div>
-                      ) : String(paymentRecord.paymentChannel || "").toUpperCase() === "DUITKU" ||
-                        String(readCollection(paymentRecord).rail || "").toUpperCase().includes("DUITKU") ? (
-                        <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-sm text-slate-700">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <p className="font-semibold text-slate-900">
-                              {dict.gatewayAutoTitle} ({paymentRecord.paymentType || "DUITKU_POP"})
-                            </p>
-                            <span
-                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                paymentRecord.status === "PAID"
-                                  ? "bg-emerald-100 text-emerald-700"
-                                  : ["EXPIRED", "CANCELLED", "FAILED"].includes(paymentRecord.status)
-                                    ? "bg-slate-200 text-slate-700"
-                                    : "bg-amber-100 text-amber-700"
-                              }`}
-                            >
-                              {paymentRecord.status === "PAID"
-                                ? dict.gatewayPaidBadge
-                                : ["EXPIRED", "CANCELLED", "FAILED"].includes(paymentRecord.status)
-                                  ? dict.gatewayClosedBadge
-                                  : dict.gatewayPendingBadge}
-                            </span>
-                          </div>
-                          <p className="mt-1.5 text-xs text-slate-600">
-                            {dict.gatewayAutoDesc} (Callback State: <strong>{readCollection(paymentRecord).callbackState}</strong>)
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-3 text-sm text-slate-500">
-                          {dict.noProofManual}
-                        </div>
-                      )}
-
-                      <div className="mt-4 rounded-2xl border border-slate-200 bg-white p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-sm font-semibold text-slate-900">
-                            {dict.timelineTitle}
-                          </p>
-                          <span className="text-xs font-medium text-slate-500">
-                            {(paymentRecord.logs || []).length} {dict.eventsSuffix}
-                          </span>
-                        </div>
-                        {Array.isArray(paymentRecord.logs) && paymentRecord.logs.length > 0 ? (
-                          <div className="mt-4 space-y-3">
-                            {paymentRecord.logs.map((log) => (
-                              <div
-                                key={`${paymentRecord.id}-log-${log.id}`}
-                                className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700"
+                        ) : isRecordGateway ? (
+                          <div className="pad2026-gateway-box space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-bold">
+                                {dict.gatewayAutoTitle} ({paymentRecord.paymentType || "DUITKU_POP"})
+                              </p>
+                              <span
+                                className={`pad2026-pill ${
+                                  paymentRecord.status === "PAID"
+                                    ? "is-success"
+                                    : ["EXPIRED", "CANCELLED", "FAILED"].includes(
+                                          paymentRecord.status
+                                        )
+                                      ? ""
+                                      : "is-warning"
+                                }`}
                               >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <p className="font-semibold text-slate-900">
-                                    {renderStatusTransition(log)}
-                                  </p>
-                                  <span className="text-xs text-slate-500">
-                                    {formatDateTime(log.createdAt)}
-                                  </span>
-                                </div>
-                                <p className="mt-1 text-xs uppercase tracking-wide text-slate-500">
-                                  {log.actorType}
-                                  {log.actorName ? ` • ${log.actorName}` : ""}
-                                  {log.actorId ? ` • ID ${log.actorId}` : ""}
-                                </p>
-                                {log.newStatusMeta?.description ? (
-                                  <p className="mt-2 text-sm text-slate-600">
-                                    {log.newStatusMeta.description}
-                                  </p>
-                                ) : null}
-                                {log.note ? (
-                                  <p className="mt-2 text-sm text-slate-600">{log.note}</p>
-                                ) : null}
-                              </div>
-                            ))}
+                                {paymentRecord.status === "PAID"
+                                  ? dict.gatewayPaidBadge
+                                  : ["EXPIRED", "CANCELLED", "FAILED"].includes(
+                                        paymentRecord.status
+                                      )
+                                    ? dict.gatewayClosedBadge
+                                    : dict.gatewayPendingBadge}
+                              </span>
+                            </div>
+                            <p className="text-xs pad2026-muted">{dict.gatewayAutoDesc}</p>
                           </div>
                         ) : (
-                          <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-500">
-                            {dict.noLogs}
+                          <div className="pad2026-inner-box text-xs pad2026-muted">
+                            {dict.noProofManual}
                           </div>
                         )}
+
+                        {/* Compact Timeline */}
+                        <div className="pad2026-inner-box space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-bold">{dict.timelineTitle}</p>
+                            <span className="text-xs pad2026-muted">
+                              {logs.length} {dict.eventsSuffix}
+                            </span>
+                          </div>
+                          {logs.length > 0 ? (
+                            <div className="space-y-2">
+                              {logs.map((log) => {
+                                const oldTxt = log.oldStatus
+                                  ? mapStatusText(log.oldStatus, dict)
+                                  : null;
+                                const newTxt = mapStatusText(log.newStatus, dict);
+                                const transition = oldTxt ? `${oldTxt} → ${newTxt}` : newTxt;
+                                const { summary, technical } = splitAuditNote(log.note);
+                                return (
+                                  <div
+                                    key={`${paymentRecord.id}-log-${log.id}`}
+                                    className="pad2026-subcard"
+                                    style={{ padding: "10px 12px" }}
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <p className="text-sm font-bold">{transition}</p>
+                                      <span className="text-xs pad2026-muted">
+                                        {formatDateTime(log.createdAt, isId)}
+                                      </span>
+                                    </div>
+                                    <p className="mt-0.5 text-[11px] font-bold uppercase tracking-wide pad2026-muted">
+                                      {log.actorType}
+                                      {log.actorName ? ` • ${log.actorName}` : ""}
+                                    </p>
+                                    {summary ? (
+                                      <p className="mt-1 text-xs pad2026-muted">{summary}</p>
+                                    ) : null}
+                                    {technical ? (
+                                      <details className="pad2026-details-toggle">
+                                        <summary>{dict.techDetailToggle}</summary>
+                                        <pre>{technical}</pre>
+                                      </details>
+                                    ) : null}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-xs pad2026-muted">{dict.noLogs}</p>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </section>
@@ -962,17 +1021,12 @@ export default function AdminPaymentAuditDetailPage() {
         })}
       </div>
 
+      {/* Footer Navigation */}
       <div className="flex flex-wrap gap-3">
-        <Link
-          to="/admin/online-store/payment-audit"
-          className="inline-flex h-11 items-center justify-center rounded-full border border-slate-200 px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-        >
+        <Link to="/admin/online-store/payment-audit" className="pad2026-btn-outline">
           {dict.backToList}
         </Link>
-        <Link
-          to={adminOrderHref}
-          className="inline-flex h-11 items-center justify-center rounded-full border border-slate-200 px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-        >
+        <Link to={adminOrderHref} className="pad2026-btn-outline">
           {dict.openOrder} {displayOrderNo} &rarr;
         </Link>
       </div>
