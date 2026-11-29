@@ -202,6 +202,19 @@
   justify-content: space-between;
 }
 
+.asr2026-metric-card.is-clickable {
+  cursor: pointer;
+}
+
+.asr2026-metric-card.is-active {
+  border-color: var(--metric-accent, var(--asr-blue));
+  box-shadow: 0 0 0 2px rgba(3, 76, 133, 0.22);
+}
+
+.asr2026-metric-card.is-orange.is-active {
+  box-shadow: 0 0 0 2px rgba(254, 111, 5, 0.28);
+}
+
 .asr2026-metric-card:hover {
   transform: translateY(-2px);
   box-shadow: var(--asr-shadow-md);
@@ -466,9 +479,24 @@
 
 .asr2026-filter-inputs {
   display: grid;
-  grid-template-columns: minmax(200px, 1.4fr) minmax(130px, 1fr) minmax(130px, 1fr) minmax(130px, 1fr) auto;
+  grid-template-columns: minmax(220px, 1.8fr) minmax(180px, 1fr) auto;
   gap: 10px;
   align-items: center;
+}
+
+.asr2026-cell-sub {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--asr-text-muted);
+  margin-top: 2px;
+}
+
+.asr2026-cell-mono {
+  display: block;
+  font-size: 0.68rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--asr-text-dim);
+  margin-top: 1px;
 }
 
 .asr2026-input-box {

@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 import { Order, Shipment, Store, Suborder, SuborderItem, TrackingEvent } from "../models/index.js";
 import { buildOrderShippingReadModel } from "./orderShippingReadModel.service.js";
+import { formatCompactOrderNumber } from "./notification.service.js";
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
@@ -145,7 +146,6 @@ const buildReconciliationItem = (input: {
   const isPaidOrder = orderPaymentStatus === "PAID" || suborderPaymentStatus === "PAID";
   const hasShippingActivity =
     Boolean(suborderSummary?.trackingNumber) ||
-    Boolean(suborderSummary?.courierCode) ||
     trackingEvents.some((ev: any) =>
       [
         "PACKED",
@@ -206,26 +206,44 @@ const buildReconciliationItem = (input: {
   if (categories.length === 0) return null;
 
   const invoiceNo = normalizeText(getAttr(order, "invoiceNo"));
+  const orderId = toNumber(getAttr(order, "id"), 0) || null;
+  const orderCreatedAt = getAttr(order, "createdAt") || null;
+  const compactOrderNo = formatCompactOrderNumber(invoiceNo, orderId, orderCreatedAt);
+  const rawSuborderNumber = normalizeText(getAttr(suborder, "suborderNumber")) || null;
+  const compactSuborderNo = rawSuborderNumber
+    ? rawSuborderNumber.replace(/^STORE-IDEMP-[A-Za-z0-9]+/, compactOrderNo)
+    : `${compactOrderNo}-S01`;
   const courierCode = normalizeText(suborderSummary?.courierCode) || null;
   const courierService = normalizeText(suborderSummary?.courierService) || null;
   const trackingNumber = normalizeText(suborderSummary?.trackingNumber) || null;
   const trackingUrl = normalizeText(suborderSummary?.trackingUrl) || null;
+  const storeObj = suborder?.store ?? suborder?.get?.("store") ?? null;
 
   return {
-    orderId: toNumber(getAttr(order, "id"), 0) || null,
+    orderId,
     invoiceNo,
+    compactOrderNo,
     orderStatus: normalizeText(getAttr(order, "status")) || null,
     orderPaymentStatus,
+    suborderPaymentStatus,
+    buyerName: normalizeText(getAttr(order, "customerName")) || null,
+    buyerPhone: normalizeText(getAttr(order, "customerPhone")) || null,
+    totalAmount: toNumber(getAttr(suborder, "totalAmount") ?? getAttr(order, "totalAmount"), 0),
     checkoutMode: toUpper(getAttr(order, "checkoutMode"), "LEGACY"),
     orderUpdatedAt: getAttr(order, "updatedAt") || null,
-    orderDetailHref: invoiceNo ? `/admin/orders/${encodeURIComponent(invoiceNo)}` : null,
+    orderDetailHref: (compactOrderNo || invoiceNo)
+      ? `/admin/orders/${encodeURIComponent(compactOrderNo || invoiceNo)}`
+      : null,
     suborderId: toNumber(getAttr(suborder, "id"), 0) || null,
-    suborderNumber: normalizeText(getAttr(suborder, "suborderNumber")) || null,
+    suborderNumber: rawSuborderNumber,
+    compactSuborderNo,
     isNonPhysicalSuborder,
     store: {
       id: toNumber(getAttr(suborder, "storeId"), 0) || null,
       name: normalizeText(suborderSummary?.storeName) || null,
       slug: normalizeText(suborderSummary?.storeSlug) || null,
+      phone: normalizeText(getAttr(storeObj, "phone")) || null,
+      whatsapp: normalizeText(getAttr(storeObj, "whatsapp")) || null,
     },
     canonicalShipmentStatus: shipmentStatus,
     canonicalShipmentStatusMeta: suborderSummary?.shippingStatusMeta || null,
@@ -278,9 +296,23 @@ export const listAdminShippingReconciliationReport = async (query: any) => {
 
   const orderWhere: Record<string, any> = {};
   if (search) {
-    orderWhere[Op.or as any] = [
+    const orClauses: any[] = [
       { invoiceNo: { [Op.like]: `%${search}%` } },
+      { customerName: { [Op.like]: `%${search}%` } },
     ];
+    const tpMatch = /^TP-\d{6}-(\d+)$/i.exec(search);
+    if (tpMatch) {
+      const parsedId = Number(tpMatch[1]);
+      if (Number.isFinite(parsedId) && parsedId > 0) {
+        orClauses.push({ id: parsedId });
+      }
+    } else if (/^\d+$/.test(search)) {
+      const parsedId = Number(search);
+      if (Number.isFinite(parsedId) && parsedId > 0) {
+        orClauses.push({ id: parsedId });
+      }
+    }
+    orderWhere[Op.or as any] = orClauses;
   }
 
   const suborderWhere: Record<string, any> = {};
@@ -290,7 +322,18 @@ export const listAdminShippingReconciliationReport = async (query: any) => {
 
   const orders = await Order.findAll({
     where: orderWhere,
-    attributes: ["id", "invoiceNo", "checkoutMode", "status", "paymentStatus", "updatedAt"],
+    attributes: [
+      "id",
+      "invoiceNo",
+      "checkoutMode",
+      "status",
+      "paymentStatus",
+      "customerName",
+      "customerPhone",
+      "totalAmount",
+      "createdAt",
+      "updatedAt",
+    ],
     include: [
       {
         model: Suborder,
@@ -302,6 +345,7 @@ export const listAdminShippingReconciliationReport = async (query: any) => {
           "storeId",
           "paymentStatus",
           "fulfillmentStatus",
+          "totalAmount",
           "updatedAt",
         ],
         where: Object.keys(suborderWhere).length > 0 ? suborderWhere : undefined,
@@ -310,7 +354,7 @@ export const listAdminShippingReconciliationReport = async (query: any) => {
           {
             model: Store,
             as: "store",
-            attributes: ["id", "name", "slug"],
+            attributes: ["id", "name", "slug", "phone", "whatsapp"],
             required: false,
           },
           {
