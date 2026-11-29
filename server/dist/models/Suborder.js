@@ -156,6 +156,81 @@ export class Suborder extends Model {
                 allowNull: true,
                 field: "return_bank_details",
             },
+            returnRequestedAmount: {
+                type: DataTypes.DECIMAL(12, 2),
+                allowNull: true,
+                field: "return_requested_amount",
+            },
+            returnSellerOfferAmount: {
+                type: DataTypes.DECIMAL(12, 2),
+                allowNull: true,
+                field: "return_seller_offer_amount",
+            },
+            returnApprovedRefundAmount: {
+                type: DataTypes.DECIMAL(12, 2),
+                allowNull: true,
+                field: "return_approved_refund_amount",
+            },
+            returnBuyerEvidence: {
+                type: DataTypes.JSON,
+                allowNull: true,
+                field: "return_buyer_evidence",
+            },
+            returnSellerEvidence: {
+                type: DataTypes.JSON,
+                allowNull: true,
+                field: "return_seller_evidence",
+            },
+            returnAdminInfoTarget: {
+                type: DataTypes.STRING(40),
+                allowNull: true,
+                field: "return_admin_info_target",
+            },
+            returnAdminInfoNote: {
+                type: DataTypes.TEXT,
+                allowNull: true,
+                field: "return_admin_info_note",
+            },
+            returnCourier: {
+                type: DataTypes.STRING(100),
+                allowNull: true,
+                field: "return_courier",
+            },
+            returnTrackingNumber: {
+                type: DataTypes.STRING(120),
+                allowNull: true,
+                field: "return_tracking_number",
+            },
+            returnShippedAt: {
+                type: DataTypes.DATE,
+                allowNull: true,
+                field: "return_shipped_at",
+            },
+            returnReceivedBySellerAt: {
+                type: DataTypes.DATE,
+                allowNull: true,
+                field: "return_received_by_seller_at",
+            },
+            returnSlaDeadline: {
+                type: DataTypes.DATE,
+                allowNull: true,
+                field: "return_sla_deadline",
+            },
+            returnSlaStage: {
+                type: DataTypes.STRING(50),
+                allowNull: true,
+                field: "return_sla_stage",
+            },
+            returnRefundTransferredAt: {
+                type: DataTypes.DATE,
+                allowNull: true,
+                field: "return_refund_transferred_at",
+            },
+            returnRefundProofUrl: {
+                type: DataTypes.TEXT,
+                allowNull: true,
+                field: "return_refund_proof_url",
+            },
             returnRequestedAt: {
                 type: DataTypes.DATE,
                 allowNull: true,

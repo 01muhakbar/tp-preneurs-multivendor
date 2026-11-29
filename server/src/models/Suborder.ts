@@ -30,15 +30,35 @@ export interface SuborderAttributes {
   returnStatus?:
     | "NONE"
     | "RETURN_REQUESTED"
-    | "RETURN_APPROVED"
+    | "SELLER_OFFERED_PARTIAL"
+    | "WAITING_RETURN_SHIPPING"
+    | "RETURN_IN_TRANSIT"
     | "RETURN_DISPUTED"
-    | "RETURN_REJECTED"
+    | "NEED_MORE_INFO"
+    | "RETURN_APPROVED"
     | "REFUNDED"
+    | "PARTIAL_REFUNDED"
+    | "RETURN_REJECTED"
     | null;
   returnReason?: string | null;
   returnNotes?: string | null;
   returnSolutionType?: "REFUND_ONLY" | "RETURN_AND_REFUND" | null;
   returnBankDetails?: string | null;
+  returnRequestedAmount?: number | null;
+  returnSellerOfferAmount?: number | null;
+  returnApprovedRefundAmount?: number | null;
+  returnBuyerEvidence?: string[] | null;
+  returnSellerEvidence?: string[] | null;
+  returnAdminInfoTarget?: "BUYER" | "SELLER" | null;
+  returnAdminInfoNote?: string | null;
+  returnCourier?: string | null;
+  returnTrackingNumber?: string | null;
+  returnShippedAt?: Date | null;
+  returnReceivedBySellerAt?: Date | null;
+  returnSlaDeadline?: Date | null;
+  returnSlaStage?: string | null;
+  returnRefundTransferredAt?: Date | null;
+  returnRefundProofUrl?: string | null;
   returnRequestedAt?: Date | null;
   returnSellerNotes?: string | null;
   returnSellerRespondedAt?: Date | null;
@@ -68,6 +88,21 @@ type SuborderCreationAttributes = Optional<
   | "returnNotes"
   | "returnSolutionType"
   | "returnBankDetails"
+  | "returnRequestedAmount"
+  | "returnSellerOfferAmount"
+  | "returnApprovedRefundAmount"
+  | "returnBuyerEvidence"
+  | "returnSellerEvidence"
+  | "returnAdminInfoTarget"
+  | "returnAdminInfoNote"
+  | "returnCourier"
+  | "returnTrackingNumber"
+  | "returnShippedAt"
+  | "returnReceivedBySellerAt"
+  | "returnSlaDeadline"
+  | "returnSlaStage"
+  | "returnRefundTransferredAt"
+  | "returnRefundProofUrl"
   | "returnRequestedAt"
   | "returnSellerNotes"
   | "returnSellerRespondedAt"
@@ -111,15 +146,35 @@ export class Suborder
   declare returnStatus?:
     | "NONE"
     | "RETURN_REQUESTED"
-    | "RETURN_APPROVED"
+    | "SELLER_OFFERED_PARTIAL"
+    | "WAITING_RETURN_SHIPPING"
+    | "RETURN_IN_TRANSIT"
     | "RETURN_DISPUTED"
-    | "RETURN_REJECTED"
+    | "NEED_MORE_INFO"
+    | "RETURN_APPROVED"
     | "REFUNDED"
+    | "PARTIAL_REFUNDED"
+    | "RETURN_REJECTED"
     | null;
   declare returnReason?: string | null;
   declare returnNotes?: string | null;
   declare returnSolutionType?: "REFUND_ONLY" | "RETURN_AND_REFUND" | null;
   declare returnBankDetails?: string | null;
+  declare returnRequestedAmount?: number | null;
+  declare returnSellerOfferAmount?: number | null;
+  declare returnApprovedRefundAmount?: number | null;
+  declare returnBuyerEvidence?: string[] | null;
+  declare returnSellerEvidence?: string[] | null;
+  declare returnAdminInfoTarget?: "BUYER" | "SELLER" | null;
+  declare returnAdminInfoNote?: string | null;
+  declare returnCourier?: string | null;
+  declare returnTrackingNumber?: string | null;
+  declare returnShippedAt?: Date | null;
+  declare returnReceivedBySellerAt?: Date | null;
+  declare returnSlaDeadline?: Date | null;
+  declare returnSlaStage?: string | null;
+  declare returnRefundTransferredAt?: Date | null;
+  declare returnRefundProofUrl?: string | null;
   declare returnRequestedAt?: Date | null;
   declare returnSellerNotes?: string | null;
   declare returnSellerRespondedAt?: Date | null;
@@ -301,6 +356,81 @@ export class Suborder
           type: DataTypes.STRING(255),
           allowNull: true,
           field: "return_bank_details",
+        },
+        returnRequestedAmount: {
+          type: DataTypes.DECIMAL(12, 2),
+          allowNull: true,
+          field: "return_requested_amount",
+        },
+        returnSellerOfferAmount: {
+          type: DataTypes.DECIMAL(12, 2),
+          allowNull: true,
+          field: "return_seller_offer_amount",
+        },
+        returnApprovedRefundAmount: {
+          type: DataTypes.DECIMAL(12, 2),
+          allowNull: true,
+          field: "return_approved_refund_amount",
+        },
+        returnBuyerEvidence: {
+          type: DataTypes.JSON,
+          allowNull: true,
+          field: "return_buyer_evidence",
+        },
+        returnSellerEvidence: {
+          type: DataTypes.JSON,
+          allowNull: true,
+          field: "return_seller_evidence",
+        },
+        returnAdminInfoTarget: {
+          type: DataTypes.STRING(40),
+          allowNull: true,
+          field: "return_admin_info_target",
+        },
+        returnAdminInfoNote: {
+          type: DataTypes.TEXT,
+          allowNull: true,
+          field: "return_admin_info_note",
+        },
+        returnCourier: {
+          type: DataTypes.STRING(100),
+          allowNull: true,
+          field: "return_courier",
+        },
+        returnTrackingNumber: {
+          type: DataTypes.STRING(120),
+          allowNull: true,
+          field: "return_tracking_number",
+        },
+        returnShippedAt: {
+          type: DataTypes.DATE,
+          allowNull: true,
+          field: "return_shipped_at",
+        },
+        returnReceivedBySellerAt: {
+          type: DataTypes.DATE,
+          allowNull: true,
+          field: "return_received_by_seller_at",
+        },
+        returnSlaDeadline: {
+          type: DataTypes.DATE,
+          allowNull: true,
+          field: "return_sla_deadline",
+        },
+        returnSlaStage: {
+          type: DataTypes.STRING(50),
+          allowNull: true,
+          field: "return_sla_stage",
+        },
+        returnRefundTransferredAt: {
+          type: DataTypes.DATE,
+          allowNull: true,
+          field: "return_refund_transferred_at",
+        },
+        returnRefundProofUrl: {
+          type: DataTypes.TEXT,
+          allowNull: true,
+          field: "return_refund_proof_url",
         },
         returnRequestedAt: {
           type: DataTypes.DATE,

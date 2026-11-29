@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   RotateCcw,
   Sparkles,
+  HelpCircle,
   X,
 } from "lucide-react";
 import { resolveAssetUrl } from "../../../lib/assetUrl.js";
@@ -267,6 +268,9 @@ export default function AdminOrderDetail2026View({
   const [adminDecisionType, setAdminDecisionType] = useState("REFUND_BUYER");
   const [adminDecisionGroup, setAdminDecisionGroup] = useState(null);
   const [adminDecisionNotes, setAdminDecisionNotes] = useState("");
+  const [adminApprovedRefundAmount, setAdminApprovedRefundAmount] = useState("");
+  const [adminInfoTarget, setAdminInfoTarget] = useState("BUYER");
+  const [adminInfoNote, setAdminInfoNote] = useState("");
   const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
   const [adminDecisionError, setAdminDecisionError] = useState("");
 
@@ -377,9 +381,17 @@ export default function AdminOrderDetail2026View({
   };
 
   const handleOpenDisputeModal = (decision, group = null) => {
+    const targetGroup = group || primaryGroup || null;
     setAdminDecisionType(decision);
-    setAdminDecisionGroup(group || primaryGroup || null);
+    setAdminDecisionGroup(targetGroup);
     setAdminDecisionNotes("");
+    setAdminApprovedRefundAmount(
+      decision === "PARTIAL_REFUND" && targetGroup?.returnRequestedAmount
+        ? String(targetGroup.returnRequestedAmount)
+        : ""
+    );
+    setAdminInfoTarget("BUYER");
+    setAdminInfoNote("");
     setAdminDecisionError("");
     setShowAdminDisputeModal(true);
   };
@@ -387,20 +399,49 @@ export default function AdminOrderDetail2026View({
   const handleAdminDecisionSubmit = async () => {
     const targetSuborderId = adminDecisionGroup?.suborderId || suborderId;
     if (!targetSuborderId) return;
-    if (adminDecisionNotes.trim().length < 5) {
+
+    if (adminDecisionType === "PARTIAL_REFUND") {
+      const parsed = Number(adminApprovedRefundAmount);
+      const maxTotal = Number(adminDecisionGroup?.totalAmount || order?.totalAmount || 0);
+      if (!Number.isFinite(parsed) || parsed <= 0 || parsed > maxTotal) {
+        setAdminDecisionError(
+          isIndo
+            ? `Nominal refund parsial harus valid (antara Rp 1 hingga Rp ${maxTotal.toLocaleString("id-ID")}).`
+            : "Please enter a valid partial refund amount."
+        );
+        return;
+      }
+    }
+
+    const noteToValidate =
+      adminDecisionType === "NEED_MORE_INFO"
+        ? adminInfoNote.trim() || adminDecisionNotes.trim()
+        : adminDecisionNotes.trim();
+
+    if (noteToValidate.length < 5) {
       setAdminDecisionError(
         isIndo
-          ? "Catatan pertimbangan mediasi wajib diisi minimal 5 karakter."
+          ? "Catatan pertimbangan / instruksi mediasi wajib diisi minimal 5 karakter."
           : "Arbitration reasoning must be at least 5 characters."
       );
       return;
     }
+
     try {
       setIsSubmittingDecision(true);
       setAdminDecisionError("");
       await decideAdminReturnDispute(orderId, targetSuborderId, {
         decision: adminDecisionType,
-        adminNotes: adminDecisionNotes.trim(),
+        adminNotes: adminDecisionNotes.trim() || adminInfoNote.trim(),
+        approvedRefundAmount:
+          adminDecisionType === "PARTIAL_REFUND"
+            ? Number(adminApprovedRefundAmount)
+            : undefined,
+        infoTarget: adminDecisionType === "NEED_MORE_INFO" ? adminInfoTarget : undefined,
+        infoNote:
+          adminDecisionType === "NEED_MORE_INFO"
+            ? adminInfoNote.trim() || adminDecisionNotes.trim()
+            : undefined,
       });
       setShowAdminDisputeModal(false);
       if (onRefreshOrder) {
@@ -936,9 +977,15 @@ export default function AdminOrderDetail2026View({
 
         {/* Synchronized Admin Dispute Mediation Cards (supports single & multi-store orders) */}
         {disputedGroups.map((group, idx) => {
-          const canArbitrate = ["RETURN_DISPUTED", "RETURN_REQUESTED"].includes(
-            String(group.returnStatus || "").toUpperCase()
-          );
+          const statusUpper = String(group.returnStatus || "").toUpperCase();
+          const canArbitrate = [
+            "RETURN_DISPUTED",
+            "RETURN_REQUESTED",
+            "SELLER_OFFERED_PARTIAL",
+            "WAITING_RETURN_SHIPPING",
+            "RETURN_IN_TRANSIT",
+            "NEED_MORE_INFO",
+          ].includes(statusUpper);
           return (
             <div key={group.suborderId || group.suborderNumber || idx} style={{ marginBottom: "18px" }}>
               <ReturnDisputeCard
@@ -954,10 +1001,23 @@ export default function AdminOrderDetail2026View({
                         type="button"
                         className="tp-dispute-btn tp-dispute-btn--green"
                         onClick={() => handleOpenDisputeModal("REFUND_BUYER", group)}
+                        title={isIndo ? "Kembalikan dana 100% ke pembeli" : "Full refund to buyer"}
                       >
                         <Check size={15} />
                         <span>
-                          {isIndo ? "Setujui Refund Pembeli" : "Approve Buyer Refund"}
+                          {isIndo ? "Setujui Refund Penuh" : "Approve Full Refund"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="tp-dispute-btn tp-dispute-btn--orange"
+                        onClick={() => handleOpenDisputeModal("PARTIAL_REFUND", group)}
+                        title={isIndo ? "Bagi dana refund sebagian ke pembeli dan sisa ke toko" : "Partial split refund"}
+                      >
+                        <RotateCcw size={15} />
+                        <span>
+                          {isIndo ? "Refund Sebagian (Split)" : "Split Refund"}
                         </span>
                       </button>
 
@@ -965,10 +1025,23 @@ export default function AdminOrderDetail2026View({
                         type="button"
                         className="tp-dispute-btn tp-dispute-btn--danger-outline"
                         onClick={() => handleOpenDisputeModal("RELEASE_TO_SELLER", group)}
+                        title={isIndo ? "Tolak retur dan cairkan dana ke toko" : "Reject claim and release to seller"}
                       >
                         <X size={15} />
                         <span>
                           {isIndo ? "Tolak & Lepas ke Toko" : "Reject & Release to Store"}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="tp-dispute-btn tp-dispute-btn--navy-outline"
+                        onClick={() => handleOpenDisputeModal("NEED_MORE_INFO", group)}
+                        title={isIndo ? "Minta bukti atau penjelasan tambahan ke pembeli/toko" : "Request more evidence"}
+                      >
+                        <HelpCircle size={15} />
+                        <span>
+                          {isIndo ? "Minta Bukti Tambahan" : "Request More Info"}
                         </span>
                       </button>
 
@@ -1694,6 +1767,10 @@ export default function AdminOrderDetail2026View({
           icon={
             adminDecisionType === "REFUND_BUYER" ? (
               <CheckCircle2 size={20} style={{ color: "#16a34a", flexShrink: 0 }} />
+            ) : adminDecisionType === "PARTIAL_REFUND" ? (
+              <RotateCcw size={20} style={{ color: "#fe6f05", flexShrink: 0 }} />
+            ) : adminDecisionType === "NEED_MORE_INFO" ? (
+              <HelpCircle size={20} style={{ color: "#034c85", flexShrink: 0 }} />
             ) : (
               <AlertTriangle size={20} style={{ color: "#ef4444", flexShrink: 0 }} />
             )
@@ -1701,11 +1778,19 @@ export default function AdminOrderDetail2026View({
           title={
             adminDecisionType === "REFUND_BUYER"
               ? isIndo
-                ? "Putusan: Setujui Refund Pembeli"
-                : "Decision: Approve Buyer Refund"
+                ? "Putusan Mediasi: Setujui Refund Penuh ke Pembeli"
+                : "Arbitration Decision: Full Refund to Buyer"
+              : adminDecisionType === "PARTIAL_REFUND"
+              ? isIndo
+                ? "Putusan Mediasi: Refund Sebagian (Split Settlement)"
+                : "Arbitration Decision: Partial Split Refund"
+              : adminDecisionType === "NEED_MORE_INFO"
+              ? isIndo
+                ? "Instruksi Mediasi: Minta Bukti Tambahan"
+                : "Arbitration Action: Request Additional Evidence"
               : isIndo
-              ? "Putusan: Tolak & Lepas ke Toko"
-              : "Decision: Reject & Release to Store"
+              ? "Putusan Mediasi: Tolak Retur & Lepas Dana ke Toko"
+              : "Arbitration Decision: Reject & Release to Store"
           }
           footer={
             <>
@@ -1722,10 +1807,21 @@ export default function AdminOrderDetail2026View({
                 className={`tp-dispute-btn ${
                   adminDecisionType === "REFUND_BUYER"
                     ? "tp-dispute-btn--green"
-                    : "tp-dispute-btn--orange"
+                    : adminDecisionType === "PARTIAL_REFUND"
+                    ? "tp-dispute-btn--orange"
+                    : adminDecisionType === "NEED_MORE_INFO"
+                    ? "tp-dispute-btn--navy"
+                    : "tp-dispute-btn--danger"
                 }`}
                 onClick={handleAdminDecisionSubmit}
-                disabled={isSubmittingDecision || adminDecisionNotes.trim().length < 5}
+                disabled={
+                  isSubmittingDecision ||
+                  (adminDecisionType !== "NEED_MORE_INFO" && adminDecisionNotes.trim().length < 5) ||
+                  (adminDecisionType === "NEED_MORE_INFO" &&
+                    (adminInfoNote.trim() || adminDecisionNotes.trim()).length < 5) ||
+                  (adminDecisionType === "PARTIAL_REFUND" &&
+                    (!Number(adminApprovedRefundAmount) || Number(adminApprovedRefundAmount) <= 0))
+                }
               >
                 {isSubmittingDecision
                   ? isIndo
@@ -1733,8 +1829,16 @@ export default function AdminOrderDetail2026View({
                     : "Saving..."
                   : adminDecisionType === "REFUND_BUYER"
                   ? isIndo
-                    ? "Setujui Refund Pembeli"
-                    : "Approve Refund"
+                    ? "Setujui Refund Penuh"
+                    : "Approve Full Refund"
+                  : adminDecisionType === "PARTIAL_REFUND"
+                  ? isIndo
+                    ? "Eksekusi Split Refund"
+                    : "Execute Split Refund"
+                  : adminDecisionType === "NEED_MORE_INFO"
+                  ? isIndo
+                    ? "Kirim Permintaan Bukti"
+                    : "Send Request"
                   : isIndo
                   ? "Tolak & Lepas ke Toko"
                   : "Reject & Release"}
@@ -1755,16 +1859,28 @@ export default function AdminOrderDetail2026View({
 
           <div
             className={`tp-dispute-summary ${
-              adminDecisionType === "REFUND_BUYER" ? "is-green" : "is-red"
+              adminDecisionType === "REFUND_BUYER"
+                ? "is-green"
+                : adminDecisionType === "PARTIAL_REFUND" || adminDecisionType === "NEED_MORE_INFO"
+                ? "is-yellow"
+                : "is-red"
             }`}
           >
             <span>
               {adminDecisionType === "REFUND_BUYER"
                 ? isIndo
-                  ? "Dana pesanan akan disetujui kembali ke rekening/e-wallet pembeli dan saldo toko tidak dicairkan."
-                  : "Order funds will be refunded to buyer; seller balance will not be credited."
+                  ? "Dana transaksi 100% akan dikembalikan ke pembeli. Saldo toko tidak akan dicairkan."
+                  : "Order funds will be 100% refunded to buyer; seller balance will not be credited."
+                : adminDecisionType === "PARTIAL_REFUND"
+                ? isIndo
+                  ? "Dana transaksi akan dibagi: nominal tertentu dikembalikan ke pembeli, dan sisa dana bersih dilepaskan ke saldo penjual."
+                  : "Order funds will be split: partial amount refunded to buyer, remaining released to seller."
+                : adminDecisionType === "NEED_MORE_INFO"
+                ? isIndo
+                  ? "Status sengketa diubah menjadi Butuh Klarifikasi dengan SLA 2x24 jam untuk pihak terkait mengunggah bukti tambahan."
+                  : "Dispute status set to Need More Info with a 48h SLA timer for parties to provide evidence."
                 : isIndo
-                ? "Klaim retur pembeli ditolak dan dana transaksi dilepaskan ke saldo toko penjual."
+                ? "Klaim retur pembeli ditolak dan seluruh sisa dana transaksi dilepaskan ke saldo toko penjual."
                 : "Buyer's return claim will be rejected and funds released to store balance."}
             </span>
           </div>
@@ -1773,20 +1889,86 @@ export default function AdminOrderDetail2026View({
             <div className="tp-dispute-summary is-red">{adminDecisionError}</div>
           )}
 
+          {/* Partial Refund Nominal Inputs */}
+          {adminDecisionType === "PARTIAL_REFUND" && (
+            <div style={{ marginBottom: "1rem" }}>
+              <label className="tp-dispute-modal__label" htmlFor="tp-admin-split-amount">
+                {isIndo ? "Nominal Refund ke Pembeli (Rp) *" : "Refund Amount to Buyer (Rp) *"}
+              </label>
+              <input
+                id="tp-admin-split-amount"
+                type="number"
+                min="1"
+                max={adminDecisionGroup?.totalAmount || order?.totalAmount || undefined}
+                className="tp-dispute-input"
+                value={adminApprovedRefundAmount}
+                onChange={(e) => setAdminApprovedRefundAmount(e.target.value)}
+                placeholder="Contoh: 15000"
+              />
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: "4px", fontSize: "0.78rem" }}>
+                <span style={{ color: "#64748b" }}>
+                  {isIndo ? "Maksimal:" : "Max:"}{" "}
+                  Rp {(Number(adminDecisionGroup?.totalAmount || order?.totalAmount) || 0).toLocaleString("id-ID")}
+                </span>
+                {Number(adminApprovedRefundAmount) > 0 && (
+                  <span style={{ color: "#16a34a", fontWeight: 600 }}>
+                    {isIndo ? "Sisa ke Toko:" : "Store Balance:"}{" "}
+                    Rp {Math.max(0, (Number(adminDecisionGroup?.totalAmount || order?.totalAmount) || 0) - Number(adminApprovedRefundAmount)).toLocaleString("id-ID")}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Target Selector for Need More Info */}
+          {adminDecisionType === "NEED_MORE_INFO" && (
+            <div style={{ marginBottom: "1rem" }}>
+              <label className="tp-dispute-modal__label" htmlFor="tp-admin-info-target">
+                {isIndo ? "Klarifikasi / Bukti Diminta Kepada *" : "Request Evidence From *"}
+              </label>
+              <select
+                id="tp-admin-info-target"
+                className="tp-dispute-select"
+                value={adminInfoTarget}
+                onChange={(e) => setAdminInfoTarget(e.target.value)}
+              >
+                <option value="BUYER">{isIndo ? "Pembeli Saja (Client)" : "Buyer Only"}</option>
+                <option value="SELLER">{isIndo ? "Penjual Saja (Seller)" : "Seller Only"}</option>
+                <option value="BOTH">{isIndo ? "Kedua Pihak (Pembeli & Penjual)" : "Both Parties"}</option>
+              </select>
+            </div>
+          )}
+
+          {/* Notes / Reason Textarea */}
           <div>
             <label className="tp-dispute-modal__label" htmlFor="tp-admin-decision-notes">
-              {isIndo
+              {adminDecisionType === "NEED_MORE_INFO"
+                ? isIndo
+                  ? "Instruksi Rincian Bukti yang Harus Diunggah (min. 5 karakter) *"
+                  : "Required Clarification / Evidence Instructions (min 5 chars) *"
+                : isIndo
                 ? "Catatan Putusan Resmi Admin (min. 5 karakter) *"
                 : "Official Admin Arbitration Note (min 5 chars) *"}
             </label>
             <textarea
               id="tp-admin-decision-notes"
               className="tp-dispute-modal__textarea"
-              value={adminDecisionNotes}
-              onChange={(e) => setAdminDecisionNotes(e.target.value)}
+              value={adminDecisionType === "NEED_MORE_INFO" ? (adminInfoNote || adminDecisionNotes) : adminDecisionNotes}
+              onChange={(e) => {
+                if (adminDecisionType === "NEED_MORE_INFO") {
+                  setAdminInfoNote(e.target.value);
+                  setAdminDecisionNotes(e.target.value);
+                } else {
+                  setAdminDecisionNotes(e.target.value);
+                }
+              }}
               rows={4}
               placeholder={
-                isIndo
+                adminDecisionType === "NEED_MORE_INFO"
+                  ? isIndo
+                    ? "Contoh: Mohon unggah foto label barcode paket luar dan video unboxing tanpa jeda..."
+                    : "E.g. Please provide uninterrupted unboxing video and clear photo of shipping label..."
+                  : isIndo
                   ? "Tuliskan ringkasan pertimbangan bukti dari pembeli dan penjual..."
                   : "Summarize evidence evaluation from buyer and seller..."
               }

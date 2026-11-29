@@ -15,6 +15,7 @@ type BuildWithdrawalEligibilityInput = {
   deliveredAt?: unknown;
   customerConfirmed?: boolean;
   returnStatus?: unknown;
+  approvedRefundAmount?: unknown;
 };
 
 const toUpper = (value: unknown, fallback = "") =>
@@ -39,7 +40,10 @@ const buildMeta = (
   tone: "green" | "amber" | "red" | "slate",
   input: BuildWithdrawalEligibilityInput
 ) => {
-  const grossAmount = toNumber(input.totalAmount);
+  const rawGross = toNumber(input.totalAmount);
+  const approvedRefund = toNumber(input.approvedRefundAmount);
+  const isPartialRefund = toUpper(input.returnStatus, "NONE") === "PARTIAL_REFUNDED";
+  const grossAmount = isPartialRefund ? Math.max(0, rawGross - approvedRefund) : rawGross;
   const serviceFeeAmount = toNumber(input.serviceFeeAmount);
   const netAmount = code === "ELIGIBLE" ? Math.max(0, grossAmount - serviceFeeAmount) : 0;
 
@@ -63,12 +67,21 @@ export const buildWithdrawalEligibilityMeta = (input: BuildWithdrawalEligibility
   const orderStatus = toLower(input.orderStatus, "pending");
   const returnStatus = toUpper(input.returnStatus, "NONE");
 
-  // Check active return / refund requests first
-  if (["RETURN_REQUESTED", "RETURN_DISPUTED"].includes(returnStatus)) {
+  // Check active return / refund requests first (blocks seller withdrawal during dispute/processing)
+  if (
+    [
+      "RETURN_REQUESTED",
+      "SELLER_OFFERED_PARTIAL",
+      "WAITING_RETURN_SHIPPING",
+      "RETURN_IN_TRANSIT",
+      "RETURN_DISPUTED",
+      "NEED_MORE_INFO",
+    ].includes(returnStatus)
+  ) {
     return buildMeta(
       "BLOCKED",
       "Komplain Pengembalian Aktif",
-      "Suborder ini sedang dalam proses sengketa pengembalian barang/dana. Saldo ditahan sementara hingga sengketa selesai.",
+      "Suborder ini sedang dalam proses sengketa pengembalian barang/dana. Saldo ditahan sementara di Escrow TP Preneurs hingga proses selesai.",
       "red",
       input
     );

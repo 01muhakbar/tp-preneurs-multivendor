@@ -754,10 +754,31 @@ export const updateSellerSuborderInternalNote = async (
 export const respondSellerSuborderReturn = async (
   storeId: number | string,
   suborderId: number | string,
-  payload: { action: "APPROVE" | "DISPUTE"; sellerNotes?: string }
+  payload: {
+    action: "APPROVE" | "OFFER_PARTIAL" | "DISPUTE" | "SUBMIT_MORE_INFO";
+    sellerNotes?: string;
+    sellerOfferAmount?: number;
+    sellerEvidence?: string[];
+  }
 ) => {
   const { data } = await api.post(
     `/seller/stores/${storeId}/suborders/${suborderId}/return-response`,
+    payload
+  );
+  return data;
+};
+
+export const inspectSellerSuborderReturn = async (
+  storeId: number | string,
+  suborderId: number | string,
+  payload: {
+    action: "CONFIRM_GOOD" | "DISPUTE_DAMAGED";
+    sellerNotes?: string;
+    sellerEvidence?: string[];
+  }
+) => {
+  const { data } = await api.post(
+    `/seller/stores/${storeId}/suborders/${suborderId}/return-inspect`,
     payload
   );
   return data;

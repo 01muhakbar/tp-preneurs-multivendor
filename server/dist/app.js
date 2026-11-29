@@ -69,6 +69,7 @@ import publicRouter from "./routes/public.js";
 import healthRouter from "./routes/health.js";
 import { Order, OrderPaymentAttempt } from "./models/index.js";
 import { sweepExpiredOrders } from "./services/orderCancellation.service.js";
+import { sweepReturnSlaTimeouts } from "./services/returnSlaSweeper.service.js";
 applyRenderExternalOriginFallbacks();
 const app = express();
 // If behind a reverse proxy (nginx/vercel), allow req.secure via X-Forwarded-Proto
@@ -499,17 +500,23 @@ app.use((req, res) => {
     }
     res.status(404).json({ success: false, message: "Not found" });
 });
-// Background job: sweep expired unpaid orders every 5 minutes (auto-cancellation between 1h - 24h)
+// Background job: sweep expired unpaid orders and Return SLA timeouts every 5 minutes
 const ORDER_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 setInterval(() => {
     sweepExpiredOrders().catch((err) => {
         console.error("[app] Error in background sweepExpiredOrders:", err);
+    });
+    sweepReturnSlaTimeouts().catch((err) => {
+        console.error("[app] Error in background sweepReturnSlaTimeouts:", err);
     });
 }, ORDER_SWEEP_INTERVAL_MS);
 // Initial sweep shortly after server boot
 setTimeout(() => {
     sweepExpiredOrders().catch((err) => {
         console.error("[app] Error in initial sweepExpiredOrders:", err);
+    });
+    sweepReturnSlaTimeouts().catch((err) => {
+        console.error("[app] Error in initial sweepReturnSlaTimeouts:", err);
     });
 }, 10000);
 export default app;

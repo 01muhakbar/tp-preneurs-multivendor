@@ -254,6 +254,11 @@ export const ADMIN_NAVIGATION = [
         perm: "DASHBOARD_VIEW",
       },
       {
+        label: "Return Dispute Center",
+        to: "/admin/online-store/returns",
+        perm: "ORDERS_VIEW",
+      },
+      {
         label: "Shipping Reconciliation",
         to: "/admin/online-store/shipping-reconciliation",
         perm: "DASHBOARD_VIEW",

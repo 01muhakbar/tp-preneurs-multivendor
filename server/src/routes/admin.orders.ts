@@ -932,6 +932,21 @@ const orderDetailInclude: any[] = [
           "returnNotes",
           "returnSolutionType",
           "returnBankDetails",
+          "returnRequestedAmount",
+          "returnSellerOfferAmount",
+          "returnApprovedRefundAmount",
+          "returnBuyerEvidence",
+          "returnSellerEvidence",
+          "returnAdminInfoTarget",
+          "returnAdminInfoNote",
+          "returnCourier",
+          "returnTrackingNumber",
+          "returnShippedAt",
+          "returnReceivedBySellerAt",
+          "returnSlaDeadline",
+          "returnSlaStage",
+          "returnRefundTransferredAt",
+          "returnRefundProofUrl",
           "returnRequestedAt",
           "returnSellerNotes",
           "returnSellerRespondedAt",
@@ -1108,6 +1123,21 @@ const toOrderDetailPayload = (orderItem: any, paymentCode: string | null = null)
       returnNotes: getAttr(suborder, "returnNotes") || null,
       returnSolutionType: getAttr(suborder, "returnSolutionType") || null,
       returnBankDetails: getAttr(suborder, "returnBankDetails") || null,
+      returnRequestedAmount: Number(getAttr(suborder, "returnRequestedAmount") || 0),
+      returnSellerOfferAmount: Number(getAttr(suborder, "returnSellerOfferAmount") || 0),
+      returnApprovedRefundAmount: Number(getAttr(suborder, "returnApprovedRefundAmount") || 0),
+      returnBuyerEvidence: getAttr(suborder, "returnBuyerEvidence") || [],
+      returnSellerEvidence: getAttr(suborder, "returnSellerEvidence") || [],
+      returnAdminInfoTarget: getAttr(suborder, "returnAdminInfoTarget") || null,
+      returnAdminInfoNote: getAttr(suborder, "returnAdminInfoNote") || null,
+      returnCourier: getAttr(suborder, "returnCourier") || null,
+      returnTrackingNumber: getAttr(suborder, "returnTrackingNumber") || null,
+      returnShippedAt: getAttr(suborder, "returnShippedAt") || null,
+      returnReceivedBySellerAt: getAttr(suborder, "returnReceivedBySellerAt") || null,
+      returnSlaDeadline: getAttr(suborder, "returnSlaDeadline") || null,
+      returnSlaStage: getAttr(suborder, "returnSlaStage") || null,
+      returnRefundTransferredAt: getAttr(suborder, "returnRefundTransferredAt") || null,
+      returnRefundProofUrl: getAttr(suborder, "returnRefundProofUrl") || null,
       returnRequestedAt: getAttr(suborder, "returnRequestedAt") || null,
       returnSellerNotes: getAttr(suborder, "returnSellerNotes") || null,
       returnSellerRespondedAt: getAttr(suborder, "returnSellerRespondedAt") || null,
@@ -1722,6 +1752,175 @@ router.get("/shipping-reconciliation/report", requireStaffOrAdmin, async (req, r
   }
 });
 
+// GET /api/admin/orders/disputes/queue (Dispute Center list with SLA timers)
+router.get("/disputes/queue", requireStaffOrAdmin, async (req, res) => {
+  try {
+    const tab = String(req.query.tab || req.query.status || "all").toLowerCase().trim();
+    const search = String(req.query.search || "").toLowerCase().trim();
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+    const offset = (page - 1) * limit;
+
+    let statusCondition: any = { [Op.notIn]: ["NONE", ""] };
+
+    if (tab === "dispute") {
+      statusCondition = { [Op.in]: ["RETURN_DISPUTED", "NEED_MORE_INFO"] };
+    } else if (tab === "requested") {
+      statusCondition = { [Op.in]: ["RETURN_REQUESTED", "SELLER_OFFERED_PARTIAL"] };
+    } else if (tab === "shipping") {
+      statusCondition = { [Op.in]: ["WAITING_RETURN_SHIPPING", "RETURN_IN_TRANSIT"] };
+    } else if (tab === "need_info") {
+      statusCondition = "NEED_MORE_INFO";
+    } else if (tab === "completed") {
+      statusCondition = { [Op.in]: ["REFUNDED", "PARTIAL_REFUNDED", "RETURN_REJECTED"] };
+    }
+
+    const { count, rows } = await Suborder.findAndCountAll({
+      where: {
+        returnStatus: statusCondition,
+      },
+      include: [
+        {
+          model: Order,
+          as: "order",
+          attributes: ["id", "invoiceNo", "customerName", "customerEmail", "customerPhone", "createdAt"],
+          include: [
+            {
+              model: User,
+              as: "customer",
+              attributes: ["id", "name", "email"],
+              required: false,
+            },
+          ],
+        },
+        {
+          model: Store,
+          as: "store",
+          attributes: ["id", "name", "slug"],
+          required: false,
+        },
+        {
+          model: Shipment,
+          as: "shipment",
+          attributes: ["id", "courierCode", "trackingNumber", "status"],
+          required: false,
+        },
+      ],
+      order: [
+        // Urutkan sengketa aktif & deadline SLA terdekat dulu
+        [
+          sequelize.literal(
+            "CASE WHEN return_status IN ('RETURN_DISPUTED', 'NEED_MORE_INFO') THEN 1 WHEN return_status IN ('RETURN_REQUESTED', 'WAITING_RETURN_SHIPPING', 'RETURN_IN_TRANSIT', 'SELLER_OFFERED_PARTIAL') THEN 2 ELSE 3 END"
+          ),
+          "ASC",
+        ],
+        ["returnSlaDeadline", "ASC"],
+        ["returnRequestedAt", "DESC"],
+      ],
+      limit,
+      offset,
+    });
+
+    const now = new Date();
+    const items = rows.map((sub: any) => {
+      const order = sub.order;
+      const store = sub.store;
+      const shipment = sub.shipment;
+      const deadline = sub.returnSlaDeadline ? new Date(sub.returnSlaDeadline) : null;
+      let remainingSeconds = deadline ? Math.max(0, Math.floor((deadline.getTime() - now.getTime()) / 1000)) : null;
+      let isOverdue = deadline ? deadline.getTime() < now.getTime() : false;
+
+      return {
+        suborderId: sub.id,
+        suborderNumber: sub.suborderNumber,
+        orderId: sub.orderId,
+        invoiceNo: order?.invoiceNo || `ORDER #${sub.orderId}`,
+        customerName: order?.customer?.name || order?.customerName || "Pembeli",
+        customerEmail: order?.customer?.email || order?.customerEmail || null,
+        customerPhone: order?.customerPhone || null,
+        storeName: store?.name || `Toko #${sub.storeId}`,
+        storeSlug: store?.slug || null,
+        totalAmount: Number(sub.totalAmount || 0),
+        returnStatus: sub.returnStatus,
+        returnReason: sub.returnReason,
+        returnNotes: sub.returnNotes,
+        returnSolutionType: sub.returnSolutionType,
+        returnBankDetails: sub.returnBankDetails,
+        returnRequestedAmount: Number(sub.returnRequestedAmount || 0),
+        returnSellerOfferAmount: Number(sub.returnSellerOfferAmount || 0),
+        returnApprovedRefundAmount: Number(sub.returnApprovedRefundAmount || 0),
+        returnBuyerEvidence: sub.returnBuyerEvidence || [],
+        returnSellerEvidence: sub.returnSellerEvidence || [],
+        returnAdminInfoTarget: sub.returnAdminInfoTarget,
+        returnAdminInfoNote: sub.returnAdminInfoNote,
+        returnCourier: sub.returnCourier || shipment?.courierCode || null,
+        returnTrackingNumber: sub.returnTrackingNumber || shipment?.trackingNumber || null,
+        returnSlaDeadline: sub.returnSlaDeadline,
+        returnSlaStage: sub.returnSlaStage,
+        remainingSeconds,
+        isOverdue,
+        returnRequestedAt: sub.returnRequestedAt,
+        returnSellerNotes: sub.returnSellerNotes,
+        returnSellerRespondedAt: sub.returnSellerRespondedAt,
+        returnAdminNotes: sub.returnAdminNotes,
+        returnAdminDecidedAt: sub.returnAdminDecidedAt,
+        returnRefundTransferredAt: sub.returnRefundTransferredAt,
+        returnRefundProofUrl: sub.returnRefundProofUrl,
+      };
+    });
+
+    // Summary counts for tabs
+    const countsByStatus = await Suborder.findAll({
+      attributes: [
+        "returnStatus",
+        [sequelize.fn("COUNT", sequelize.col("id")), "count"],
+      ],
+      where: {
+        returnStatus: { [Op.notIn]: ["NONE", ""] },
+      },
+      group: ["returnStatus"],
+      raw: true,
+    });
+
+    const summary = {
+      total: count,
+      activeDisputes: 0,
+      awaitingSeller: 0,
+      waitingShipping: 0,
+      needMoreInfo: 0,
+      completed: 0,
+    };
+
+    for (const c of countsByStatus as any[]) {
+      const st = String(c.returnStatus || "").toUpperCase();
+      const cnt = Number(c.count || 0);
+      if (["RETURN_DISPUTED"].includes(st)) summary.activeDisputes += cnt;
+      if (["RETURN_REQUESTED", "SELLER_OFFERED_PARTIAL"].includes(st)) summary.awaitingSeller += cnt;
+      if (["WAITING_RETURN_SHIPPING", "RETURN_IN_TRANSIT"].includes(st)) summary.waitingShipping += cnt;
+      if (["NEED_MORE_INFO"].includes(st)) summary.needMoreInfo += cnt;
+      if (["REFUNDED", "PARTIAL_REFUNDED", "RETURN_REJECTED"].includes(st)) summary.completed += cnt;
+    }
+
+    return res.json({
+      success: true,
+      data: items,
+      meta: {
+        total: count,
+        page,
+        limit,
+        totalPages: Math.ceil(count / limit),
+        summary,
+      },
+    });
+  } catch (error) {
+    console.error("[admin/orders:disputes/queue] error", error);
+    return res.status(500).json({
+      success: false,
+      message: "Gagal memuat antrean sengketa pengembalian.",
+    });
+  }
+});
+
 router.get("/:id", requireStaffOrAdmin, async (req, res) => {
   const idStr = String(asSingle(req.params.id) ?? "").trim();
   if (!idStr) {
@@ -1932,13 +2131,19 @@ router.post(
       });
     }
 
-    const { decision, adminNotes } = req.body || {};
+    const { decision, adminNotes, approvedRefundAmount, infoTarget, refundProofUrl } =
+      req.body || {};
     const normalizedDecision = String(decision || "").toUpperCase().trim();
 
-    if (!["REFUND_BUYER", "RELEASE_TO_SELLER"].includes(normalizedDecision)) {
+    if (
+      !["REFUND_BUYER", "PARTIAL_REFUND", "RELEASE_TO_SELLER", "NEED_MORE_INFO"].includes(
+        normalizedDecision
+      )
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Keputusan tidak valid. Pilih 'REFUND_BUYER' atau 'RELEASE_TO_SELLER'.",
+        message:
+          "Keputusan tidak valid. Pilih salah satu dari: 'REFUND_BUYER', 'PARTIAL_REFUND', 'RELEASE_TO_SELLER', atau 'NEED_MORE_INFO'.",
       });
     }
 
@@ -1979,7 +2184,17 @@ router.post(
       )
         .toUpperCase()
         .trim();
-      if (!["RETURN_REQUESTED", "RETURN_DISPUTED"].includes(currentReturnStatus)) {
+
+      const allowedActiveStatuses = [
+        "RETURN_REQUESTED",
+        "RETURN_DISPUTED",
+        "NEED_MORE_INFO",
+        "WAITING_RETURN_SHIPPING",
+        "RETURN_IN_TRANSIT",
+        "SELLER_OFFERED_PARTIAL",
+      ];
+
+      if (!allowedActiveStatuses.includes(currentReturnStatus)) {
         await tx.rollback();
         return res.status(400).json({
           success: false,
@@ -1987,7 +2202,6 @@ router.post(
         });
       }
 
-      const newStatus = normalizedDecision === "REFUND_BUYER" ? "REFUNDED" : "RETURN_REJECTED";
       const notes = String(adminNotes || "").trim();
       if (notes.length < 5) {
         await tx.rollback();
@@ -1997,14 +2211,107 @@ router.post(
         });
       }
 
-      await suborder.update(
-        {
+      let newStatus: string = "RETURN_DISPUTED";
+      let updateFields: any = {
+        returnAdminNotes: notes,
+        returnAdminDecidedAt: new Date(),
+      };
+      let eventLabel = "";
+      let eventDesc = "";
+      let responseMsg = "";
+
+      const suborderTotal = Number(suborder.totalAmount || 0);
+
+      if (normalizedDecision === "REFUND_BUYER") {
+        newStatus = "REFUNDED";
+        const refundAmount =
+          Number(suborder.returnRequestedAmount) > 0
+            ? Number(suborder.returnRequestedAmount)
+            : suborderTotal;
+
+        updateFields = {
+          ...updateFields,
           returnStatus: newStatus,
-          returnAdminNotes: notes,
-          returnAdminDecidedAt: new Date(),
-        },
-        { transaction: tx }
-      );
+          returnApprovedRefundAmount: refundAmount,
+          returnRefundTransferredAt: new Date(),
+          returnRefundProofUrl: refundProofUrl ? String(refundProofUrl).trim() : null,
+          returnSlaStage: null,
+          returnSlaDeadline: null,
+        };
+        eventLabel = "Admin Menyetujui Refund Penuh Pembeli";
+        eventDesc = `Admin platform memenangkan pembeli. Pengembalian dana penuh sebesar Rp ${refundAmount.toLocaleString(
+          "id-ID"
+        )} disetujui. Catatan pertimbangan admin: ${notes}`;
+        responseMsg = `Keputusan mediasi disimpan: Refund penuh pembeli sebesar Rp ${refundAmount.toLocaleString(
+          "id-ID"
+        )} disetujui.`;
+      } else if (normalizedDecision === "PARTIAL_REFUND") {
+        newStatus = "PARTIAL_REFUNDED";
+        const parsedAmount = Number(approvedRefundAmount);
+        if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount >= suborderTotal) {
+          await tx.rollback();
+          return res.status(400).json({
+            success: false,
+            message: `Nominal refund parsial harus valid dan lebih kecil dari total suborder (antara Rp 1 hingga Rp ${(
+              suborderTotal - 1
+            ).toLocaleString("id-ID")}).`,
+          });
+        }
+
+        const sellerPortion = Math.max(0, suborderTotal - parsedAmount);
+        updateFields = {
+          ...updateFields,
+          returnStatus: newStatus,
+          returnApprovedRefundAmount: parsedAmount,
+          returnRefundTransferredAt: new Date(),
+          returnRefundProofUrl: refundProofUrl ? String(refundProofUrl).trim() : null,
+          returnSlaStage: null,
+          returnSlaDeadline: null,
+        };
+        eventLabel = "Admin Memutuskan Refund Sebagian (Split Settlement)";
+        eventDesc = `Admin memutuskan pembagian dana: Pembeli menerima refund Rp ${parsedAmount.toLocaleString(
+          "id-ID"
+        )}, dan Penjual menerima sisa dana Rp ${sellerPortion.toLocaleString(
+          "id-ID"
+        )}. Catatan pertimbangan admin: ${notes}`;
+        responseMsg = `Keputusan mediasi disimpan: Split refund disetujui (Pembeli: Rp ${parsedAmount.toLocaleString(
+          "id-ID"
+        )}, Penjual: Rp ${sellerPortion.toLocaleString("id-ID")}).`;
+      } else if (normalizedDecision === "RELEASE_TO_SELLER") {
+        newStatus = "RETURN_REJECTED";
+        updateFields = {
+          ...updateFields,
+          returnStatus: newStatus,
+          returnSlaStage: null,
+          returnSlaDeadline: null,
+        };
+        eventLabel = "Admin Menolak Komplain / Melepas Dana ke Penjual";
+        eventDesc = `Admin platform menolak klaim pengembalian pembeli. Dana transaksi escrow sepenuhnya dilepaskan ke saldo penjual. Catatan pertimbangan admin: ${notes}`;
+        responseMsg =
+          "Keputusan mediasi disimpan: Pengajuan pengembalian ditolak. Seluruh dana transaksi dilepaskan ke saldo penjual.";
+      } else if (normalizedDecision === "NEED_MORE_INFO") {
+        newStatus = "NEED_MORE_INFO";
+        const target = String(infoTarget || "BUYER").toUpperCase() === "SELLER" ? "SELLER" : "BUYER";
+        const infoDeadline = new Date(Date.now() + 48 * 3600 * 1000); // 2x24 Jam SLA kirim bukti tambahan
+
+        updateFields = {
+          ...updateFields,
+          returnStatus: newStatus,
+          returnAdminInfoTarget: target,
+          returnAdminInfoNote: notes,
+          returnSlaStage: target === "SELLER" ? "SELLER_MORE_INFO" : "BUYER_MORE_INFO",
+          returnSlaDeadline: infoDeadline,
+        };
+        eventLabel = `Admin Meminta Bukti Tambahan dari ${target === "SELLER" ? "Penjual" : "Pembeli"}`;
+        eventDesc = `Admin TP Preneurs meminta ${
+          target === "SELLER" ? "Penjual" : "Pembeli"
+        } melampirkan bukti tambahan dalam waktu 2x24 jam. Instruksi admin: ${notes}`;
+        responseMsg = `Permintaan informasi tambahan berhasil dikirim ke ${
+          target === "SELLER" ? "Penjual" : "Pembeli"
+        } (Batas SLA: 2x24 Jam).`;
+      }
+
+      await suborder.update(updateFields, { transaction: tx });
 
       const shipment = await Shipment.findOne({
         where: { suborderId: suborder.id },
@@ -2016,15 +2323,8 @@ router.post(
           {
             shipmentId: shipment.id,
             eventType: newStatus,
-            eventLabel:
-              normalizedDecision === "REFUND_BUYER"
-                ? "Admin Platform Menyetujui Refund Pembeli"
-                : "Admin Platform Menolak Komplain / Melepas Dana ke Penjual",
-            eventDescription: `Keputusan Mediasi Admin TP Preneurs: ${
-              normalizedDecision === "REFUND_BUYER"
-                ? "Pengembalian dana (refund) disetujui untuk pembeli."
-                : "Pengembalian ditolak. Dana transaksi dilepaskan ke penjual."
-            } Catatan Admin: ${notes || "-"}`,
+            eventLabel,
+            eventDescription: eventDesc,
             source: "ADMIN",
             occurredAt: new Date(),
           },
@@ -2036,15 +2336,13 @@ router.post(
 
       return res.json({
         success: true,
-        message:
-          normalizedDecision === "REFUND_BUYER"
-            ? "Keputusan mediasi berhasil disimpan: Pengembalian dana disetujui untuk pembeli."
-            : "Keputusan mediasi berhasil disimpan: Pengembalian ditolak dan dana dilepaskan ke saldo penjual.",
+        message: responseMsg,
         data: {
           suborderId: suborder.id,
           returnStatus: newStatus,
           returnAdminNotes: notes,
           returnAdminDecidedAt: suborder.returnAdminDecidedAt,
+          returnApprovedRefundAmount: updateFields.returnApprovedRefundAmount ?? null,
         },
       });
     } catch (error) {

@@ -642,3 +642,350 @@
     justify-content: center;
   }
 }
+
+/* ==========================================================================
+   Shopee-Style Return & Refund Extensions (SLA, Evidence, Shipping, Offers)
+   ========================================================================== */
+
+/* SLA Countdown Bar */
+.tp-dispute-sla-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--rdp-orange-soft);
+  border: 1px solid var(--rdp-orange-border);
+  font-size: 0.8rem;
+  margin-bottom: 12px;
+}
+
+.tp-dispute-sla-bar.is-overdue {
+  background: var(--rdp-red-soft);
+  border-color: var(--rdp-red-border);
+}
+
+.tp-dispute-sla-bar__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--rdp-text-soft);
+}
+
+.tp-dispute-sla-bar__pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--rdp-orange);
+  box-shadow: 0 0 0 0 rgba(254, 111, 5, 0.7);
+  animation: tp-dispute-pulse 1.8s infinite cubic-bezier(0.66, 0, 0, 1);
+  flex-shrink: 0;
+}
+
+.tp-dispute-sla-bar.is-overdue .tp-dispute-sla-bar__pulse {
+  background: #ef4444;
+  box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+}
+
+@keyframes tp-dispute-pulse {
+  to {
+    box-shadow: 0 0 0 8px rgba(254, 111, 5, 0);
+  }
+}
+
+.tp-dispute-sla-bar__countdown {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--rdp-orange-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tp-dispute-sla-bar.is-overdue .tp-dispute-sla-bar__countdown {
+  color: var(--rdp-red-text);
+}
+
+/* Evidence Gallery */
+.tp-dispute-evidence-box {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--rdp-surface-soft);
+  border: 1px solid var(--rdp-border);
+  margin-top: 10px;
+}
+
+.tp-dispute-evidence-box__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tp-dispute-evidence-box__title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--rdp-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tp-dispute-evidence-box__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+}
+
+.tp-dispute-evidence-box__thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--rdp-border);
+  background: var(--rdp-surface-muted);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.tp-dispute-evidence-box__thumb:hover {
+  transform: translateY(-2px);
+  border-color: var(--rdp-orange);
+}
+
+.tp-dispute-evidence-box__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.tp-dispute-evidence-box__overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(3, 76, 133, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.tp-dispute-evidence-box__thumb:hover .tp-dispute-evidence-box__overlay {
+  opacity: 1;
+}
+
+/* Shipping Info Card */
+.tp-dispute-shipping-card {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--rdp-navy-soft);
+  border: 1px solid var(--rdp-navy-border);
+  margin-top: 12px;
+}
+
+.tp-dispute-shipping-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.tp-dispute-shipping-card__title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--rdp-navy-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tp-dispute-shipping-card__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  font-size: 0.82rem;
+}
+
+.tp-dispute-shipping-card__field-label {
+  font-size: 0.72rem;
+  color: var(--rdp-muted);
+  text-transform: uppercase;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.tp-dispute-shipping-card__tracking-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tp-dispute-shipping-card__resi {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+  color: var(--rdp-text);
+  background: var(--rdp-surface);
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--rdp-border);
+}
+
+.tp-dispute-copy-btn {
+  background: var(--rdp-surface);
+  border: 1px solid var(--rdp-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--rdp-text-soft);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.tp-dispute-copy-btn:hover {
+  border-color: var(--rdp-orange);
+  color: var(--rdp-orange-text);
+}
+
+/* Partial Offer Highlight Box */
+.tp-dispute-partial-box {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--rdp-navy-soft) 0%, var(--rdp-orange-soft) 100%);
+  border: 1px solid var(--rdp-orange-border);
+  margin-top: 12px;
+}
+
+.tp-dispute-partial-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.tp-dispute-partial-box__title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--rdp-orange-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tp-dispute-partial-box__amount {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--rdp-orange);
+  margin-top: 2px;
+}
+
+.tp-dispute-partial-box__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* Need More Info Highlight Box */
+.tp-dispute-info-box {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--rdp-orange-soft);
+  border: 1px solid var(--rdp-orange-border);
+  margin-top: 12px;
+}
+
+.tp-dispute-info-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.tp-dispute-info-box__title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--rdp-orange-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tp-dispute-info-box__note {
+  font-size: 0.83rem;
+  line-height: 1.45;
+  color: var(--rdp-text-soft);
+  background: var(--rdp-surface);
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--rdp-border);
+  margin-top: 6px;
+}
+
+/* Lightbox Modal */
+.tp-dispute-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  background: rgba(0, 0, 0, 0.82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  backdrop-filter: blur(4px);
+}
+
+.tp-dispute-lightbox__content {
+  position: relative;
+  max-width: 90vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tp-dispute-lightbox__img {
+  max-width: 100%;
+  max-height: 85vh;
+  object-fit: contain;
+  border-radius: 8px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+}
+
+.tp-dispute-lightbox__close {
+  position: absolute;
+  top: -42px;
+  right: 0;
+  background: rgba(255, 255, 255, 0.2);
+  border: none;
+  color: #ffffff;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.tp-dispute-lightbox__close:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+

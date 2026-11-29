@@ -25,6 +25,8 @@ import {
   AlertTriangle,
   RotateCcw,
   Sparkles,
+  Upload,
+  Loader2,
   X,
 } from "lucide-react";
 import { resolveAssetUrl } from "../../../lib/assetUrl.js";
@@ -608,6 +610,7 @@ export default function SellerSuborderDetail2026PageView({
   onMarkShipped,
   onMarkDelivered,
   onRespondReturn,
+  onInspectReturn,
   internalNoteDraft = "",
   onInternalNoteChange,
   onSaveInternalNote,
@@ -617,38 +620,107 @@ export default function SellerSuborderDetail2026PageView({
   const [validationError, setValidationError] = useState("");
   const [isEditingShipping, setIsEditingShipping] = useState(false);
   const [showReturnModal, setShowReturnModal] = useState(false);
-  const [returnActionType, setReturnActionType] = useState("APPROVE"); // "APPROVE" | "DISPUTE"
+  const [returnActionType, setReturnActionType] = useState("APPROVE"); // "APPROVE" | "OFFER_PARTIAL" | "DISPUTE" | "CONFIRM_GOOD" | "DISPUTE_DAMAGED" | "SUBMIT_MORE_INFO"
   const [sellerResponseNotes, setSellerResponseNotes] = useState("");
+  const [sellerOfferAmount, setSellerOfferAmount] = useState("");
+  const [sellerEvidence, setSellerEvidence] = useState([]);
+  const [isUploadingSellerEv, setIsUploadingSellerEv] = useState(false);
   const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
   const [returnActionError, setReturnActionError] = useState("");
 
   const handleOpenReturnModal = (action) => {
     setReturnActionType(action);
     setSellerResponseNotes("");
+    setSellerOfferAmount("");
+    setSellerEvidence([]);
     setReturnActionError("");
     setShowReturnModal(true);
   };
 
+  const handleUploadSellerEvidence = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      setReturnActionError(isIndo ? "Ukuran file bukti maksimal 5MB." : "Maximum file size is 5MB.");
+      return;
+    }
+
+    try {
+      setIsUploadingSellerEv(true);
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (data?.success && data?.data?.url) {
+        setSellerEvidence((prev) => [...prev, data.data.url]);
+      } else {
+        setReturnActionError(data?.message || (isIndo ? "Gagal mengunggah file." : "Upload failed."));
+      }
+    } catch (err) {
+      console.error("[SellerSuborderDetail] upload error", err);
+      setReturnActionError(isIndo ? "Gagal mengunggah file bukti." : "Failed to upload file.");
+    } finally {
+      setIsUploadingSellerEv(false);
+      e.target.value = "";
+    }
+  };
+
   const handleSubmitReturnResponse = async () => {
-    if (returnActionType === "DISPUTE" && sellerResponseNotes.trim().length < 5) {
+    if (
+      ["DISPUTE", "DISPUTE_DAMAGED"].includes(returnActionType) &&
+      sellerResponseNotes.trim().length < 5
+    ) {
       setReturnActionError(
         isIndo
-          ? "Harap sertakan alasan atau bukti sanggahan minimal 5 karakter untuk banding ke Admin."
-          : "Please provide a rebuttal reason or evidence (at least 5 characters) to dispute to Admin."
+          ? "Harap sertakan alasan sanggahan minimal 5 karakter sebelum mengajukan banding ke Admin."
+          : "Please provide a rebuttal reason (at least 5 characters)."
       );
       return;
     }
+
+    if (returnActionType === "OFFER_PARTIAL") {
+      const parsed = Number(sellerOfferAmount);
+      const maxTotal = Number(order?.totalAmount || 0);
+      if (!Number.isFinite(parsed) || parsed <= 0 || parsed > maxTotal) {
+        setReturnActionError(
+          isIndo
+            ? `Nominal penawaran harus valid (antara Rp 1 hingga Rp ${maxTotal.toLocaleString("id-ID")}).`
+            : "Please enter a valid partial refund amount."
+        );
+        return;
+      }
+    }
+
     try {
       setIsSubmittingReturn(true);
       setReturnActionError("");
-      await onRespondReturn?.({
-        action: returnActionType,
-        sellerNotes: sellerResponseNotes.trim(),
-      });
+
+      if (["CONFIRM_GOOD", "DISPUTE_DAMAGED"].includes(returnActionType)) {
+        await onInspectReturn?.({
+          action: returnActionType,
+          sellerNotes: sellerResponseNotes.trim(),
+          sellerEvidence,
+        });
+      } else {
+        await onRespondReturn?.({
+          action: returnActionType,
+          sellerNotes: sellerResponseNotes.trim(),
+          sellerOfferAmount: Number(sellerOfferAmount) || undefined,
+          sellerEvidence,
+        });
+      }
       setShowReturnModal(false);
     } catch (err) {
       setReturnActionError(
-        err?.response?.data?.message || err?.message || (isIndo ? "Gagal memproses tanggapan." : "Failed to submit response.")
+        err?.response?.data?.message ||
+          err?.message ||
+          (isIndo ? "Gagal memproses tanggapan." : "Failed to submit response.")
       );
     } finally {
       setIsSubmittingReturn(false);
@@ -1094,11 +1166,70 @@ export default function SellerSuborderDetail2026PageView({
 
                 <button
                   type="button"
+                  className="tp-dispute-btn tp-dispute-btn--orange-outline"
+                  onClick={() => handleOpenReturnModal("OFFER_PARTIAL")}
+                >
+                  <RotateCcw size={15} />
+                  <span>{isIndo ? "Tawarkan Refund Sebagian" : "Offer Partial Refund"}</span>
+                </button>
+
+                <button
+                  type="button"
                   className="tp-dispute-btn tp-dispute-btn--danger-outline"
                   onClick={() => handleOpenReturnModal("DISPUTE")}
                 >
                   <X size={15} />
                   <span>{isIndo ? "Banding ke Admin" : "Dispute to Admin"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tp-dispute-btn tp-dispute-btn--wa-outline"
+                  onClick={() => onMessageBuyer?.(order.customer)}
+                >
+                  <MessageCircle size={15} />
+                  <span>{isIndo ? "WhatsApp Pembeli" : "WhatsApp Buyer"}</span>
+                </button>
+              </>
+            ) : order.returnStatus === "RETURN_IN_TRANSIT" ? (
+              <>
+                <button
+                  type="button"
+                  className="tp-dispute-btn tp-dispute-btn--green"
+                  onClick={() => handleOpenReturnModal("CONFIRM_GOOD")}
+                >
+                  <CheckCircle2 size={15} />
+                  <span>{isIndo ? "Konfirmasi Fisik OK & Refund" : "Confirm Received & Refund"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tp-dispute-btn tp-dispute-btn--danger-outline"
+                  onClick={() => handleOpenReturnModal("DISPUTE_DAMAGED")}
+                >
+                  <AlertTriangle size={15} />
+                  <span>{isIndo ? "Banding: Retur Rusak/Beda" : "Dispute: Damaged Return"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tp-dispute-btn tp-dispute-btn--wa-outline"
+                  onClick={() => onMessageBuyer?.(order.customer)}
+                >
+                  <MessageCircle size={15} />
+                  <span>{isIndo ? "WhatsApp Pembeli" : "WhatsApp Buyer"}</span>
+                </button>
+              </>
+            ) : order.returnStatus === "NEED_MORE_INFO" &&
+              String(order.returnAdminInfoTarget || "").toUpperCase() === "SELLER" ? (
+              <>
+                <button
+                  type="button"
+                  className="tp-dispute-btn is-primary"
+                  onClick={() => handleOpenReturnModal("SUBMIT_MORE_INFO")}
+                >
+                  <FileText size={15} />
+                  <span>{isIndo ? "Kirim Klarifikasi Bukti ke Admin" : "Submit Evidence to Admin"}</span>
                 </button>
 
                 <button
@@ -2100,8 +2231,12 @@ export default function SellerSuborderDetail2026PageView({
         onClose={() => setShowReturnModal(false)}
         closeLabel={isIndo ? "Tutup modal" : "Close modal"}
         icon={
-          returnActionType === "APPROVE" ? (
+          returnActionType === "APPROVE" || returnActionType === "CONFIRM_GOOD" ? (
             <CheckCircle2 size={20} style={{ color: "#16a34a", flexShrink: 0 }} />
+          ) : returnActionType === "OFFER_PARTIAL" ? (
+            <RotateCcw size={20} style={{ color: "#fe6f05", flexShrink: 0 }} />
+          ) : returnActionType === "SUBMIT_MORE_INFO" ? (
+            <FileText size={20} style={{ color: "#034c85", flexShrink: 0 }} />
           ) : (
             <AlertTriangle size={20} style={{ color: "#ef4444", flexShrink: 0 }} />
           )
@@ -2111,6 +2246,22 @@ export default function SellerSuborderDetail2026PageView({
             ? isIndo
               ? "Setujui Pengembalian Barang & Dana"
               : "Approve Return & Refund"
+            : returnActionType === "OFFER_PARTIAL"
+            ? isIndo
+              ? "Tawarkan Pengembalian Dana Sebagian (Negosiasi)"
+              : "Offer Partial Refund"
+            : returnActionType === "CONFIRM_GOOD"
+            ? isIndo
+              ? "Konfirmasi Barang Sesuai & Selesaikan Refund"
+              : "Confirm Received & Complete Refund"
+            : returnActionType === "DISPUTE_DAMAGED"
+            ? isIndo
+              ? "Laporkan Barang Rusak / Tidak Sesuai ke Admin"
+              : "Report Damaged / Invalid Return"
+            : returnActionType === "SUBMIT_MORE_INFO"
+            ? isIndo
+              ? "Kirim Klarifikasi / Bukti Tambahan ke Admin"
+              : "Submit Additional Evidence to Admin"
             : isIndo
             ? "Ajukan Sanggahan / Banding ke Admin"
             : "Dispute Return to Admin"
@@ -2128,14 +2279,17 @@ export default function SellerSuborderDetail2026PageView({
             <button
               type="button"
               className={`tp-dispute-btn ${
-                returnActionType === "APPROVE"
+                returnActionType === "APPROVE" || returnActionType === "CONFIRM_GOOD"
                   ? "tp-dispute-btn--green"
                   : "tp-dispute-btn--orange"
               }`}
               onClick={handleSubmitReturnResponse}
               disabled={
                 isSubmittingReturn ||
-                (returnActionType === "DISPUTE" && sellerResponseNotes.trim().length < 5)
+                (["DISPUTE", "DISPUTE_DAMAGED", "SUBMIT_MORE_INFO"].includes(returnActionType) &&
+                  sellerResponseNotes.trim().length < 5) ||
+                (returnActionType === "OFFER_PARTIAL" &&
+                  (!Number(sellerOfferAmount) || Number(sellerOfferAmount) <= 0))
               }
             >
               {isSubmittingReturn
@@ -2146,6 +2300,22 @@ export default function SellerSuborderDetail2026PageView({
                 ? isIndo
                   ? "Ya, Setujui Pengembalian"
                   : "Yes, Approve Return"
+                : returnActionType === "OFFER_PARTIAL"
+                ? isIndo
+                  ? "Kirim Penawaran ke Pembeli"
+                  : "Send Partial Offer"
+                : returnActionType === "CONFIRM_GOOD"
+                ? isIndo
+                  ? "Konfirmasi & Cairkan Refund"
+                  : "Confirm & Release Refund"
+                : returnActionType === "DISPUTE_DAMAGED"
+                ? isIndo
+                  ? "Laporkan Kerusakan ke Admin"
+                  : "Escalate to Admin"
+                : returnActionType === "SUBMIT_MORE_INFO"
+                ? isIndo
+                  ? "Kirim Bukti ke Admin"
+                  : "Submit Evidence"
                 : isIndo
                 ? "Kirim Sanggahan ke Admin"
                 : "Submit Dispute"}
@@ -2155,16 +2325,36 @@ export default function SellerSuborderDetail2026PageView({
       >
         <div
           className={`tp-dispute-summary ${
-            returnActionType === "APPROVE" ? "is-green" : "is-red"
+            returnActionType === "APPROVE" || returnActionType === "CONFIRM_GOOD"
+              ? "is-green"
+              : returnActionType === "OFFER_PARTIAL" || returnActionType === "SUBMIT_MORE_INFO"
+              ? "is-yellow"
+              : "is-red"
           }`}
         >
           <span>
             {returnActionType === "APPROVE"
               ? isIndo
-                ? "Dana pesanan akan diselesaikan sistem kembali ke pembeli dan tidak dicairkan ke saldo toko."
-                : "Transaction funds will be refunded to the buyer and will not be credited to store balance."
+                ? "Dana pesanan akan diselesaikan sistem kembali ke pembeli dan barang dikembalikan sesuai instruksi pengiriman balik."
+                : "Transaction funds will be refunded to the buyer and items returned per shipping instructions."
+              : returnActionType === "OFFER_PARTIAL"
+              ? isIndo
+                ? "Tawarkan pengembalian dana sebagian tanpa perlu pembeli mengirim barang balik. Jika pembeli setuju, sisa dana akan dicairkan ke saldo toko Anda."
+                : "Offer partial refund without return. If buyer accepts, remaining balance is credited to your store."
+              : returnActionType === "CONFIRM_GOOD"
+              ? isIndo
+                ? "Barang fisik telah Anda terima dalam kondisi baik. Dana pesanan akan langsung dituntaskan ke pembeli dan transaksi selesai."
+                : "Physical goods inspected and valid. Full refund will be executed to the buyer."
+              : returnActionType === "DISPUTE_DAMAGED"
+              ? isIndo
+                ? "Laporkan bahwa barang yang dikembalikan rusak, berkurang, atau salah barang. Admin akan memeriksa bukti unboxing toko untuk keputusan penengah."
+                : "Report return item damaged or incorrect. Admin will mediate based on your unboxing proof."
+              : returnActionType === "SUBMIT_MORE_INFO"
+              ? isIndo
+                ? "Admin meminta informasi/klarifikasi tambahan terkait sengketa ini. Kirimkan penjelasan dan bukti dokumen pendukung."
+                : "Admin requested more information. Provide your clarification and supporting evidence."
               : isIndo
-              ? "Pengajuan pembeli akan ditolak toko dan diteruskan ke Mediasi Admin TP Preneurs untuk keputusan penengah."
+              ? "Pengajuan pembeli akan disanggah dan dialihkan ke Ruang Mediasi Admin TP Preneurs untuk keputusan penengah yang adil."
               : "This return request will be disputed and escalated to TP Preneurs Admin mediation."}
           </span>
         </div>
@@ -2173,12 +2363,49 @@ export default function SellerSuborderDetail2026PageView({
           <div className="tp-dispute-summary is-red">{returnActionError}</div>
         )}
 
-        <div>
+        {/* Partial Refund Amount Input */}
+        {returnActionType === "OFFER_PARTIAL" && (
+          <div style={{ marginBottom: "1rem" }}>
+            <label className="tp-dispute-modal__label" htmlFor="tp-seller-offer-amount">
+              {isIndo ? "Nominal Refund yang Ditawarkan (Rp) *" : "Offered Refund Amount (Rp) *"}
+            </label>
+            <input
+              id="tp-seller-offer-amount"
+              type="number"
+              min="1"
+              max={order?.totalAmount || undefined}
+              className="tp-dispute-input"
+              value={sellerOfferAmount}
+              onChange={(e) => setSellerOfferAmount(e.target.value)}
+              placeholder="Contoh: 25000"
+            />
+            <span style={{ fontSize: "0.78rem", color: "#64748b", marginTop: "4px", display: "block" }}>
+              {isIndo
+                ? `Maksimal penawaran: Rp ${(Number(order?.totalAmount) || 0).toLocaleString("id-ID")}`
+                : `Maximum offer: Rp ${(Number(order?.totalAmount) || 0).toLocaleString("id-ID")}`}
+            </span>
+          </div>
+        )}
+
+        {/* Note / Explanation textarea */}
+        <div style={{ marginBottom: "1rem" }}>
           <label className="tp-dispute-modal__label" htmlFor="tp-seller-return-notes">
             {returnActionType === "APPROVE"
               ? isIndo
                 ? "Catatan untuk Pembeli (Opsional)"
                 : "Notes for Buyer (Optional)"
+              : returnActionType === "OFFER_PARTIAL"
+              ? isIndo
+                ? "Keterangan Penawaran Refund Parsial *"
+                : "Partial Offer Explanation *"
+              : returnActionType === "CONFIRM_GOOD"
+              ? isIndo
+                ? "Catatan Penerimaan Fisik (Opsional)"
+                : "Inspection Note (Optional)"
+              : returnActionType === "SUBMIT_MORE_INFO"
+              ? isIndo
+                ? "Klarifikasi untuk Admin (min. 5 karakter) *"
+                : "Clarification for Admin (min 5 chars) *"
               : isIndo
               ? "Alasan Sanggahan / Bukti Toko (min. 5 karakter) *"
               : "Rebuttal Reason / Store Evidence (min 5 chars) *"}
@@ -2188,18 +2415,121 @@ export default function SellerSuborderDetail2026PageView({
             className="tp-dispute-modal__textarea"
             value={sellerResponseNotes}
             onChange={(e) => setSellerResponseNotes(e.target.value)}
-            rows={4}
+            rows={3}
             placeholder={
               returnActionType === "APPROVE"
                 ? isIndo
                   ? "Tuliskan pesan instruksi pengembalian atau informasi tambahan..."
                   : "Add optional note for the buyer..."
+                : returnActionType === "OFFER_PARTIAL"
+                ? isIndo
+                  ? "Jelaskan mengapa Anda menawarkan refund sebagian (misal: barang tetap dapat digunakan)..."
+                  : "Explain why partial refund is offered..."
+                : returnActionType === "CONFIRM_GOOD"
+                ? isIndo
+                  ? "Catatan kondisi barang saat diperiksa..."
+                  : "Condition notes upon inspection..."
+                : returnActionType === "SUBMIT_MORE_INFO"
+                ? isIndo
+                  ? "Berikan klarifikasi rinci sesuai permintaan Admin..."
+                  : "Provide details requested by Admin..."
                 : isIndo
                 ? "Jelaskan kondisi paket saat dikirim, kelengkapan produk, atau bukti pengemasan..."
                 : "Explain dispatch/packaging condition or supporting evidence..."
             }
           />
         </div>
+
+        {/* Evidence Upload Section for Dispute & Clarification */}
+        {["DISPUTE", "DISPUTE_DAMAGED", "SUBMIT_MORE_INFO", "OFFER_PARTIAL"].includes(returnActionType) && (
+          <div>
+            <label className="tp-dispute-modal__label">
+              {isIndo
+                ? "Unggah Bukti Foto / Video Toko (Opsional / Dianjurkan)"
+                : "Upload Store Evidence (Recommended)"}
+            </label>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "6px 12px",
+                  border: "1px dashed #fe6f05",
+                  borderRadius: "8px",
+                  background: "rgba(254,111,5,0.06)",
+                  color: "#fe6f05",
+                  fontSize: "0.82rem",
+                  fontWeight: 600,
+                  cursor: isUploadingSellerEv ? "not-allowed" : "pointer",
+                }}
+              >
+                {isUploadingSellerEv ? <Loader2 size={15} className="tp-spin" /> : <Upload size={15} />}
+                <span>
+                  {isUploadingSellerEv
+                    ? isIndo
+                      ? "Mengunggah..."
+                      : "Uploading..."
+                    : isIndo
+                    ? "Pilih File Bukti"
+                    : "Choose File"}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  onChange={handleUploadSellerEvidence}
+                  disabled={isUploadingSellerEv}
+                  style={{ display: "none" }}
+                />
+              </label>
+
+              {sellerEvidence.map((url, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    position: "relative",
+                    width: "48px",
+                    height: "48px",
+                    borderRadius: "6px",
+                    overflow: "hidden",
+                    border: "1px solid #e2e8f0",
+                  }}
+                >
+                  <img
+                    src={url}
+                    alt="Bukti toko"
+                    style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSellerEvidence((prev) => prev.filter((_, i) => i !== idx))}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      right: 0,
+                      background: "rgba(0,0,0,0.6)",
+                      color: "#fff",
+                      border: "none",
+                      width: "16px",
+                      height: "16px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <span style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "4px", display: "block" }}>
+              {isIndo
+                ? "Format: JPG, PNG, MP4. Maksimal 5MB per file."
+                : "Formats: JPG, PNG, MP4. Max 5MB per file."}
+            </span>
+          </div>
+        )}
       </ReturnActionModalShell>
     </div>
   );

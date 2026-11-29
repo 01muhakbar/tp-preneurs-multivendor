@@ -26,6 +26,7 @@ import {
   Sparkles,
   Star,
   Truck,
+  Upload,
   Wallet,
   X,
 } from "lucide-react";
@@ -33,7 +34,12 @@ import { toast } from "react-hot-toast";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { fetchStoreProducts } from "../../api/storeProducts.ts";
-import { requestStoreOrderReturn } from "../../api/storeOrders.ts";
+import {
+  requestStoreOrderReturn,
+  submitReturnShipping,
+  respondReturnOffer,
+  submitReturnAdditionalEvidence,
+} from "../../api/storeOrders.ts";
 import { getStorePublicIdentityBySlug } from "../../api/storePublicIdentity.ts";
 import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { formatCurrency } from "../../utils/format.js";
@@ -47,6 +53,7 @@ import AccountOrderInvoicePrint from "./invoice/AccountOrderInvoicePrint.jsx";
 import { useCart } from "../../hooks/useCart.ts";
 import {
   ReturnDisputeCard,
+  ReturnActionModalShell,
   buildReturnSteps,
   formatDisputeTime,
   getReturnSolutionLabel,
@@ -392,8 +399,23 @@ export default function AccountOrderDetail2026View({
   const [returnNotes, setReturnNotes] = useState("");
   const [returnSolutionType, setReturnSolutionType] = useState("REFUND_ONLY");
   const [returnBankDetails, setReturnBankDetails] = useState("");
+  const [returnRequestedAmount, setReturnRequestedAmount] = useState("");
+  const [returnEvidence, setReturnEvidence] = useState([]);
+  const [isUploadingEvidence, setIsUploadingEvidence] = useState(false);
   const [isSubmittingReturn, setIsSubmittingReturn] = useState(false);
   const [returnSubmitError, setReturnSubmitError] = useState("");
+
+  const [showShippingModal, setShowShippingModal] = useState(false);
+  const [shippingCourier, setShippingCourier] = useState("JNE");
+  const [shippingTrackingNumber, setShippingTrackingNumber] = useState("");
+  const [isSubmittingShipping, setIsSubmittingShipping] = useState(false);
+
+  const [showAdditionalEvidenceModal, setShowAdditionalEvidenceModal] = useState(false);
+  const [additionalEvidenceList, setAdditionalEvidenceList] = useState([]);
+  const [additionalEvidenceNotes, setAdditionalEvidenceNotes] = useState("");
+  const [isSubmittingAdditionalEvidence, setIsSubmittingAdditionalEvidence] = useState(false);
+
+  const [isSubmittingOffer, setIsSubmittingOffer] = useState(false);
   const [showChangePaymentModal, setShowChangePaymentModal] = useState(false);
   const [selectedPaymentCode, setSelectedPaymentCode] = useState("SP");
 
@@ -450,6 +472,46 @@ export default function AccountOrderDetail2026View({
     }
   };
 
+  const handleUploadEvidenceFile = async (e, isAdditional = false) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(isIndo ? "Ukuran file maksimal 5MB." : "Maximum file size is 5MB.");
+      return;
+    }
+
+    try {
+      setIsUploadingEvidence(true);
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+
+      if (data?.success && data?.data?.url) {
+        const fullUrl = data.data.url;
+        if (isAdditional) {
+          setAdditionalEvidenceList((prev) => [...prev, fullUrl]);
+        } else {
+          setReturnEvidence((prev) => [...prev, fullUrl]);
+        }
+        toast.success(isIndo ? "Bukti foto/video berhasil diunggah." : "Evidence uploaded successfully.");
+      } else {
+        toast.error(data?.message || (isIndo ? "Gagal mengunggah file." : "Upload failed."));
+      }
+    } catch (err) {
+      console.error("[AccountOrderDetail2026View] upload evidence error", err);
+      toast.error(isIndo ? "Gagal mengunggah file bukti." : "Failed to upload file.");
+    } finally {
+      setIsUploadingEvidence(false);
+      e.target.value = "";
+    }
+  };
+
   const handleSendReturnRequest = async () => {
     if (!returnBankDetails.trim()) {
       setReturnSubmitError(
@@ -475,6 +537,7 @@ export default function AccountOrderDetail2026View({
 
       const suborderId = shopee?.returnDispute?.suborderId || null;
       const orderId = orderDetail?.id || rawOrder?.id;
+      const parsedReqAmount = Number(returnRequestedAmount);
 
       await requestStoreOrderReturn(orderId, {
         suborderId,
@@ -482,12 +545,14 @@ export default function AccountOrderDetail2026View({
         solutionType: returnSolutionType,
         notes: returnNotes,
         bankDetails: returnBankDetails.trim(),
+        requestedAmount: Number.isFinite(parsedReqAmount) && parsedReqAmount > 0 ? parsedReqAmount : undefined,
+        evidence: returnEvidence,
       });
 
       toast.success(
         isIndo
-          ? "Pengajuan pengembalian berhasil dikirim ke Penjual!"
-          : "Return request submitted successfully to the seller!"
+          ? "Pengajuan pengembalian berhasil dikirim ke Penjual (SLA 2x24 Jam)!"
+          : "Return request submitted successfully to the seller (48h SLA)!"
       );
       setShowReturnModal(false);
       if (onRetry) {
@@ -505,6 +570,99 @@ export default function AccountOrderDetail2026View({
       toast.error(msg);
     } finally {
       setIsSubmittingReturn(false);
+    }
+  };
+
+  const handleSubmitReturnShipping = async () => {
+    if (!shippingCourier.trim() || !shippingTrackingNumber.trim()) {
+      toast.error(isIndo ? "Kurir dan nomor resi wajib diisi." : "Courier and tracking number are required.");
+      return;
+    }
+
+    try {
+      setIsSubmittingShipping(true);
+      const suborderId = shopee?.returnDispute?.suborderId || null;
+      const orderId = orderDetail?.id || rawOrder?.id;
+
+      await submitReturnShipping(orderId, {
+        suborderId,
+        courier: shippingCourier.trim(),
+        trackingNumber: shippingTrackingNumber.trim(),
+      });
+
+      toast.success(isIndo ? "Nomor resi retur berhasil dikirim ke penjual!" : "Return tracking submitted successfully!");
+      setShowShippingModal(false);
+      if (onRetry) {
+        onRetry();
+      } else {
+        window.location.reload();
+      }
+    } catch (err) {
+      console.error("[AccountOrderDetail2026View] shipping submit error", err);
+      toast.error(err?.response?.data?.message || err?.message || (isIndo ? "Gagal mengirim nomor resi." : "Failed to submit tracking."));
+    } finally {
+      setIsSubmittingShipping(false);
+    }
+  };
+
+  const handleRespondPartialOffer = async (accept) => {
+    try {
+      setIsSubmittingOffer(true);
+      const suborderId = shopee?.returnDispute?.suborderId || null;
+      const orderId = orderDetail?.id || rawOrder?.id;
+
+      await respondReturnOffer(orderId, {
+        suborderId,
+        accept,
+      });
+
+      toast.success(
+        accept
+          ? (isIndo ? "Tawaran refund sebagian diterima. Pengembalian dana segera diproses!" : "Partial offer accepted!")
+          : (isIndo ? "Tawaran ditolak. Kasus sengketa dialihkan ke Admin TP Preneurs!" : "Offer rejected, escalated to Admin!")
+      );
+      if (onRetry) {
+        onRetry();
+      } else {
+        window.location.reload();
+      }
+    } catch (err) {
+      console.error("[AccountOrderDetail2026View] respond offer error", err);
+      toast.error(err?.response?.data?.message || err?.message || (isIndo ? "Gagal merespon penawaran." : "Failed to respond to offer."));
+    } finally {
+      setIsSubmittingOffer(false);
+    }
+  };
+
+  const handleSubmitAdditionalEvidence = async () => {
+    if (additionalEvidenceList.length === 0 && !additionalEvidenceNotes.trim()) {
+      toast.error(isIndo ? "Harap lampirkan bukti foto atau catatan keterangan." : "Please attach evidence or note.");
+      return;
+    }
+
+    try {
+      setIsSubmittingAdditionalEvidence(true);
+      const suborderId = shopee?.returnDispute?.suborderId || null;
+      const orderId = orderDetail?.id || rawOrder?.id;
+
+      await submitReturnAdditionalEvidence(orderId, {
+        suborderId,
+        evidence: additionalEvidenceList,
+        notes: additionalEvidenceNotes.trim(),
+      });
+
+      toast.success(isIndo ? "Bukti klarifikasi berhasil dikirim ke Admin TP Preneurs!" : "Evidence submitted to Admin!");
+      setShowAdditionalEvidenceModal(false);
+      if (onRetry) {
+        onRetry();
+      } else {
+        window.location.reload();
+      }
+    } catch (err) {
+      console.error("[AccountOrderDetail2026View] additional evidence submit error", err);
+      toast.error(err?.response?.data?.message || err?.message || (isIndo ? "Gagal mengirim bukti tambahan." : "Failed to submit additional evidence."));
+    } finally {
+      setIsSubmittingAdditionalEvidence(false);
     }
   };
 
@@ -1104,6 +1262,10 @@ export default function AccountOrderDetail2026View({
               role="buyer"
               isIndo={isIndo}
               storeLabel={storeProducts.storeName || ""}
+              onInputShipping={() => setShowShippingModal(true)}
+              onRespondOffer={handleRespondPartialOffer}
+              onSubmitInfo={() => setShowAdditionalEvidenceModal(true)}
+              isSubmitting={isSubmittingOffer}
               actions={
                 <>
                   <button
@@ -1114,6 +1276,27 @@ export default function AccountOrderDetail2026View({
                     <RotateCcw size={15} />
                     <span>{isIndo ? "Lihat Detail Status" : "View Return Details"}</span>
                   </button>
+                  {returnDispute?.returnStatus === "WAITING_RETURN_SHIPPING" && !returnDispute?.returnTrackingNumber && (
+                    <button
+                      type="button"
+                      className="tp-dispute-btn is-primary"
+                      onClick={() => setShowShippingModal(true)}
+                    >
+                      <Truck size={15} />
+                      <span>{isIndo ? "Input Resi Retur" : "Enter Tracking"}</span>
+                    </button>
+                  )}
+                  {returnDispute?.returnStatus === "NEED_MORE_INFO" &&
+                    String(returnDispute?.returnAdminInfoTarget || "").toUpperCase() === "BUYER" && (
+                      <button
+                        type="button"
+                        className="tp-dispute-btn is-primary"
+                        onClick={() => setShowAdditionalEvidenceModal(true)}
+                      >
+                        <FileText size={15} />
+                        <span>{isIndo ? "Unggah Bukti Tambahan" : "Submit Additional Proof"}</span>
+                      </button>
+                    )}
                   <a
                     href={buildStoreWhatsAppUrl({
                       whatsappNumber: storeProducts.storeWhatsapp || effectiveWhatsapp,
@@ -1993,6 +2176,101 @@ export default function AccountOrderDetail2026View({
                   </div>
 
                   <div className="tp-return-field">
+                    <label className="tp-return-label" htmlFor="tp-return-amount">
+                      {isIndo ? "Nominal Dana yang Diminta (Rp)" : "Requested Refund Amount (Rp)"}
+                    </label>
+                    <input
+                      id="tp-return-amount"
+                      className="tp-return-control"
+                      type="number"
+                      value={returnRequestedAmount}
+                      onChange={(e) => setReturnRequestedAmount(e.target.value)}
+                      placeholder={isIndo ? "Kosongkan untuk pengembalian dana penuh" : "Leave blank for full refund"}
+                    />
+                    <small style={{ fontSize: "0.72rem", color: "var(--rdp-muted)", marginTop: "3px", display: "block" }}>
+                      {isIndo ? "Maksimal sebesar total pembayaran pesanan." : "Maximum up to total order payment."}
+                    </small>
+                  </div>
+
+                  <div className="tp-return-field">
+                    <span className="tp-return-label">
+                      {isIndo ? "Unggah Bukti (Foto/Video Unboxing) *" : "Upload Evidence (Unboxing Photos/Videos) *"}
+                    </span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                      {returnEvidence.map((url, idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            position: "relative",
+                            width: "60px",
+                            height: "60px",
+                            borderRadius: "8px",
+                            overflow: "hidden",
+                            border: "1px solid var(--rdp-border)",
+                          }}
+                        >
+                          <img src={url} alt="Bukti" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                          <button
+                            type="button"
+                            onClick={() => setReturnEvidence((prev) => prev.filter((_, i) => i !== idx))}
+                            style={{
+                              position: "absolute",
+                              top: 2,
+                              right: 2,
+                              background: "rgba(0,0,0,0.65)",
+                              color: "#fff",
+                              border: "none",
+                              borderRadius: "50%",
+                              width: "18px",
+                              height: "18px",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              cursor: "pointer",
+                              padding: 0,
+                            }}
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ))}
+
+                      <label
+                        style={{
+                          width: "60px",
+                          height: "60px",
+                          borderRadius: "8px",
+                          border: "1.5px dashed var(--rdp-border)",
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: isUploadingEvidence ? "not-allowed" : "pointer",
+                          color: "var(--rdp-muted)",
+                          fontSize: "0.7rem",
+                          background: "var(--rdp-surface-muted)",
+                        }}
+                      >
+                        <input
+                          type="file"
+                          accept="image/*,video/*"
+                          style={{ display: "none" }}
+                          disabled={isUploadingEvidence}
+                          onChange={(e) => handleUploadEvidenceFile(e, false)}
+                        />
+                        {isUploadingEvidence ? (
+                          <Loader2 size={16} className="tp-spin" />
+                        ) : (
+                          <>
+                            <Upload size={14} />
+                            <span style={{ fontSize: "0.65rem", marginTop: "2px" }}>Upload</span>
+                          </>
+                        )}
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="tp-return-field">
                     <label className="tp-return-label" htmlFor="tp-return-notes">
                       {isIndo ? "Detail Kendala (Opsional)" : "Issue Details (Optional)"}
                     </label>
@@ -2070,6 +2348,211 @@ export default function AccountOrderDetail2026View({
           </div>
         </div>
       )}
+
+      {/* Modal Input Resi Pengiriman Retur Fisik */}
+      <ReturnActionModalShell
+        open={showShippingModal}
+        onClose={() => setShowShippingModal(false)}
+        title={isIndo ? "Input Nomor Resi Pengiriman Retur" : "Submit Return Tracking Number"}
+        icon={<Truck size={20} color="var(--rdp-orange)" />}
+        closeLabel={isIndo ? "Batal" : "Cancel"}
+        footer={
+          <>
+            <button
+              type="button"
+              className="tp-dispute-btn is-secondary"
+              onClick={() => setShowShippingModal(false)}
+            >
+              {isIndo ? "Batal" : "Cancel"}
+            </button>
+            <button
+              type="button"
+              className="tp-dispute-btn is-primary"
+              disabled={isSubmittingShipping || !shippingTrackingNumber.trim()}
+              onClick={handleSubmitReturnShipping}
+            >
+              {isSubmittingShipping ? (
+                <>
+                  <Loader2 size={15} className="tp-spin" />
+                  <span>{isIndo ? "Menyimpan..." : "Saving..."}</span>
+                </>
+              ) : (
+                <span>{isIndo ? "Kirim Resi ke Penjual" : "Submit Tracking"}</span>
+              )}
+            </button>
+          </>
+        }
+      >
+        <p style={{ margin: "0 0 12px 0", fontSize: "0.83rem", color: "var(--rdp-text-soft)", lineHeight: 1.45 }}>
+          {isIndo
+            ? "Pastikan paket dikemas dengan aman dan resi fisik sudah didapatkan dari pihak ekspedisi sebelum memasukkan nomor resi di bawah ini."
+            : "Ensure package is securely wrapped and courier tracking number is valid."}
+        </p>
+
+        <div className="tp-return-field">
+          <label className="tp-return-label" htmlFor="tp-shipping-courier">
+            {isIndo ? "Kurir / Ekspedisi Pengiriman *" : "Shipping Courier *"}
+          </label>
+          <input
+            id="tp-shipping-courier"
+            className="tp-return-control"
+            type="text"
+            value={shippingCourier}
+            onChange={(e) => setShippingCourier(e.target.value)}
+            placeholder="Cth: JNE, J&T, SiCepat, Anteraja, POS"
+          />
+        </div>
+
+        <div className="tp-return-field">
+          <label className="tp-return-label" htmlFor="tp-shipping-tracking">
+            {isIndo ? "Nomor Resi / AWB Retur *" : "Tracking Number / AWB *"}
+          </label>
+          <input
+            id="tp-shipping-tracking"
+            className="tp-return-control"
+            type="text"
+            value={shippingTrackingNumber}
+            onChange={(e) => setShippingTrackingNumber(e.target.value)}
+            placeholder="Cth: JNE1234567890"
+            style={{ fontFamily: "monospace", fontWeight: 700 }}
+          />
+        </div>
+      </ReturnActionModalShell>
+
+      {/* Modal Unggah Bukti Tambahan Klarifikasi Admin */}
+      <ReturnActionModalShell
+        open={showAdditionalEvidenceModal}
+        onClose={() => setShowAdditionalEvidenceModal(false)}
+        title={isIndo ? "Unggah Bukti Klarifikasi Tambahan" : "Submit Additional Proof to Admin"}
+        icon={<FileText size={20} color="var(--rdp-orange)" />}
+        closeLabel={isIndo ? "Batal" : "Cancel"}
+        footer={
+          <>
+            <button
+              type="button"
+              className="tp-dispute-btn is-secondary"
+              onClick={() => setShowAdditionalEvidenceModal(false)}
+            >
+              {isIndo ? "Batal" : "Cancel"}
+            </button>
+            <button
+              type="button"
+              className="tp-dispute-btn is-primary"
+              disabled={isSubmittingAdditionalEvidence || (additionalEvidenceList.length === 0 && !additionalEvidenceNotes.trim())}
+              onClick={handleSubmitAdditionalEvidence}
+            >
+              {isSubmittingAdditionalEvidence ? (
+                <>
+                  <Loader2 size={15} className="tp-spin" />
+                  <span>{isIndo ? "Mengirim..." : "Sending..."}</span>
+                </>
+              ) : (
+                <span>{isIndo ? "Kirim ke Admin Platform" : "Submit to Admin"}</span>
+              )}
+            </button>
+          </>
+        }
+      >
+        <div className="tp-dispute-info-box" style={{ margin: "0 0 12px 0" }}>
+          <strong>{isIndo ? "Permintaan dari Admin:" : "Admin Request:"}</strong>
+          <p style={{ margin: "4px 0 0 0", fontSize: "0.82rem" }}>
+            {returnDispute?.returnAdminInfoNote || (isIndo ? "Mohon lampirkan bukti pendukung tambahan." : "Please attach additional proofs.")}
+          </p>
+        </div>
+
+        <div className="tp-return-field">
+          <span className="tp-return-label">
+            {isIndo ? "Lampirkan Foto/Video Bukti" : "Attach Proof (Photos/Videos)"}
+          </span>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+            {additionalEvidenceList.map((url, idx) => (
+              <div
+                key={idx}
+                style={{
+                  position: "relative",
+                  width: "60px",
+                  height: "60px",
+                  borderRadius: "8px",
+                  overflow: "hidden",
+                  border: "1px solid var(--rdp-border)",
+                }}
+              >
+                <img src={url} alt="Bukti" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                <button
+                  type="button"
+                  onClick={() => setAdditionalEvidenceList((prev) => prev.filter((_, i) => i !== idx))}
+                  style={{
+                    position: "absolute",
+                    top: 2,
+                    right: 2,
+                    background: "rgba(0,0,0,0.65)",
+                    color: "#fff",
+                    border: "none",
+                    borderRadius: "50%",
+                    width: "18px",
+                    height: "18px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    padding: 0,
+                  }}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+
+            <label
+              style={{
+                width: "60px",
+                height: "60px",
+                borderRadius: "8px",
+                border: "1.5px dashed var(--rdp-border)",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: isUploadingEvidence ? "not-allowed" : "pointer",
+                color: "var(--rdp-muted)",
+                fontSize: "0.7rem",
+                background: "var(--rdp-surface-muted)",
+              }}
+            >
+              <input
+                type="file"
+                accept="image/*,video/*"
+                style={{ display: "none" }}
+                disabled={isUploadingEvidence}
+                onChange={(e) => handleUploadEvidenceFile(e, true)}
+              />
+              {isUploadingEvidence ? (
+                <Loader2 size={16} className="tp-spin" />
+              ) : (
+                <>
+                  <Upload size={14} />
+                  <span style={{ fontSize: "0.65rem", marginTop: "2px" }}>Upload</span>
+                </>
+              )}
+            </label>
+          </div>
+        </div>
+
+        <div className="tp-return-field">
+          <label className="tp-return-label" htmlFor="tp-add-evidence-notes">
+            {isIndo ? "Penjelasan / Catatan Tambahan" : "Explanation / Clarification Notes"}
+          </label>
+          <textarea
+            id="tp-add-evidence-notes"
+            className="tp-return-control"
+            value={additionalEvidenceNotes}
+            onChange={(e) => setAdditionalEvidenceNotes(e.target.value)}
+            rows={3}
+            placeholder={isIndo ? "Tuliskan keterangan klarifikasi..." : "Write explanation notes..."}
+            style={{ resize: "vertical" }}
+          />
+        </div>
+      </ReturnActionModalShell>
 
       {showPaymentSuccessModal && (
         <div

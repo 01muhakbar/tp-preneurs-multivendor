@@ -213,6 +213,9 @@ const Seller2026LiveNotificationsPage = lazy(() =>
 const AdminPaymentAuditPage = lazy(() =>
   import("./pages/admin/AdminPaymentAuditPage.jsx")
 );
+const AdminDisputeCenterPage = lazy(() =>
+  import("./pages/admin/AdminDisputeCenterPage.jsx")
+);
 const AdminPaymentAuditDetailPage = lazy(() =>
   import("./pages/admin/AdminPaymentAuditDetailPage.jsx")
 );
@@ -974,6 +977,14 @@ export default function App() {
                 element={
                   <RequirePerm perm="DASHBOARD_VIEW">
                     <AdminPaymentAuditPage />
+                  </RequirePerm>
+                }
+              />
+              <Route
+                path="online-store/returns"
+                element={
+                  <RequirePerm perm="ORDERS_VIEW">
+                    <AdminDisputeCenterPage />
                   </RequirePerm>
                 }
               />

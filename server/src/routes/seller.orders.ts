@@ -1604,6 +1604,21 @@ const serializeDetail = (suborder: any, sellerAccess: any = null) => {
     returnNotes: getAttr(suborder, "returnNotes") || null,
     returnSolutionType: getAttr(suborder, "returnSolutionType") || null,
     returnBankDetails: getAttr(suborder, "returnBankDetails") || null,
+    returnRequestedAmount: toNumber(getAttr(suborder, "returnRequestedAmount")),
+    returnSellerOfferAmount: toNumber(getAttr(suborder, "returnSellerOfferAmount")),
+    returnApprovedRefundAmount: toNumber(getAttr(suborder, "returnApprovedRefundAmount")),
+    returnBuyerEvidence: getAttr(suborder, "returnBuyerEvidence") || [],
+    returnSellerEvidence: getAttr(suborder, "returnSellerEvidence") || [],
+    returnAdminInfoTarget: getAttr(suborder, "returnAdminInfoTarget") || null,
+    returnAdminInfoNote: getAttr(suborder, "returnAdminInfoNote") || null,
+    returnCourier: getAttr(suborder, "returnCourier") || null,
+    returnTrackingNumber: getAttr(suborder, "returnTrackingNumber") || null,
+    returnShippedAt: getAttr(suborder, "returnShippedAt") || null,
+    returnReceivedBySellerAt: getAttr(suborder, "returnReceivedBySellerAt") || null,
+    returnSlaDeadline: getAttr(suborder, "returnSlaDeadline") || null,
+    returnSlaStage: getAttr(suborder, "returnSlaStage") || null,
+    returnRefundTransferredAt: getAttr(suborder, "returnRefundTransferredAt") || null,
+    returnRefundProofUrl: getAttr(suborder, "returnRefundProofUrl") || null,
     returnRequestedAt: getAttr(suborder, "returnRequestedAt") || null,
     returnSellerNotes: getAttr(suborder, "returnSellerNotes") || null,
     returnSellerRespondedAt: getAttr(suborder, "returnSellerRespondedAt") || null,
@@ -2114,6 +2129,21 @@ router.get(
             "returnNotes",
             "returnSolutionType",
             "returnBankDetails",
+            "returnRequestedAmount",
+            "returnSellerOfferAmount",
+            "returnApprovedRefundAmount",
+            "returnBuyerEvidence",
+            "returnSellerEvidence",
+            "returnAdminInfoTarget",
+            "returnAdminInfoNote",
+            "returnCourier",
+            "returnTrackingNumber",
+            "returnShippedAt",
+            "returnReceivedBySellerAt",
+            "returnSlaDeadline",
+            "returnSlaStage",
+            "returnRefundTransferredAt",
+            "returnRefundProofUrl",
             "returnRequestedAt",
             "returnSellerNotes",
             "returnSellerRespondedAt",
@@ -2852,6 +2882,54 @@ const handleReturnResponse = async (req: any, res: any) => {
     }
 
     const currentReturnStatus = String(suborder.returnStatus || "NONE").toUpperCase();
+    const { action, sellerNotes, sellerOfferAmount, sellerEvidence } = req.body || {};
+    const normalizedAction = String(action || "").toUpperCase().trim();
+
+    // Check if handling NEED_MORE_INFO from admin
+    if (
+      currentReturnStatus === "NEED_MORE_INFO" &&
+      String(suborder.returnAdminInfoTarget || "").toUpperCase() === "SELLER"
+    ) {
+      if (normalizedAction !== "SUBMIT_MORE_INFO" && normalizedAction !== "DISPUTE") {
+        return res.status(400).json({
+          success: false,
+          message: "Harap kirimkan klarifikasi bukti tambahan dengan aksi 'SUBMIT_MORE_INFO'.",
+        });
+      }
+
+      const notes = String(sellerNotes || "").trim();
+      const currentSellerEv = Array.isArray(suborder.returnSellerEvidence)
+        ? suborder.returnSellerEvidence
+        : [];
+      const newItems: string[] = Array.isArray(sellerEvidence)
+        ? sellerEvidence.map((it: any) => String(it).trim()).filter(Boolean)
+        : sellerEvidence
+        ? [String(sellerEvidence).trim()]
+        : [];
+      const mergedEv = Array.from(new Set([...currentSellerEv, ...newItems]));
+
+      const adminDeadline = new Date(Date.now() + 72 * 3600 * 1000);
+      await suborder.update({
+        returnStatus: "RETURN_DISPUTED",
+        returnSellerEvidence: mergedEv,
+        returnSellerNotes: suborder.returnSellerNotes
+          ? `${suborder.returnSellerNotes}\n[Klarifikasi]: ${notes || "-"}`
+          : notes,
+        returnSellerRespondedAt: new Date(),
+        returnSlaStage: "ADMIN_DISPUTE",
+        returnSlaDeadline: adminDeadline,
+      });
+
+      return res.json({
+        success: true,
+        message: "Bukti klarifikasi penjual berhasil dikirimkan ke Admin TP Preneurs.",
+        data: {
+          suborderId: suborder.id,
+          returnStatus: "RETURN_DISPUTED",
+        },
+      });
+    }
+
     if (currentReturnStatus !== "RETURN_REQUESTED") {
       return res.status(400).json({
         success: false,
@@ -2859,70 +2937,337 @@ const handleReturnResponse = async (req: any, res: any) => {
       });
     }
 
-    const { action, sellerNotes } = req.body || {};
-    const normalizedAction = String(action || "").toUpperCase().trim();
-
-    if (!["APPROVE", "DISPUTE"].includes(normalizedAction)) {
-      return res.status(400).json({
-        success: false,
-        message: "Aksi tidak valid. Pilih 'APPROVE' untuk menyetujui atau 'DISPUTE' untuk banding ke admin.",
-      });
-    }
-
-    const newStatus = normalizedAction === "APPROVE" ? "RETURN_APPROVED" : "RETURN_DISPUTED";
-    const notes = String(sellerNotes || "").trim();
-
-    if (normalizedAction === "DISPUTE" && notes.length < 5) {
+    if (!["APPROVE", "OFFER_PARTIAL", "DISPUTE"].includes(normalizedAction)) {
       return res.status(400).json({
         success: false,
         message:
-          "Harap sertakan alasan sanggahan atau bukti minimal 5 karakter sebelum mengajukan banding ke Admin.",
+          "Aksi tidak valid. Pilih 'APPROVE' (setujui), 'OFFER_PARTIAL' (negosiasi sebagian), atau 'DISPUTE' (banding admin).",
       });
     }
 
-    await suborder.update({
-      returnStatus: newStatus,
-      returnSellerNotes: notes,
-      returnSellerRespondedAt: new Date(),
-    });
-
-    // Record tracking event on shipment if available
+    const notes = String(sellerNotes || "").trim();
+    const solutionType = String(suborder.returnSolutionType || "REFUND_ONLY").toUpperCase();
     const shipment = await Shipment.findOne({ where: { suborderId: suborder.id } });
-    if (shipment) {
-      await TrackingEvent.create({
-        shipmentId: shipment.id,
-        eventType: newStatus,
-        eventLabel:
-          normalizedAction === "APPROVE"
-            ? "Pengembalian Disetujui Penjual"
-            : "Penjual Mengajukan Banding ke Admin Platform",
-        eventDescription:
-          normalizedAction === "APPROVE"
-            ? `Penjual menyetujui pengembalian barang & dana. Catatan: ${notes || "-"}`
-            : `Penjual menyanggah pengembalian dan meneruskan kasus ke Mediasi Admin TP Preneurs. Alasan sanggahan: ${notes || "-"}`,
-        source: "SELLER",
-        occurredAt: new Date(),
-      }).catch(() => {});
-    }
 
-    return res.json({
-      success: true,
-      message:
-        normalizedAction === "APPROVE"
-          ? "Pengembalian barang & dana berhasil disetujui. Dana pembeli akan diselesaikan sistem."
-          : "Sanggahan/banding berhasil diajukan ke Admin Platform TP Preneurs untuk proses mediasi.",
-      data: {
-        suborderId: suborder.id,
-        returnStatus: newStatus,
+    if (normalizedAction === "APPROVE") {
+      if (solutionType === "RETURN_AND_REFUND") {
+        const buyerDeadline = new Date(Date.now() + 96 * 3600 * 1000); // 4x24 jam buyer shipping
+        await suborder.update({
+          returnStatus: "WAITING_RETURN_SHIPPING",
+          returnSellerNotes: notes,
+          returnSellerRespondedAt: new Date(),
+          returnSlaStage: "BUYER_SHIPPING",
+          returnSlaDeadline: buyerDeadline,
+        });
+
+        if (shipment) {
+          await TrackingEvent.create({
+            shipmentId: shipment.id,
+            eventType: "WAITING_RETURN_SHIPPING",
+            eventLabel: "Pengembalian Barang Disetujui Penjual",
+            eventDescription: `Penjual menyetujui pengembalian fisik barang. Pembeli diberikan SLA 4 hari untuk mengirim paket retur dan memasukkan nomor resi. Catatan penjual: ${
+              notes || "-"
+            }`,
+            source: "SELLER",
+            occurredAt: new Date(),
+          }).catch(() => {});
+        }
+
+        return res.json({
+          success: true,
+          message:
+            "Pengembalian barang disetujui. Menunggu pembeli mengirimkan barang retur dan menginput nomor resi (SLA 4x24 jam).",
+          data: {
+            suborderId: suborder.id,
+            returnStatus: "WAITING_RETURN_SHIPPING",
+            returnSlaDeadline: buyerDeadline,
+          },
+        });
+      } else {
+        // REFUND_ONLY -> Directly REFUNDED
+        const refundAmount =
+          Number(suborder.returnRequestedAmount) > 0
+            ? Number(suborder.returnRequestedAmount)
+            : Number(suborder.totalAmount);
+        await suborder.update({
+          returnStatus: "REFUNDED",
+          returnApprovedRefundAmount: refundAmount,
+          returnRefundTransferredAt: new Date(),
+          returnSellerNotes: notes,
+          returnSellerRespondedAt: new Date(),
+          returnSlaStage: null,
+          returnSlaDeadline: null,
+        });
+
+        if (shipment) {
+          await TrackingEvent.create({
+            shipmentId: shipment.id,
+            eventType: "REFUNDED",
+            eventLabel: "Pengembalian Dana Penuh Disetujui Penjual",
+            eventDescription: `Penjual menyetujui refund dana penuh sebesar Rp ${refundAmount.toLocaleString(
+              "id-ID"
+            )}. Catatan: ${notes || "-"}`,
+            source: "SELLER",
+            occurredAt: new Date(),
+          }).catch(() => {});
+        }
+
+        return res.json({
+          success: true,
+          message:
+            "Pengembalian dana penuh berhasil disetujui. Dana transaksi dikembalikan ke pembeli.",
+          data: {
+            suborderId: suborder.id,
+            returnStatus: "REFUNDED",
+            returnApprovedRefundAmount: refundAmount,
+          },
+        });
+      }
+    } else if (normalizedAction === "OFFER_PARTIAL") {
+      const parsedOffer = Number(sellerOfferAmount);
+      const suborderTotal = Number(suborder.totalAmount || 0);
+      if (!Number.isFinite(parsedOffer) || parsedOffer <= 0 || parsedOffer > suborderTotal) {
+        return res.status(400).json({
+          success: false,
+          message: `Nominal penawaran refund sebagian harus valid (antara Rp 1 hingga Rp ${suborderTotal.toLocaleString(
+            "id-ID"
+          )}).`,
+        });
+      }
+
+      const buyerDeadline = new Date(Date.now() + 48 * 3600 * 1000); // 2x24 jam buyer review
+      await suborder.update({
+        returnStatus: "SELLER_OFFERED_PARTIAL",
+        returnSellerOfferAmount: parsedOffer,
         returnSellerNotes: notes,
-        returnSellerRespondedAt: suborder.returnSellerRespondedAt,
-      },
-    });
+        returnSellerRespondedAt: new Date(),
+        returnSlaStage: "BUYER_OFFER_REVIEW",
+        returnSlaDeadline: buyerDeadline,
+      });
+
+      if (shipment) {
+        await TrackingEvent.create({
+          shipmentId: shipment.id,
+          eventType: "SELLER_OFFERED_PARTIAL",
+          eventLabel: "Penjual Menawarkan Refund Sebagian (Solusi Negosiasi)",
+          eventDescription: `Penjual menawarkan kompensasi refund sebagian sebesar Rp ${parsedOffer.toLocaleString(
+            "id-ID"
+          )} tanpa retur barang fisik. Catatan: ${
+            notes || "-"
+          }. Menunggu persetujuan pembeli (SLA 2x24 Jam).`,
+          source: "SELLER",
+          occurredAt: new Date(),
+        }).catch(() => {});
+      }
+
+      return res.json({
+        success: true,
+        message: `Penawaran refund sebagian sebesar Rp ${parsedOffer.toLocaleString(
+          "id-ID"
+        )} berhasil diajukan ke pembeli (SLA respon: 2x24 jam).`,
+        data: {
+          suborderId: suborder.id,
+          returnStatus: "SELLER_OFFERED_PARTIAL",
+          returnSellerOfferAmount: parsedOffer,
+          returnSlaDeadline: buyerDeadline,
+        },
+      });
+    } else {
+      // DISPUTE
+      if (notes.length < 5) {
+        return res.status(400).json({
+          success: false,
+          message:
+            "Harap sertakan alasan sanggahan atau bukti minimal 5 karakter sebelum mengajukan banding ke Admin.",
+        });
+      }
+
+      const sellerEvList: string[] = Array.isArray(sellerEvidence)
+        ? sellerEvidence.map((it: any) => String(it).trim()).filter(Boolean)
+        : sellerEvidence
+        ? [String(sellerEvidence).trim()]
+        : [];
+
+      const adminDeadline = new Date(Date.now() + 72 * 3600 * 1000);
+      await suborder.update({
+        returnStatus: "RETURN_DISPUTED",
+        returnSellerNotes: notes,
+        returnSellerEvidence: sellerEvList,
+        returnSellerRespondedAt: new Date(),
+        returnSlaStage: "ADMIN_DISPUTE",
+        returnSlaDeadline: adminDeadline,
+      });
+
+      if (shipment) {
+        await TrackingEvent.create({
+          shipmentId: shipment.id,
+          eventType: "RETURN_DISPUTED",
+          eventLabel: "Penjual Mengajukan Banding ke Admin Platform",
+          eventDescription: `Penjual menyanggah pengembalian dan melampirkan berkas tandingan ke Mediasi Admin TP Preneurs. Alasan sanggahan: ${
+            notes || "-"
+          }`,
+          source: "SELLER",
+          occurredAt: new Date(),
+        }).catch(() => {});
+      }
+
+      return res.json({
+        success: true,
+        message:
+          "Sanggahan/banding berhasil diajukan ke Admin Platform TP Preneurs untuk proses mediasi sengketa.",
+        data: {
+          suborderId: suborder.id,
+          returnStatus: "RETURN_DISPUTED",
+          returnSellerNotes: notes,
+          returnSellerEvidence: sellerEvList,
+          returnSlaDeadline: adminDeadline,
+        },
+      });
+    }
   } catch (error) {
     console.error("[seller/orders:return-response] error", error);
     return res.status(500).json({
       success: false,
       message: "Gagal memproses tanggapan pengembalian barang & dana.",
+    });
+  }
+};
+
+const handleReturnInspect = async (req: any, res: any) => {
+  try {
+    const storeId = Number(req.params.storeId);
+    const whereCondition = await buildSuborderLookupWhere(storeId, req.params.suborderId);
+    if (!whereCondition) {
+      return res.status(400).json({ success: false, message: "Invalid suborder id." });
+    }
+
+    const suborder = await Suborder.findOne({ where: whereCondition });
+    if (!suborder) {
+      return res.status(404).json({ success: false, message: "Suborder not found." });
+    }
+
+    const currentReturnStatus = String(suborder.returnStatus || "NONE").toUpperCase();
+    if (currentReturnStatus !== "RETURN_IN_TRANSIT") {
+      return res.status(400).json({
+        success: false,
+        message: `Inspeksi fisik barang retur hanya dapat dilakukan saat status 'Barang Retur Sedang Dikirim' (Status saat ini: ${currentReturnStatus}).`,
+      });
+    }
+
+    const { action, sellerNotes, sellerEvidence } = req.body || {};
+    const normalizedAction = String(action || "").toUpperCase().trim();
+
+    if (!["CONFIRM_GOOD", "DISPUTE_DAMAGED"].includes(normalizedAction)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Pilih 'CONFIRM_GOOD' jika barang sesuai atau 'DISPUTE_DAMAGED' jika barang rusak/salah/kurang.",
+      });
+    }
+
+    const shipment = await Shipment.findOne({ where: { suborderId: suborder.id } });
+    const notes = String(sellerNotes || "").trim();
+
+    if (normalizedAction === "CONFIRM_GOOD") {
+      const refundAmount =
+        Number(suborder.returnRequestedAmount) > 0
+          ? Number(suborder.returnRequestedAmount)
+          : Number(suborder.totalAmount);
+      await suborder.update({
+        returnStatus: "REFUNDED",
+        returnReceivedBySellerAt: new Date(),
+        returnApprovedRefundAmount: refundAmount,
+        returnRefundTransferredAt: new Date(),
+        returnSellerNotes: notes
+          ? `${
+              suborder.returnSellerNotes ? suborder.returnSellerNotes + " | " : ""
+            }[Cek Fisik OK]: ${notes}`
+          : suborder.returnSellerNotes,
+        returnSlaStage: null,
+        returnSlaDeadline: null,
+      });
+
+      if (shipment) {
+        await TrackingEvent.create({
+          shipmentId: shipment.id,
+          eventType: "REFUNDED",
+          eventLabel: "Penjual Mengonfirmasi Barang Retur Diterima Sesuai",
+          eventDescription: `Barang retur telah diperiksa dan dikonfirmasi dalam kondisi baik oleh penjual. Pengembalian dana penuh sebesar Rp ${refundAmount.toLocaleString(
+            "id-ID"
+          )} diselesaikan sistem ke rekening pembeli.`,
+          source: "SELLER",
+          occurredAt: new Date(),
+        }).catch(() => {});
+      }
+
+      return res.json({
+        success: true,
+        message:
+          "Penerimaan barang retur dikonfirmasi. Pengembalian dana pembeli berhasil diselesaikan.",
+        data: {
+          suborderId: suborder.id,
+          returnStatus: "REFUNDED",
+          returnApprovedRefundAmount: refundAmount,
+        },
+      });
+    } else {
+      // DISPUTE_DAMAGED
+      if (notes.length < 5) {
+        return res.status(400).json({
+          success: false,
+          message: "Harap jelaskan kendala kondisi fisik barang retur minimal 5 karakter.",
+        });
+      }
+
+      const sellerEvList: string[] = Array.isArray(sellerEvidence)
+        ? sellerEvidence.map((it: any) => String(it).trim()).filter(Boolean)
+        : sellerEvidence
+        ? [String(sellerEvidence).trim()]
+        : [];
+
+      const adminDeadline = new Date(Date.now() + 72 * 3600 * 1000);
+      await suborder.update({
+        returnStatus: "RETURN_DISPUTED",
+        returnReceivedBySellerAt: new Date(),
+        returnSellerNotes: notes
+          ? `${
+              suborder.returnSellerNotes ? suborder.returnSellerNotes + " | " : ""
+            }[Banding Fisik Rusak]: ${notes}`
+          : suborder.returnSellerNotes,
+        returnSellerEvidence: sellerEvList,
+        returnSlaStage: "ADMIN_DISPUTE",
+        returnSlaDeadline: adminDeadline,
+      });
+
+      if (shipment) {
+        await TrackingEvent.create({
+          shipmentId: shipment.id,
+          eventType: "RETURN_DISPUTED",
+          eventLabel: "Penjual Mengajukan Banding: Barang Retur Rusak / Tidak Sesuai",
+          eventDescription: `Penjual menyatakan barang retur yang diterima bermasalah/rusak/berbeda dan meneruskan bukti unboxing ke Mediasi Admin TP Preneurs. Catatan: ${
+            notes || "-"
+          }`,
+          source: "SELLER",
+          occurredAt: new Date(),
+        }).catch(() => {});
+      }
+
+      return res.json({
+        success: true,
+        message:
+          "Banding kondisi barang retur berhasil diajukan ke Admin Platform TP Preneurs.",
+        data: {
+          suborderId: suborder.id,
+          returnStatus: "RETURN_DISPUTED",
+          returnSlaDeadline: adminDeadline,
+        },
+      });
+    }
+  } catch (error) {
+    console.error("[seller/orders:return-inspect] error", error);
+    return res.status(500).json({
+      success: false,
+      message: "Gagal memproses inspeksi fisik pengembalian.",
     });
   }
 };
@@ -2937,6 +3282,18 @@ router.post(
   "/stores/:storeId/orders/:suborderId/return-response",
   requireSellerStoreAccess(["ORDER_VIEW", "ORDER_FULFILLMENT_MANAGE"]),
   handleReturnResponse
+);
+
+router.post(
+  "/stores/:storeId/suborders/:suborderId/return-inspect",
+  requireSellerStoreAccess(["ORDER_VIEW", "ORDER_FULFILLMENT_MANAGE"]),
+  handleReturnInspect
+);
+
+router.post(
+  "/stores/:storeId/orders/:suborderId/return-inspect",
+  requireSellerStoreAccess(["ORDER_VIEW", "ORDER_FULFILLMENT_MANAGE"]),
+  handleReturnInspect
 );
 
 export default router;

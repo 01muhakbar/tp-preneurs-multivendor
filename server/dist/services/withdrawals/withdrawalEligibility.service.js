@@ -9,7 +9,10 @@ const toNumber = (value) => {
     return Number.isFinite(parsed) ? parsed : 0;
 };
 const buildMeta = (code, label, description, tone, input) => {
-    const grossAmount = toNumber(input.totalAmount);
+    const rawGross = toNumber(input.totalAmount);
+    const approvedRefund = toNumber(input.approvedRefundAmount);
+    const isPartialRefund = toUpper(input.returnStatus, "NONE") === "PARTIAL_REFUNDED";
+    const grossAmount = isPartialRefund ? Math.max(0, rawGross - approvedRefund) : rawGross;
     const serviceFeeAmount = toNumber(input.serviceFeeAmount);
     const netAmount = code === "ELIGIBLE" ? Math.max(0, grossAmount - serviceFeeAmount) : 0;
     return {
@@ -30,9 +33,16 @@ export const buildWithdrawalEligibilityMeta = (input) => {
     const shippingStatus = toUpper(input.shippingStatus, "");
     const orderStatus = toLower(input.orderStatus, "pending");
     const returnStatus = toUpper(input.returnStatus, "NONE");
-    // Check active return / refund requests first
-    if (["RETURN_REQUESTED", "RETURN_DISPUTED"].includes(returnStatus)) {
-        return buildMeta("BLOCKED", "Komplain Pengembalian Aktif", "Suborder ini sedang dalam proses sengketa pengembalian barang/dana. Saldo ditahan sementara hingga sengketa selesai.", "red", input);
+    // Check active return / refund requests first (blocks seller withdrawal during dispute/processing)
+    if ([
+        "RETURN_REQUESTED",
+        "SELLER_OFFERED_PARTIAL",
+        "WAITING_RETURN_SHIPPING",
+        "RETURN_IN_TRANSIT",
+        "RETURN_DISPUTED",
+        "NEED_MORE_INFO",
+    ].includes(returnStatus)) {
+        return buildMeta("BLOCKED", "Komplain Pengembalian Aktif", "Suborder ini sedang dalam proses sengketa pengembalian barang/dana. Saldo ditahan sementara di Escrow TP Preneurs hingga proses selesai.", "red", input);
     }
     if (["FAILED_DELIVERY", "RETURNED"].includes(shippingStatus)) {
         return buildMeta("BLOCKED", "Kendala Pengiriman / Rekonsiliasi", "Suborder ini sedang mengalami kendala pengiriman ekspedisi (gagal antar / retur). Saldo ditahan sementara hingga rekonsiliasi pengiriman selesai.", "amber", input);

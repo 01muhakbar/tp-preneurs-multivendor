@@ -270,8 +270,45 @@ export const requestStoreOrderReturn = async (
     solutionType?: string;
     notes?: string;
     bankDetails: string;
+    requestedAmount?: number;
+    evidence?: string[];
   }
 ) => {
   const { data } = await api.post(`/store/orders/my/${orderId}/return-request`, payload);
+  return data;
+};
+
+export const submitReturnShipping = async (
+  orderId: string | number,
+  payload: {
+    suborderId?: number | null;
+    courier: string;
+    trackingNumber: string;
+  }
+) => {
+  const { data } = await api.post(`/store/orders/my/${orderId}/return-shipping`, payload);
+  return data;
+};
+
+export const respondReturnOffer = async (
+  orderId: string | number,
+  payload: {
+    suborderId?: number | null;
+    accept: boolean;
+  }
+) => {
+  const { data } = await api.post(`/store/orders/my/${orderId}/return-offer-response`, payload);
+  return data;
+};
+
+export const submitReturnAdditionalEvidence = async (
+  orderId: string | number,
+  payload: {
+    suborderId?: number | null;
+    evidence: string[];
+    notes?: string;
+  }
+) => {
+  const { data } = await api.post(`/store/orders/my/${orderId}/return-additional-evidence`, payload);
   return data;
 };

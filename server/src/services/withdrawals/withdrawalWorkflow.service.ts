@@ -145,6 +145,7 @@ export const calculateWithdrawalBalance = async (storeIdInput: number, options: 
       "paymentStatus",
       "fulfillmentStatus",
       "returnStatus",
+      "returnApprovedRefundAmount",
       "updatedAt",
       "createdAt",
     ],
@@ -180,6 +181,7 @@ export const calculateWithdrawalBalance = async (storeIdInput: number, options: 
       fulfillmentStatus: getAttr(suborder, "fulfillmentStatus"),
       shippingStatus: getAttr(shipment, "status"),
       returnStatus: getAttr(suborder, "returnStatus"),
+      approvedRefundAmount: getAttr(suborder, "returnApprovedRefundAmount"),
       orderStatus: getAttr(parentOrder, "status"),
       totalAmount: getAttr(suborder, "totalAmount"),
       serviceFeeAmount: getAttr(suborder, "serviceFeeAmount"),
@@ -192,10 +194,12 @@ export const calculateWithdrawalBalance = async (storeIdInput: number, options: 
     (suborder: any, idx: number) => eligibilityRows[idx]?.code === "ELIGIBLE"
   );
 
-  const grossEligibleAmount = deliveredSuborders.reduce(
-    (sum, suborder) => sum + toNumber(getAttr(suborder, "totalAmount")),
-    0
-  );
+  const grossEligibleAmount = deliveredSuborders.reduce((sum, suborder) => {
+    const isPartial = String(getAttr(suborder, "returnStatus") || "").toUpperCase() === "PARTIAL_REFUNDED";
+    const total = toNumber(getAttr(suborder, "totalAmount"));
+    const refund = toNumber(getAttr(suborder, "returnApprovedRefundAmount"));
+    return sum + (isPartial ? Math.max(0, total - refund) : total);
+  }, 0);
   const serviceFeeAmount = deliveredSuborders.reduce(
     (sum, suborder) => sum + toNumber(getAttr(suborder, "serviceFeeAmount")),
     0
