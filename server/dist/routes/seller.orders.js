@@ -2453,6 +2453,12 @@ const handleReturnResponse = async (req, res) => {
         }
         const newStatus = normalizedAction === "APPROVE" ? "RETURN_APPROVED" : "RETURN_DISPUTED";
         const notes = String(sellerNotes || "").trim();
+        if (normalizedAction === "DISPUTE" && notes.length < 5) {
+            return res.status(400).json({
+                success: false,
+                message: "Harap sertakan alasan sanggahan atau bukti minimal 5 karakter sebelum mengajukan banding ke Admin.",
+            });
+        }
         await suborder.update({
             returnStatus: newStatus,
             returnSellerNotes: notes,

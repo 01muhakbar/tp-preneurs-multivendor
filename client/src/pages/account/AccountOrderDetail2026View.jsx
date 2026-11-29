@@ -45,6 +45,13 @@ import {
 import { buildAccountOrderInvoiceModel } from "./invoice/accountOrderInvoiceAdapter.js";
 import AccountOrderInvoicePrint from "./invoice/AccountOrderInvoicePrint.jsx";
 import { useCart } from "../../hooks/useCart.ts";
+import {
+  ReturnDisputeCard,
+  buildReturnSteps,
+  formatDisputeTime,
+  getReturnSolutionLabel,
+  getReturnStatusMeta,
+} from "../../components/Orders/ReturnDisputeSection.jsx";
 import "./account-order-detail-2026.css";
 
 const DETAIL_I18N = {
@@ -1088,134 +1095,78 @@ export default function AccountOrderDetail2026View({
           </div>
         </section>
 
-        {/* Jaminan & Kebijakan Pengembalian */}
-        {isOrderPaid && (isDelivered || isCompleted || shippingInfo.isShippingException) && (
-          <section className="tp-shopee-detail__card tp-shopee-detail__guarantee-card">
-            <div className="tp-shopee-detail__guarantee-head">
-              <h3 className="tp-shopee-detail__guarantee-title">
-                <ShieldCheck size={18} style={{ color: "var(--tp-navy, #034c85)" }} />
-                <span>
-                  {hasReturnHistory
-                    ? (isIndo ? "Status Pengajuan Pengembalian" : "Return & Refund Dispute Status")
-                    : (isIndo ? "Jaminan & Kebijakan Pengembalian" : "Return & Guarantee Policy")}
-                </span>
-              </h3>
-              <span
-                className={`tp-shopee-detail__guarantee-badge ${
-                  hasReturnHistory
-                    ? "tp-shopee-detail__guarantee-badge--active"
-                    : isReturnExpired
-                    ? "tp-shopee-detail__guarantee-badge--expired"
-                    : ""
-                }`}
-                style={
-                  hasReturnHistory
-                    ? {
-                        backgroundColor:
-                          returnDispute?.returnStatus === "RETURN_APPROVED" || returnDispute?.returnStatus === "REFUNDED"
-                            ? "#ecfdf5"
-                            : returnDispute?.returnStatus === "RETURN_DISPUTED"
-                            ? "#eff6ff"
-                            : returnDispute?.returnStatus === "RETURN_REJECTED"
-                            ? "#fef2f2"
-                            : "#fff7ed",
-                        color:
-                          returnDispute?.returnStatus === "RETURN_APPROVED" || returnDispute?.returnStatus === "REFUNDED"
-                            ? "#059669"
-                            : returnDispute?.returnStatus === "RETURN_DISPUTED"
-                            ? "#2563eb"
-                            : returnDispute?.returnStatus === "RETURN_REJECTED"
-                            ? "#dc2626"
-                            : "#d97706",
-                        borderColor:
-                          returnDispute?.returnStatus === "RETURN_APPROVED" || returnDispute?.returnStatus === "REFUNDED"
-                            ? "#a7f3d0"
-                            : returnDispute?.returnStatus === "RETURN_DISPUTED"
-                            ? "#bfdbfe"
-                            : returnDispute?.returnStatus === "RETURN_REJECTED"
-                            ? "#fecaca"
-                            : "#fde68a",
-                        fontWeight: 600,
-                      }
-                    : undefined
-                }
-              >
-                {hasReturnHistory
-                  ? returnDispute?.returnStatus === "RETURN_APPROVED"
-                    ? (isIndo ? "Disetujui Penjual" : "Approved by Seller")
-                    : returnDispute?.returnStatus === "REFUNDED"
-                    ? (isIndo ? "Refund Selesai" : "Refund Completed")
-                    : returnDispute?.returnStatus === "RETURN_DISPUTED"
-                    ? (isIndo ? "Mediasi Admin TP Preneurs" : "Admin Mediation")
-                    : returnDispute?.returnStatus === "RETURN_REJECTED"
-                    ? (isIndo ? "Pengembalian Ditolak" : "Return Rejected")
-                    : (isIndo ? "Menunggu Respon Penjual (3 Hari)" : "Awaiting Seller Response")
-                  : shippingInfo.isShippingException
-                  ? (isIndo ? "Garansi Diperpanjang (Rekonsiliasi)" : "Warranty Extended (Reconciling)")
-                  : isReturnExpired
-                  ? (isIndo ? "Masa Garansi Berakhir" : "Return Window Expired")
-                  : (isIndo ? "Proteksi TP Aktif (7 Hari)" : "Active TP Protection (7 Days)")}
-              </span>
-            </div>
-
-            <div className="tp-shopee-detail__guarantee-body">
-              {hasReturnHistory ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "0.85rem" }}>
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <span style={{ color: "#64748b", minWidth: "130px" }}>{isIndo ? "Alasan Retur:" : "Reason:"}</span>
-                    <strong style={{ color: "#1e293b" }}>{returnDispute.returnReason || "-"}</strong>
-                  </div>
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <span style={{ color: "#64748b", minWidth: "130px" }}>{isIndo ? "Solusi Diajukan:" : "Solution:"}</span>
-                    <span style={{ color: "#1e293b" }}>
-                      {returnDispute.returnSolutionType === "RETURN_AND_REFUND"
-                        ? (isIndo ? "Pengembalian Barang & Dana" : "Return Item & Refund")
-                        : (isIndo ? "Pengembalian Dana Saja" : "Refund Only")}
-                    </span>
-                  </div>
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    <span style={{ color: "#64748b", minWidth: "130px" }}>{isIndo ? "Rekening Tujuan:" : "Refund Bank:"}</span>
-                    <span style={{ color: "#1e293b" }}>{returnDispute.returnBankDetails || "-"}</span>
-                  </div>
-                  {returnDispute.returnNotes && (
-                    <div style={{ display: "flex", gap: "8px" }}>
-                      <span style={{ color: "#64748b", minWidth: "130px" }}>{isIndo ? "Catatan Anda:" : "Your Notes:"}</span>
-                      <span style={{ color: "#475569" }}>{returnDispute.returnNotes}</span>
-                    </div>
-                  )}
-                  {returnDispute.returnSellerNotes && (
-                    <div style={{ display: "flex", gap: "8px", padding: "6px 10px", backgroundColor: "#fff7ed", borderRadius: "6px" }}>
-                      <span style={{ color: "#b45309", minWidth: "130px", fontWeight: 600 }}>{isIndo ? "Respon Penjual:" : "Seller Response:"}</span>
-                      <span style={{ color: "#78350f" }}>{returnDispute.returnSellerNotes}</span>
-                    </div>
-                  )}
-                  {returnDispute.returnAdminNotes && (
-                    <div style={{ display: "flex", gap: "8px", padding: "6px 10px", backgroundColor: "#eff6ff", borderRadius: "6px" }}>
-                      <span style={{ color: "#1d4ed8", minWidth: "130px", fontWeight: 600 }}>{isIndo ? "Keputusan Admin:" : "Admin Decision:"}</span>
-                      <span style={{ color: "#1e3a8a" }}>{returnDispute.returnAdminNotes}</span>
-                    </div>
-                  )}
-                  <div style={{ marginTop: "6px" }}>
-                    <button
-                      type="button"
-                      onClick={() => setShowReturnModal(true)}
-                      style={{
-                        padding: "6px 12px",
-                        fontSize: "0.8rem",
-                        fontWeight: 600,
-                        color: "#fe6f05",
-                        backgroundColor: "transparent",
-                        border: "1px solid #fe6f05",
-                        borderRadius: "6px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {isIndo ? "Lihat Status / Hubungi Toko" : "View Details / Contact Store"}
-                    </button>
-                  </div>
-                </div>
-              ) : (
+        {/* Jaminan & Kebijakan Pengembalian / Status Pengajuan Pengembalian */}
+        {isOrderPaid &&
+          (isDelivered || isCompleted || shippingInfo.isShippingException) &&
+          (hasReturnHistory ? (
+            <ReturnDisputeCard
+              dispute={returnDispute}
+              role="buyer"
+              isIndo={isIndo}
+              storeLabel={storeProducts.storeName || ""}
+              actions={
                 <>
+                  <button
+                    type="button"
+                    className="tp-dispute-btn tp-dispute-btn--orange-outline"
+                    onClick={() => setShowReturnModal(true)}
+                  >
+                    <RotateCcw size={15} />
+                    <span>{isIndo ? "Lihat Detail Status" : "View Return Details"}</span>
+                  </button>
+                  <a
+                    href={buildStoreWhatsAppUrl({
+                      whatsappNumber: storeProducts.storeWhatsapp || effectiveWhatsapp,
+                      orderRef: orderMeta.orderNo,
+                      storeName: storeProducts.storeName,
+                      orderDate: orderPlacedDate || orderDetail?.order?.placedAt,
+                      paymentMethod: orderMeta.paymentMethod,
+                      totalAmount: totalOrderAmount || storeProducts.summary?.total,
+                      items: storeProducts.items,
+                      isIndo,
+                      orderStatus: "returns",
+                      returnReason: returnDispute.returnReason,
+                      returnNotes: returnDispute.returnNotes,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="tp-dispute-btn tp-dispute-btn--wa-outline"
+                  >
+                    <MessageCircle size={15} />
+                    <span>{isIndo ? "Hubungi Toko (WA)" : "Contact Store (WA)"}</span>
+                  </a>
+                </>
+              }
+            />
+          ) : (
+            <section className="tp-shopee-detail__card tp-shopee-detail__guarantee-card">
+              <div className="tp-shopee-detail__guarantee-head">
+                <h3 className="tp-shopee-detail__guarantee-title">
+                  <ShieldCheck size={18} style={{ color: "var(--tp-navy, #034c85)" }} />
+                  <span>
+                    {isIndo ? "Jaminan & Kebijakan Pengembalian" : "Return & Guarantee Policy"}
+                  </span>
+                </h3>
+                <span
+                  className={`tp-shopee-detail__guarantee-badge ${
+                    isReturnExpired ? "tp-shopee-detail__guarantee-badge--expired" : ""
+                  }`}
+                >
+                  {shippingInfo.isShippingException
+                    ? isIndo
+                      ? "Garansi Diperpanjang (Rekonsiliasi)"
+                      : "Warranty Extended (Reconciling)"
+                    : isReturnExpired
+                    ? isIndo
+                      ? "Masa Garansi Berakhir"
+                      : "Return Window Expired"
+                    : isIndo
+                    ? "Proteksi TP Aktif (7 Hari)"
+                    : "Active TP Protection (7 Days)"}
+                </span>
+              </div>
+
+              <div className="tp-shopee-detail__guarantee-body">
                   <div className="tp-shopee-detail__guarantee-row">
                     <Clock size={14} style={{ color: "#fe6f05", marginTop: "3px", flexShrink: 0 }} />
                     <span>
@@ -1262,11 +1213,9 @@ export default function AccountOrderDetail2026View({
                         : "If you do not request a return within the window or click 'Order Received', the system automatically completes the transaction and releases funds to the seller."}
                     </span>
                   </div>
-                </>
-              )}
-            </div>
-          </section>
-        )}
+              </div>
+            </section>
+          ))}
 
         {/* 5. Butuh Bantuan? */}
         <section className="tp-shopee-detail__card tp-shopee-detail__card--help">
@@ -1858,91 +1807,90 @@ export default function AccountOrderDetail2026View({
             {/* Scrollable Body */}
             <div className="tp-return-modal__body">
               {hasReturnHistory ? (
-                <>
-                  <div
-                    className={`tp-return-status-box ${
-                      returnDispute?.returnStatus === "RETURN_APPROVED" ||
-                      returnDispute?.returnStatus === "REFUNDED"
-                        ? "is-success"
-                        : returnDispute?.returnStatus === "RETURN_DISPUTED"
-                          ? "is-info"
-                          : returnDispute?.returnStatus === "RETURN_REJECTED"
-                            ? "is-danger"
-                            : "is-warning"
-                    }`}
-                  >
-                    <strong style={{ fontSize: "0.86rem" }}>
-                      {returnDispute?.returnStatus === "RETURN_APPROVED"
-                        ? (isIndo ? "✓ Pengembalian Disetujui Penjual" : "✓ Approved by Seller")
-                        : returnDispute?.returnStatus === "REFUNDED"
-                          ? (isIndo ? "✓ Dana Berhasil Dikembalikan" : "✓ Refund Completed")
-                          : returnDispute?.returnStatus === "RETURN_DISPUTED"
-                            ? (isIndo ? "⚖ Dalam Mediasi Admin" : "⚖ In Admin Mediation")
-                            : returnDispute?.returnStatus === "RETURN_REJECTED"
-                              ? (isIndo ? "✕ Pengajuan Ditolak" : "✕ Request Rejected")
-                              : (isIndo ? "⏳ Menunggu Respon Penjual" : "⏳ Awaiting Seller Response")}
-                    </strong>
-                    <p style={{ margin: 0, fontSize: "0.8rem", opacity: 0.9, lineHeight: 1.45 }}>
-                      {returnDispute?.returnStatus === "RETURN_REQUESTED"
-                        ? (isIndo
-                            ? "Penjual memiliki maks. 3 hari untuk merespon. Selama proses ini, dana aman ditahan oleh TP Preneurs."
-                            : "Seller has up to 3 days to respond. Funds are securely held by TP Preneurs.")
-                        : returnDispute?.returnStatus === "RETURN_DISPUTED"
-                          ? (isIndo
-                              ? "Tim TP Preneurs sedang meninjau bukti untuk keputusan yang adil."
-                              : "Platform team is reviewing evidence.")
-                          : returnDispute?.returnStatus === "RETURN_APPROVED"
-                            ? (isIndo
-                                ? "Pengembalian disetujui. Pencairan dana sedang diproses ke rekening Anda."
-                                : "Approved. Refund is being processed.")
-                            : returnDispute?.returnStatus === "REFUNDED"
-                              ? (isIndo
-                                  ? "Dana transaksi telah dikirim ke rekening/e-wallet Anda."
-                                  : "Funds refunded to your account.")
-                              : (isIndo
-                                  ? "Pengajuan tidak dapat disetujui berdasarkan evaluasi bukti."
-                                  : "Request could not be approved.")}
-                    </p>
-                  </div>
+                (() => {
+                  const statusMeta = getReturnStatusMeta(returnDispute?.returnStatus, "buyer", isIndo);
+                  const steps = buildReturnSteps(returnDispute, isIndo);
+                  const requestedTime = formatDisputeTime(returnDispute?.returnRequestedAt, isIndo);
+                  const sellerTime = formatDisputeTime(returnDispute?.returnSellerRespondedAt, isIndo);
+                  const adminTime = formatDisputeTime(returnDispute?.returnAdminDecidedAt, isIndo);
 
-                  <div className="tp-return-meta-list">
-                    <div className="tp-return-meta-item">
-                      <span style={{ opacity: 0.7 }}>{isIndo ? "Alasan" : "Reason"}</span>
-                      <strong>{returnDispute.returnReason || "-"}</strong>
-                    </div>
-                    <div className="tp-return-meta-item">
-                      <span style={{ opacity: 0.7 }}>{isIndo ? "Solusi" : "Solution"}</span>
-                      <strong>
-                        {returnDispute.returnSolutionType === "RETURN_AND_REFUND"
-                          ? (isIndo ? "Barang & Dana" : "Return & Refund")
-                          : (isIndo ? "Dana Saja" : "Refund Only")}
-                      </strong>
-                    </div>
-                    <div className="tp-return-meta-item">
-                      <span style={{ opacity: 0.7 }}>{isIndo ? "Rekening Refund" : "Refund Account"}</span>
-                      <span>{returnDispute.returnBankDetails || "-"}</span>
-                    </div>
-                  </div>
+                  return (
+                    <>
+                      <div className={`tp-dispute-summary is-${statusMeta.tone}`}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "4px", width: "100%" }}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                            <strong style={{ fontSize: "0.88rem" }}>{statusMeta.pillLabel}</strong>
+                            {requestedTime && (
+                              <span style={{ fontSize: "0.72rem", opacity: 0.85 }}>{requestedTime}</span>
+                            )}
+                          </div>
+                          <span style={{ fontSize: "0.8rem", lineHeight: 1.45 }}>{statusMeta.summaryText}</span>
+                        </div>
+                      </div>
 
-                  {returnDispute.returnNotes ? (
-                    <div className="tp-return-status-box">
-                      <strong style={{ fontSize: "0.78rem" }}>{isIndo ? "Catatan Anda" : "Your Notes"}</strong>
-                      <p style={{ margin: 0, fontSize: "0.8rem" }}>{returnDispute.returnNotes}</p>
-                    </div>
-                  ) : null}
-                  {returnDispute.returnSellerNotes ? (
-                    <div className="tp-return-status-box is-warning">
-                      <strong style={{ fontSize: "0.78rem" }}>{isIndo ? "Catatan Penjual" : "Seller Note"}</strong>
-                      <p style={{ margin: 0, fontSize: "0.8rem" }}>{returnDispute.returnSellerNotes}</p>
-                    </div>
-                  ) : null}
-                  {returnDispute.returnAdminNotes ? (
-                    <div className="tp-return-status-box is-info">
-                      <strong style={{ fontSize: "0.78rem" }}>{isIndo ? "Keputusan Admin" : "Admin Note"}</strong>
-                      <p style={{ margin: 0, fontSize: "0.8rem" }}>{returnDispute.returnAdminNotes}</p>
-                    </div>
-                  ) : null}
-                </>
+                      <div className="tp-dispute-steps">
+                        {steps.map((step) => (
+                          <div key={step.num} className={`tp-dispute-step is-${step.status}`}>
+                            <span className="tp-dispute-step__num">{step.num}</span>
+                            <div className="tp-dispute-step__info">
+                              <span className="tp-dispute-step__label">{step.label}</span>
+                              <span className="tp-dispute-step__state">{step.state}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="tp-dispute-metrics" style={{ gridTemplateColumns: "1fr" }}>
+                        <div className="tp-dispute-metric">
+                          <span className="tp-dispute-metric__label">{isIndo ? "Alasan Komplain" : "Complaint Reason"}</span>
+                          <strong className="tp-dispute-metric__val">{returnDispute.returnReason || "-"}</strong>
+                        </div>
+                        <div className="tp-dispute-metric">
+                          <span className="tp-dispute-metric__label">{isIndo ? "Solusi Diajukan" : "Requested Solution"}</span>
+                          <strong className="tp-dispute-metric__val">
+                            {getReturnSolutionLabel(returnDispute.returnSolutionType, isIndo)}
+                          </strong>
+                        </div>
+                        <div className="tp-dispute-metric">
+                          <span className="tp-dispute-metric__label">{isIndo ? "Rekening Refund" : "Refund Account"}</span>
+                          <strong className="tp-dispute-metric__val">{returnDispute.returnBankDetails || "-"}</strong>
+                        </div>
+                      </div>
+
+                      {(returnDispute.returnNotes || returnDispute.returnSellerNotes || returnDispute.returnAdminNotes) && (
+                        <div className="tp-dispute-notes">
+                          {returnDispute.returnNotes ? (
+                            <div className="tp-dispute-note">
+                              <div className="tp-dispute-note__head">
+                                <span className="tp-dispute-note__role">{isIndo ? "Catatan Anda (Pembeli)" : "Your Note (Buyer)"}</span>
+                                {requestedTime && <span className="tp-dispute-note__time">{requestedTime}</span>}
+                              </div>
+                              <p className="tp-dispute-note__text">{returnDispute.returnNotes}</p>
+                            </div>
+                          ) : null}
+                          {returnDispute.returnSellerNotes ? (
+                            <div className="tp-dispute-note is-seller">
+                              <div className="tp-dispute-note__head">
+                                <span className="tp-dispute-note__role">{isIndo ? "Tanggapan / Sanggahan Toko" : "Store Response"}</span>
+                                {sellerTime && <span className="tp-dispute-note__time">{sellerTime}</span>}
+                              </div>
+                              <p className="tp-dispute-note__text">{returnDispute.returnSellerNotes}</p>
+                            </div>
+                          ) : null}
+                          {returnDispute.returnAdminNotes ? (
+                            <div className="tp-dispute-note is-admin">
+                              <div className="tp-dispute-note__head">
+                                <span className="tp-dispute-note__role">{isIndo ? "Keputusan Mediasi Admin" : "Admin Arbitration Decision"}</span>
+                                {adminTime && <span className="tp-dispute-note__time">{adminTime}</span>}
+                              </div>
+                              <p className="tp-dispute-note__text">{returnDispute.returnAdminNotes}</p>
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()
               ) : (
                 <>
                   <div className="tp-return-alert">

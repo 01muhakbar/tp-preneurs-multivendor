@@ -1974,8 +1974,28 @@ router.post(
         });
       }
 
+      const currentReturnStatus = String(
+        getAttr(suborder, "returnStatus") || "NONE"
+      )
+        .toUpperCase()
+        .trim();
+      if (!["RETURN_REQUESTED", "RETURN_DISPUTED"].includes(currentReturnStatus)) {
+        await tx.rollback();
+        return res.status(400).json({
+          success: false,
+          message: `Keputusan mediasi hanya dapat diberikan saat status pengajuan aktif (status saat ini: ${currentReturnStatus}).`,
+        });
+      }
+
       const newStatus = normalizedDecision === "REFUND_BUYER" ? "REFUNDED" : "RETURN_REJECTED";
       const notes = String(adminNotes || "").trim();
+      if (notes.length < 5) {
+        await tx.rollback();
+        return res.status(400).json({
+          success: false,
+          message: "Harap isi catatan pertimbangan mediasi minimal 5 karakter.",
+        });
+      }
 
       await suborder.update(
         {

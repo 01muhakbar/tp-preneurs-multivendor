@@ -801,12 +801,25 @@ export const normalizeSellerSuborderDetailFor2026 = ({ suborder, routes = {}, is
     if (returnStatus === "REFUNDED") {
       return {
         bucket: "completed",
-        title: isIndo ? "Pesanan Direfund" : "Order Refunded",
+        title: isIndo ? "Pengembalian Dana Selesai" : "Order Refunded",
         description: isIndo
-          ? "Dana pesanan ini telah direfund kepada pembeli berdasarkan keputusan mediasi."
-          : "Order funds were refunded to buyer.",
+          ? "Berdasarkan keputusan mediasi Admin, dana transaksi disetujui untuk direfund kepada pembeli."
+          : "Per Admin mediation decision, order funds were approved for buyer refund.",
         icon: "check",
         badge: isIndo ? "Refund Selesai" : "Refunded",
+        badgeTone: "green",
+      };
+    }
+
+    if (returnStatus === "RETURN_REJECTED") {
+      return {
+        bucket: "completed",
+        title: isIndo ? "Sanggahan Toko Diterima Admin" : "Dispute Resolved in Store's Favor",
+        description: isIndo
+          ? "Komplain pengembalian pembeli ditolak setelah mediasi Admin dan dana dilepaskan ke toko Anda."
+          : "Buyer return claim rejected after Admin mediation; funds released to your store.",
+        icon: "check",
+        badge: isIndo ? "Dana Dilepas" : "Released",
         badgeTone: "green",
       };
     }
