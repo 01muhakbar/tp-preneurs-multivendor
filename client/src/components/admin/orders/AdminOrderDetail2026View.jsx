@@ -26,6 +26,7 @@ import { resolveAssetUrl } from "../../../lib/assetUrl.js";
 import "../../../pages/seller/workspace/seller-suborder-detail-2026.css";
 import "./admin-order-detail-2026.css";
 import { decideAdminReturnDispute } from "../../../api/adminOrders.ts";
+import { correctAdminShipmentException } from "../../../lib/adminApi.js";
 
 const I18N = {
   id: {
@@ -250,6 +251,7 @@ export default function AdminOrderDetail2026View({
   onUpdateStatus,
   isUpdating = false,
   onPrint,
+  onRefreshOrder,
   noticeMessage = "",
 }) {
   const t = isIndo ? I18N.id : I18N.en;
@@ -260,6 +262,81 @@ export default function AdminOrderDetail2026View({
   const [adminDecisionNotes, setAdminDecisionNotes] = useState("");
   const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
   const [adminDecisionError, setAdminDecisionError] = useState("");
+
+  // Shipping Reconciliation states
+  const [showShipReconcileModal, setShowShipReconcileModal] = useState(false);
+  const [shipReconcileTargetStatus, setShipReconcileTargetStatus] = useState("DELIVERED");
+  const [shipReconcileGroup, setShipReconcileGroup] = useState(null);
+  const [shipReconcileReason, setShipReconcileReason] = useState("");
+  const [isSubmittingShipReconcile, setIsSubmittingShipReconcile] = useState(false);
+  const [shipReconcileError, setShipReconcileError] = useState("");
+  const [shipReconcileSuccess, setShipReconcileSuccess] = useState("");
+
+  const handleOpenShipReconcileModal = (group, targetStatus) => {
+    setShipReconcileGroup(group);
+    setShipReconcileTargetStatus(targetStatus);
+    const defaultReasonMap = {
+      DELIVERED: isIndo
+        ? "Konfirmasi paket telah diterima pembeli berdasarkan bukti pengiriman ekspedisi."
+        : "Confirmed shipment delivered to buyer per courier/customer confirmation.",
+      FAILED_DELIVERY: isIndo
+        ? "Kurir mengalami kendala pengantaran dan membutuhkan koordinasi alamat ulang."
+        : "Courier reported delivery failure requiring address verification.",
+      RETURNED: isIndo
+        ? "Paket resmi diretur oleh pihak ekspedisi kembali ke alamat toko penjual."
+        : "Courier returned the package to the seller store.",
+      SHIPPED: isIndo
+        ? "Pengiriman ulang telah dijadwalkan dengan penjual dan pihak ekspedisi."
+        : "Re-dispatch confirmed with seller and courier.",
+      CANCELLED: isIndo
+        ? "Pengiriman bermasalah ditutup dan dibatalkan untuk proses refund pembeli."
+        : "Closed exception shipment as cancelled for buyer refund.",
+    };
+    setShipReconcileReason(defaultReasonMap[targetStatus] || "");
+    setShipReconcileError("");
+    setShowShipReconcileModal(true);
+  };
+
+  const handleShipReconcileSubmit = async () => {
+    const targetSuborderId = shipReconcileGroup?.suborderId || suborderId;
+    if (!orderId || !targetSuborderId) return;
+    const trimmed = String(shipReconcileReason || "").trim();
+    if (trimmed.length < 8) {
+      setShipReconcileError(
+        isIndo
+          ? "Alasan rekonsiliasi minimal 8 karakter agar tercatat jelas di log audit."
+          : "Reconciliation reason must be at least 8 characters."
+      );
+      return;
+    }
+    try {
+      setIsSubmittingShipReconcile(true);
+      setShipReconcileError("");
+      await correctAdminShipmentException(orderId, targetSuborderId, {
+        targetStatus: shipReconcileTargetStatus,
+        reason: trimmed,
+      });
+      setShowShipReconcileModal(false);
+      setShipReconcileSuccess(
+        isIndo
+          ? `Rekonsiliasi pengiriman (${shipReconcileTargetStatus}) berhasil diterapkan dan disinkronkan ke Penjual & Pembeli.`
+          : `Shipping reconciliation (${shipReconcileTargetStatus}) applied and synced.`
+      );
+      if (onRefreshOrder) {
+        onRefreshOrder();
+      } else {
+        window.location.reload();
+      }
+    } catch (err) {
+      setShipReconcileError(
+        err?.response?.data?.message ||
+          err?.message ||
+          (isIndo ? "Gagal menerapkan rekonsiliasi pengiriman." : "Failed to apply shipping reconciliation.")
+      );
+    } finally {
+      setIsSubmittingShipReconcile(false);
+    }
+  };
 
   const handleOpenDisputeModal = (decision) => {
     setAdminDecisionType(decision);
@@ -593,6 +670,15 @@ export default function AdminOrderDetail2026View({
                 <span>{t.printLabel}</span>
               </button>
             )}
+
+            <Link
+              to="/admin/online-store/shipping-reconciliation"
+              className="tpsodp2026-btn-outline"
+              title={isIndo ? "Antrean Rekonsiliasi Pengiriman" : "Shipping Reconciliation Queue"}
+            >
+              <ShieldCheck size={15} />
+              <span>{isIndo ? "Antrean Rekonsiliasi" : "Reconciliation Queue"}</span>
+            </Link>
 
             <a
               href={`/order/tracking/${encodeURIComponent(compactOrderNo || invoiceNo)}`}
@@ -998,6 +1084,322 @@ export default function AdminOrderDetail2026View({
               </div>
             </section>
 
+            {/* Shipping Reconciliation & Tracking Timeline Card */}
+            {groups.length > 0 && (
+              <section className="tpsodp2026-card" style={{ borderLeft: "4px solid #034c85" }}>
+                <header className="tpsodp2026-card__header" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+                  <div className="tpsodp2026-card__header-title">
+                    <ShieldCheck size={18} style={{ color: "#fe6f05" }} />
+                    <h2>
+                      {isIndo
+                        ? "Rekonsiliasi Pengiriman & Riwayat Pelacakan"
+                        : "Shipping Reconciliation & Tracking History"}
+                    </h2>
+                  </div>
+                  <Link
+                    to="/admin/online-store/shipping-reconciliation"
+                    style={{
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      color: "#38bdf8",
+                      textDecoration: "none",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "4px",
+                    }}
+                  >
+                    <span>{isIndo ? "Buka Antrean Rekonsiliasi" : "Open Queue"}</span>
+                    <ExternalLink size={12} />
+                  </Link>
+                </header>
+
+                {shipReconcileSuccess && (
+                  <div
+                    style={{
+                      margin: "0 0 14px",
+                      padding: "10px 14px",
+                      borderRadius: "8px",
+                      backgroundColor: "rgba(22, 163, 74, 0.14)",
+                      border: "1px solid rgba(34, 197, 94, 0.35)",
+                      color: "#86efac",
+                      fontSize: "0.84rem",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <CheckCircle2 size={16} />
+                    <span>{shipReconcileSuccess}</span>
+                  </div>
+                )}
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                  {groups.map((grp, grpIdx) => {
+                    const shipStatus = String(grp.shippingStatus || grp.fulfillmentStatus || "WAITING_PAYMENT").toUpperCase();
+                    const isException = ["FAILED_DELIVERY", "RETURNED"].includes(shipStatus);
+                    const hasMismatch = grp.compatibilityMatchesStorage === false;
+                    const hasDataGap =
+                      !grp.isNonPhysicalSuborder &&
+                      (grp.missingTrackingTimeline || grp.incompleteTrackingData);
+                    const events = Array.isArray(grp.trackingEvents) ? grp.trackingEvents : [];
+                    const subIsPaid = String(grp.paymentStatus || paymentStatus).toUpperCase() === "PAID";
+                    const canReconcileDelivered = subIsPaid && ["FAILED_DELIVERY", "SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY"].includes(shipStatus);
+                    const canFlagFailed = subIsPaid && ["SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY"].includes(shipStatus);
+                    const canReDispatch = subIsPaid && ["FAILED_DELIVERY", "RETURNED"].includes(shipStatus);
+                    const canMarkReturned = subIsPaid && ["FAILED_DELIVERY", "SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY"].includes(shipStatus);
+                    const canCancelException = subIsPaid && ["FAILED_DELIVERY", "RETURNED"].includes(shipStatus);
+
+                    const statusBadgeColors = {
+                      DELIVERED: { bg: "rgba(34,197,94,0.16)", border: "rgba(34,197,94,0.35)", text: "#86efac", label: isIndo ? "Pesanan Tiba" : "Delivered" },
+                      FAILED_DELIVERY: { bg: "rgba(254,111,5,0.16)", border: "rgba(254,111,5,0.45)", text: "#fdba74", label: isIndo ? "Kendala / Gagal Antar" : "Failed Delivery" },
+                      RETURNED: { bg: "rgba(239,68,68,0.16)", border: "rgba(239,68,68,0.4)", text: "#fca5a5", label: isIndo ? "Retur ke Penjual" : "Returned" },
+                      CANCELLED: { bg: "rgba(100,116,139,0.2)", border: "rgba(100,116,139,0.4)", text: "#cbd5e1", label: isIndo ? "Dibatalkan" : "Cancelled" },
+                      SHIPPED: { bg: "rgba(56,189,248,0.15)", border: "rgba(56,189,248,0.35)", text: "#7dd3fc", label: isIndo ? "Sedang Dikirim" : "In Transit" },
+                    };
+                    const badgeStyle = statusBadgeColors[shipStatus] || {
+                      bg: "rgba(148,163,184,0.15)",
+                      border: "rgba(148,163,184,0.3)",
+                      text: "#cbd5e1",
+                      label: shipStatus,
+                    };
+
+                    return (
+                      <div
+                        key={grp.suborderId || grpIdx}
+                        style={{
+                          padding: "14px",
+                          borderRadius: "10px",
+                          backgroundColor: "#0a1628",
+                          border: isException
+                            ? "1px solid rgba(254, 111, 5, 0.55)"
+                            : "1px solid #1e293b",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
+                          <div>
+                            <strong style={{ color: "#f8fafc", fontSize: "0.92rem" }}>
+                              {grp.storeName || `Toko #${grp.storeId || grpIdx + 1}`}
+                            </strong>
+                            <span style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8" }}>
+                              {grp.suborderNumber && !String(grp.suborderNumber).includes("STORE-IDEMP")
+                                ? grp.suborderNumber
+                                : `${compactOrderNo}-S0${grpIdx + 1}`}
+                              {grp.courierCode || grp.trackingNumber
+                                ? ` • ${[grp.courierCode, grp.courierService, grp.trackingNumber].filter(Boolean).join(" / ")}`
+                                : ""}
+                            </span>
+                          </div>
+                          <span
+                            style={{
+                              padding: "4px 10px",
+                              borderRadius: "999px",
+                              fontSize: "0.75rem",
+                              fontWeight: 700,
+                              backgroundColor: badgeStyle.bg,
+                              border: `1px solid ${badgeStyle.border}`,
+                              color: badgeStyle.text,
+                            }}
+                          >
+                            {badgeStyle.label}
+                          </span>
+                        </div>
+
+                        {(isException || hasMismatch || hasDataGap) && (
+                          <div
+                            style={{
+                              padding: "10px 12px",
+                              borderRadius: "8px",
+                              backgroundColor: "rgba(254, 111, 5, 0.1)",
+                              border: "1px solid rgba(254, 111, 5, 0.35)",
+                              color: "#fdba74",
+                              fontSize: "0.8rem",
+                              marginBottom: "12px",
+                              lineHeight: 1.45,
+                            }}
+                          >
+                            <strong>
+                              {isException
+                                ? (isIndo ? "⚠ Membutuhkan Rekonsiliasi Pengiriman: " : "⚠ Shipping Reconciliation Required: ")
+                                : hasMismatch
+                                  ? (isIndo ? "⚠ Selisih Status Pengiriman Terdeteksi: " : "⚠ Shipment Status Mismatch: ")
+                                  : (isIndo ? "⚠ Data Resi / Timeline Belum Lengkap: " : "⚠ Tracking Data Gap: ")}
+                            </strong>
+                            <span>
+                              {isException
+                                ? (isIndo
+                                    ? "Status kurir tercatat gagal antar atau retur. Dana penjual ditahan sementara. Silakan pilih putusan rekonsiliasi yang sesuai setelah verifikasi penjual & pembeli."
+                                    : "Courier flagged delivery failure or return. Escrow settlement is paused pending reconciliation.")
+                                : hasMismatch
+                                  ? (isIndo
+                                      ? `Status shipment (${shipStatus}) berbeda dengan fulfillment tersimpan (${grp.fulfillmentStatus}).`
+                                      : `Shipment (${shipStatus}) differs from stored fulfillment (${grp.fulfillmentStatus}).`)
+                                  : (isIndo
+                                      ? "Pengiriman fisik belum dilengkapi nomor resi atau riwayat timeline kurir."
+                                      : "Physical shipment is missing tracking number or timeline.")}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Tracking Timeline */}
+                        <div style={{ marginBottom: "12px" }}>
+                          <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "8px" }}>
+                            {isIndo ? `Riwayat Pelacakan (${events.length})` : `Tracking Events (${events.length})`}
+                          </div>
+                          {events.length > 0 ? (
+                            <div style={{ display: "flex", flexDirection: "column", gap: "8px", paddingLeft: "8px", borderLeft: "2px solid #1e3a5f" }}>
+                              {events.slice(0, 6).map((ev, evIdx) => (
+                                <div key={ev.id || evIdx} style={{ position: "relative", paddingLeft: "10px", fontSize: "0.8rem" }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                    <strong style={{ color: evIdx === 0 ? "#38bdf8" : "#e2e8f0" }}>
+                                      {ev.eventLabel || ev.eventType || "Update"}
+                                    </strong>
+                                    {ev.source && (
+                                      <span
+                                        style={{
+                                          fontSize: "0.68rem",
+                                          padding: "1px 6px",
+                                          borderRadius: "4px",
+                                          backgroundColor: ev.source === "ADMIN" ? "rgba(254,111,5,0.2)" : "rgba(56,189,248,0.15)",
+                                          color: ev.source === "ADMIN" ? "#fdba74" : "#7dd3fc",
+                                          fontWeight: 700,
+                                        }}
+                                      >
+                                        {ev.source}
+                                      </span>
+                                    )}
+                                    <span style={{ color: "#64748b", fontSize: "0.74rem" }}>
+                                      {formatDateFull(ev.occurredAt || ev.createdAt)}
+                                    </span>
+                                  </div>
+                                  {ev.eventDescription && (
+                                    <p style={{ margin: "2px 0 0", color: "#94a3b8", fontSize: "0.78rem", lineHeight: 1.4 }}>
+                                      {ev.eventDescription}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p style={{ margin: 0, fontSize: "0.78rem", color: "#64748b", fontStyle: "italic" }}>
+                              {isIndo ? "Belum ada riwayat kejadian pengiriman tercatat." : "No tracking timeline events recorded yet."}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Admin Reconciliation Buttons */}
+                        {!grp.isNonPhysicalSuborder &&
+                          (canReconcileDelivered || canFlagFailed || canReDispatch || canMarkReturned || canCancelException) && (
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", paddingTop: "10px", borderTop: "1px solid #1e293b" }}>
+                              {canReconcileDelivered && (
+                                <button
+                                  type="button"
+                                  className="tpsodp2026-btn-accent"
+                                  style={{
+                                    backgroundColor: "#16a34a",
+                                    borderColor: "#16a34a",
+                                    color: "#ffffff",
+                                    padding: "6px 12px",
+                                    fontSize: "0.78rem",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                  }}
+                                  onClick={() => handleOpenShipReconcileModal(grp, "DELIVERED")}
+                                >
+                                  <CheckCircle2 size={14} />
+                                  <span>{isIndo ? "Reconcile: Sudah Diterima" : "Reconcile Delivered"}</span>
+                                </button>
+                              )}
+
+                              {canReDispatch && (
+                                <button
+                                  type="button"
+                                  className="tpsodp2026-btn-accent"
+                                  style={{
+                                    backgroundColor: "#034c85",
+                                    borderColor: "#38bdf8",
+                                    color: "#ffffff",
+                                    padding: "6px 12px",
+                                    fontSize: "0.78rem",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                  }}
+                                  onClick={() => handleOpenShipReconcileModal(grp, "SHIPPED")}
+                                >
+                                  <RotateCcw size={14} />
+                                  <span>{isIndo ? "Reconcile: Kirim Ulang" : "Re-dispatch"}</span>
+                                </button>
+                              )}
+
+                              {canFlagFailed && (
+                                <button
+                                  type="button"
+                                  className="tpsodp2026-btn-outline"
+                                  style={{
+                                    borderColor: "#fe6f05",
+                                    color: "#fe6f05",
+                                    padding: "6px 12px",
+                                    fontSize: "0.78rem",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                  }}
+                                  onClick={() => handleOpenShipReconcileModal(grp, "FAILED_DELIVERY")}
+                                >
+                                  <AlertTriangle size={14} />
+                                  <span>{isIndo ? "Tandai Gagal Antar" : "Mark Failed Delivery"}</span>
+                                </button>
+                              )}
+
+                              {canMarkReturned && (
+                                <button
+                                  type="button"
+                                  className="tpsodp2026-btn-outline"
+                                  style={{
+                                    borderColor: "#f59e0b",
+                                    color: "#fbbf24",
+                                    padding: "6px 12px",
+                                    fontSize: "0.78rem",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                  }}
+                                  onClick={() => handleOpenShipReconcileModal(grp, "RETURNED")}
+                                >
+                                  <RotateCcw size={14} />
+                                  <span>{isIndo ? "Tandai Retur ke Toko" : "Mark Returned"}</span>
+                                </button>
+                              )}
+
+                              {canCancelException && (
+                                <button
+                                  type="button"
+                                  className="tpsodp2026-btn-outline"
+                                  style={{
+                                    borderColor: "#ef4444",
+                                    color: "#f87171",
+                                    padding: "6px 12px",
+                                    fontSize: "0.78rem",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "5px",
+                                  }}
+                                  onClick={() => handleOpenShipReconcileModal(grp, "CANCELLED")}
+                                >
+                                  <X size={14} />
+                                  <span>{isIndo ? "Batalkan & Refund" : "Cancel & Refund"}</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Notes Section (if customer note exists) */}
             {order?.notes || order?.customerNote ? (
               <section className="tpsodp2026-card">
@@ -1269,6 +1671,138 @@ export default function AdminOrderDetail2026View({
                   ) : (
                     isIndo ? "Tolak & Lepas Dana ke Toko" : "Reject & Release"
                   )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Shipping Reconciliation Decision Modal */}
+        {showShipReconcileModal && (
+          <div
+            onClick={() => setShowShipReconcileModal(false)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "rgba(0, 0, 0, 0.75)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 9999,
+              padding: "16px",
+            }}
+          >
+            <div
+              className="tpsodp2026-card"
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxWidth: "520px",
+                width: "100%",
+                backgroundColor: "#0d1b2e",
+                border: "1px solid #1e293b",
+                borderRadius: "12px",
+                boxShadow: "0 20px 40px rgba(0,0,0,0.5)",
+                color: "#f8fafc",
+                padding: "20px",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <Truck size={20} style={{ color: "#fe6f05" }} />
+                  <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 700, color: "#f8fafc" }}>
+                    {isIndo
+                      ? `Rekonsiliasi Pengiriman → ${shipReconcileTargetStatus}`
+                      : `Shipping Reconciliation → ${shipReconcileTargetStatus}`}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowShipReconcileModal(false)}
+                  style={{ background: "none", border: "none", color: "#94a3b8", cursor: "pointer" }}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  padding: "10px 14px",
+                  borderRadius: "8px",
+                  backgroundColor: "rgba(3, 76, 133, 0.2)",
+                  border: "1px solid rgba(56, 189, 248, 0.3)",
+                  color: "#cbd5e1",
+                  fontSize: "0.84rem",
+                  marginBottom: "14px",
+                  lineHeight: 1.5,
+                }}
+              >
+                {isIndo
+                  ? `Tindakan ini akan menyinkronkan status pengiriman toko ${shipReconcileGroup?.storeName || ""} ke "${shipReconcileTargetStatus}", mencatat log audit pelacakan resmi Admin, serta mengirim notifikasi pembaruan ke Pembeli.`
+                  : `This will synchronize shipment status for ${shipReconcileGroup?.storeName || "store"} to "${shipReconcileTargetStatus}", append an official Admin tracking event, and notify the buyer.`}
+              </div>
+
+              {shipReconcileError && (
+                <div
+                  style={{
+                    padding: "8px 12px",
+                    backgroundColor: "rgba(239, 68, 68, 0.15)",
+                    border: "1px solid #ef4444",
+                    borderRadius: "6px",
+                    color: "#fca5a5",
+                    fontSize: "0.82rem",
+                    marginBottom: "12px",
+                  }}
+                >
+                  {shipReconcileError}
+                </div>
+              )}
+
+              <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, color: "#cbd5e1", marginBottom: "6px" }}>
+                {isIndo ? "Alasan & Catatan Rekonsiliasi (min. 8 karakter) *:" : "Official Reconciliation Reason (min 8 chars) *:"}
+              </label>
+              <textarea
+                value={shipReconcileReason}
+                onChange={(e) => setShipReconcileReason(e.target.value)}
+                rows={3}
+                style={{
+                  width: "100%",
+                  padding: "10px 12px",
+                  borderRadius: "8px",
+                  backgroundColor: "#0b1526",
+                  border: "1px solid #334155",
+                  color: "#f8fafc",
+                  fontSize: "0.85rem",
+                  marginBottom: "16px",
+                  resize: "vertical",
+                  boxSizing: "border-box",
+                }}
+              />
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+                <button
+                  type="button"
+                  className="tpsodp2026-btn-outline"
+                  onClick={() => setShowShipReconcileModal(false)}
+                  disabled={isSubmittingShipReconcile}
+                >
+                  {isIndo ? "Batal" : "Cancel"}
+                </button>
+                <button
+                  type="button"
+                  className="tpsodp2026-btn-accent"
+                  style={{
+                    backgroundColor: "#fe6f05",
+                    borderColor: "#fe6f05",
+                    color: "#ffffff",
+                  }}
+                  onClick={handleShipReconcileSubmit}
+                  disabled={isSubmittingShipReconcile || shipReconcileReason.trim().length < 8}
+                >
+                  {isSubmittingShipReconcile
+                    ? (isIndo ? "Menyimpan..." : "Saving...")
+                    : (isIndo ? "Terapkan Rekonsiliasi" : "Apply Reconciliation")}
                 </button>
               </div>
             </div>

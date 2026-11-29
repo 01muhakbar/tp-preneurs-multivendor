@@ -27,11 +27,15 @@ const buildMeta = (code, label, description, tone, input) => {
 export const buildWithdrawalEligibilityMeta = (input) => {
     const paymentStatus = toUpper(input.paymentStatus, "UNPAID");
     const fulfillmentStatus = toUpper(input.fulfillmentStatus, "UNFULFILLED");
+    const shippingStatus = toUpper(input.shippingStatus, "");
     const orderStatus = toLower(input.orderStatus, "pending");
     const returnStatus = toUpper(input.returnStatus, "NONE");
     // Check active return / refund requests first
     if (["RETURN_REQUESTED", "RETURN_DISPUTED"].includes(returnStatus)) {
         return buildMeta("BLOCKED", "Komplain Pengembalian Aktif", "Suborder ini sedang dalam proses sengketa pengembalian barang/dana. Saldo ditahan sementara hingga sengketa selesai.", "red", input);
+    }
+    if (["FAILED_DELIVERY", "RETURNED"].includes(shippingStatus)) {
+        return buildMeta("BLOCKED", "Kendala Pengiriman / Rekonsiliasi", "Suborder ini sedang mengalami kendala pengiriman ekspedisi (gagal antar / retur). Saldo ditahan sementara hingga rekonsiliasi pengiriman selesai.", "amber", input);
     }
     if (returnStatus === "RETURN_APPROVED") {
         return buildMeta("BLOCKED", "Pengembalian Disetujui", "Pengembalian telah disetujui. Saldo ditahan untuk penyelesaian pengembalian dana pembeli.", "amber", input);

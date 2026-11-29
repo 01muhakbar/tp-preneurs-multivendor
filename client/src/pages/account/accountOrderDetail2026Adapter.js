@@ -1524,6 +1524,12 @@ export const normalizeOrderDetailFor2026 = ({ order, payment, isIndo = false, is
   };
 
   const isReturnActive = returnDispute.isActive;
+  const shippingStatusCode = String(
+    shipmentStatus?.code || source.shippingStatus || primaryShipment?.status || ""
+  ).toUpperCase();
+  const isFailedDelivery = shippingStatusCode === "FAILED_DELIVERY";
+  const isReturnedShipment = shippingStatusCode === "RETURNED";
+  const isShippingException = isFailedDelivery || isReturnedShipment;
 
   let finalBannerTitle = isDigitalOrder && isPaid
     ? (isIndo ? "Pesanan Selesai • File Siap Diunduh" : "Order Completed • Digital Files Ready")
@@ -1565,6 +1571,18 @@ export const normalizeOrderDetailFor2026 = ({ order, payment, isIndo = false, is
       ? "Hasil mediasi admin: Pengembalian ditolak dan transaksi dinyatakan selesai."
       : "Admin mediation result: Return rejected and order completed.";
     finalBannerTone = "red";
+  } else if (isFailedDelivery) {
+    finalBannerTitle = isIndo ? "Kurir Mengalami Kendala Pengantaran" : "Courier Delivery Attempt Issue";
+    finalBannerSubnote = isIndo
+      ? "Penjual & Admin TP Preneurs sedang membantu koordinasi antar ulang. Dana Anda 100% aman dan masa garansi diperpanjang."
+      : "Seller & TP Preneurs Admin are coordinating re-delivery. Your payment is 100% protected.";
+    finalBannerTone = "amber";
+  } else if (isReturnedShipment) {
+    finalBannerTitle = isIndo ? "Paket Dikembalikan ke Penjual (Proses Rekonsiliasi)" : "Package Returned to Seller (Reconciling)";
+    finalBannerSubnote = isIndo
+      ? "Paket dikembalikan pihak ekspedisi ke toko. Tim Admin sedang memproses rekonsiliasi pengiriman & dana Anda."
+      : "Package returned to seller. Admin is reconciling shipment and funds.";
+    finalBannerTone = "amber";
   }
 
   const resolvedBannerTitle = finalBannerTitle;
@@ -1613,12 +1631,15 @@ export const normalizeOrderDetailFor2026 = ({ order, payment, isIndo = false, is
       subnote: resolvedBannerSubnote,
       isDelivered: isDigitalOrder ? isPaid : isDelivered,
       isCompleted: isDigitalOrder ? isPaid : isCompleted,
-      canConfirmReceipt: isPaid && isDelivered && !isCompleted && !isReturnActive,
+      canConfirmReceipt: isPaid && (isDelivered || isFailedDelivery) && !isCompleted && !isReturnActive,
       isShipping: isDigitalOrder ? false : isShipping,
       isPacking: isDigitalOrder ? false : isPacking,
       isUnpaid,
       isCancelled,
       isReturnActive,
+      isShippingException,
+      isFailedDelivery,
+      isReturnedShipment,
     },
     returnPolicy,
     shippingInfo: {
@@ -1634,6 +1655,10 @@ export const normalizeOrderDetailFor2026 = ({ order, payment, isIndo = false, is
       isShipping: isDigitalOrder ? false : isShipping,
       isUnpaid,
       isCancelled,
+      isShippingException,
+      isFailedDelivery,
+      isReturnedShipment,
+      shippingStatusCode,
       isDigital: isDigitalOrder,
       isDigitalOrder,
       hasTracking: Boolean(!isDigitalOrder && !isUnpaid && !isCancelled && (trackingUrl || publicTrackingPath || timeline.length)),

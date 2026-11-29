@@ -2606,7 +2606,7 @@ router.post("/orders/my/:id/confirm-receipt", protect, async (req, res, next) =>
         }, {
             where: {
                 orderId,
-                status: { [Op.ne]: "CANCELLED" },
+                status: { [Op.notIn]: ["CANCELLED", "RETURNED"] },
             },
         });
         // 4. Record tracking event if shipment exists

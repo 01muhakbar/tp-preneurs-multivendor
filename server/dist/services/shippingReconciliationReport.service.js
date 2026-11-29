@@ -1,5 +1,5 @@
 import { Op } from "sequelize";
-import { Order, Shipment, Store, Suborder, TrackingEvent } from "../models/index.js";
+import { Order, Shipment, Store, Suborder, SuborderItem, TrackingEvent } from "../models/index.js";
 import { buildOrderShippingReadModel } from "./orderShippingReadModel.service.js";
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
@@ -95,13 +95,37 @@ const buildReconciliationItem = (input) => {
     if (mixedOutcome.isMixed) {
         categories.push(buildCategory("mixedShipmentOutcome", `Parent split statuses: ${mixedOutcome.summary || "mixed"}.`));
     }
+    const suborderItems = Array.isArray(suborder?.items) ? suborder.items : [];
+    const isNonPhysicalSuborder = suborderItems.length > 0 &&
+        suborderItems.every((item) => {
+            const type = String(getAttr(item, "productTypeSnapshot") || "physical")
+                .trim()
+                .toLowerCase();
+            return type === "digital" || type === "service";
+        });
+    const suborderPaymentStatus = toUpper(getAttr(suborder, "paymentStatus"), "UNPAID");
+    const orderPaymentStatus = toUpper(getAttr(order, "paymentStatus"), "UNPAID");
+    const isPaidOrder = orderPaymentStatus === "PAID" || suborderPaymentStatus === "PAID";
+    const hasShippingActivity = Boolean(suborderSummary?.trackingNumber) ||
+        Boolean(suborderSummary?.courierCode) ||
+        trackingEvents.some((ev) => [
+            "PACKED",
+            "SHIPPED",
+            "IN_TRANSIT",
+            "OUT_FOR_DELIVERY",
+            "FAILED_DELIVERY",
+            "RETURNED",
+            "DELIVERED",
+        ].includes(toUpper(getAttr(ev, "eventType"), "")));
     if (shipmentStatus === "FAILED_DELIVERY") {
         categories.push(buildCategory("activeShippingException", "Shipment is in failed delivery and still needs operational follow-up."));
     }
-    if (shipmentStatus === "RETURNED" || shipmentStatus === "CANCELLED") {
+    if (shipmentStatus === "RETURNED" ||
+        (shipmentStatus === "CANCELLED" && (isPaidOrder || hasShippingActivity))) {
         categories.push(buildCategory("finalShippingException", "Shipment is closed in an exception lane."));
     }
-    if (suborderSummary?.missingTrackingTimeline || suborderSummary?.incompleteTrackingData) {
+    if (!isNonPhysicalSuborder &&
+        (suborderSummary?.missingTrackingTimeline || suborderSummary?.incompleteTrackingData)) {
         categories.push(buildCategory("trackingDataIncomplete", suborderSummary?.missingTrackingTimeline
             ? "Shipment has an operational status but missing timeline."
             : "Shipment is missing courier or tracking data."));
@@ -113,16 +137,21 @@ const buildReconciliationItem = (input) => {
     if (categories.length === 0)
         return null;
     const invoiceNo = normalizeText(getAttr(order, "invoiceNo"));
+    const courierCode = normalizeText(suborderSummary?.courierCode) || null;
+    const courierService = normalizeText(suborderSummary?.courierService) || null;
+    const trackingNumber = normalizeText(suborderSummary?.trackingNumber) || null;
+    const trackingUrl = normalizeText(suborderSummary?.trackingUrl) || null;
     return {
         orderId: toNumber(getAttr(order, "id"), 0) || null,
         invoiceNo,
         orderStatus: normalizeText(getAttr(order, "status")) || null,
-        orderPaymentStatus: toUpper(getAttr(order, "paymentStatus"), "UNPAID"),
+        orderPaymentStatus,
         checkoutMode: toUpper(getAttr(order, "checkoutMode"), "LEGACY"),
         orderUpdatedAt: getAttr(order, "updatedAt") || null,
         orderDetailHref: invoiceNo ? `/admin/orders/${encodeURIComponent(invoiceNo)}` : null,
         suborderId: toNumber(getAttr(suborder, "id"), 0) || null,
         suborderNumber: normalizeText(getAttr(suborder, "suborderNumber")) || null,
+        isNonPhysicalSuborder,
         store: {
             id: toNumber(getAttr(suborder, "storeId"), 0) || null,
             name: normalizeText(suborderSummary?.storeName) || null,
@@ -139,7 +168,17 @@ const buildReconciliationItem = (input) => {
             : null,
         usedLegacyFallback: Boolean(suborderSummary?.usedLegacyFallback),
         hasPersistedShipment: Boolean(suborderSummary?.hasPersistedShipment),
+        courier: courierCode,
+        courierCode,
+        courierService,
+        trackingNumber,
+        trackingUrl,
         tracking: {
+            courier: courierCode,
+            courierCode,
+            courierService,
+            trackingNumber,
+            trackingUrl,
             latestEvent: suborderSummary?.latestTrackingEvent || null,
             eventCount: toNumber(suborderSummary?.trackingEventCount, 0),
             missingTimeline: Boolean(suborderSummary?.missingTrackingTimeline),
@@ -196,6 +235,12 @@ export const listAdminShippingReconciliationReport = async (query) => {
                         model: Store,
                         as: "store",
                         attributes: ["id", "name", "slug"],
+                        required: false,
+                    },
+                    {
+                        model: SuborderItem,
+                        as: "items",
+                        attributes: ["id", "productTypeSnapshot"],
                         required: false,
                     },
                     {

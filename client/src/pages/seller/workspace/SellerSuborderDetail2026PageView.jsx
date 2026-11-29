@@ -760,6 +760,10 @@ export default function SellerSuborderDetail2026PageView({
   const isToPack = bucket === "to_pack";
   const isShipped = bucket === "shipping" || fulfillmentCode === "SHIPPED";
   const isDelivered = bucket === "completed" || fulfillmentCode === "DELIVERED";
+  const shippingStatusCode = String(order?.shippingStatusCode || "").toUpperCase();
+  const isFailedDelivery = shippingStatusCode === "FAILED_DELIVERY";
+  const isReturnedPackage = shippingStatusCode === "RETURNED";
+  const isShippingException = isFailedDelivery || isReturnedPackage;
 
   const rawTrackingNumber = String(order.shipping?.trackingNo || "").trim();
   const hasRecordedTracking = Boolean(
@@ -772,7 +776,7 @@ export default function SellerSuborderDetail2026PageView({
   const canEditShipping =
     isToPack ||
     (!isShipped && !isDelivered && isPaid) ||
-    (isShipped && !isDelivered && (!hasRecordedTracking || isEditingShipping));
+    ((isShipped || isFailedDelivery) && !isDelivered && (!hasRecordedTracking || isEditingShipping));
 
   const catalogCalculatedWeight = Number(order.package?.calculatedWeight ?? order.package?.weight ?? 0);
   const draftWeightRaw = fulfillmentDraft.packageWeight ?? fulfillmentDraft.totalWeight;
@@ -1208,6 +1212,108 @@ export default function SellerSuborderDetail2026PageView({
                 </button>
               </div>
             )}
+          </div>
+        </section>
+      )}
+
+      {/* Shipping Exception & Reconciliation Card for Seller */}
+      {isShippingException && !order.isNonPhysicalOrder && (
+        <section
+          className="tpsodp2026-card"
+          style={{
+            marginBottom: "18px",
+            borderLeft: isReturnedPackage ? "4px solid #ef4444" : "4px solid #fe6f05",
+            backgroundColor: isReturnedPackage ? "rgba(239, 68, 68, 0.06)" : "rgba(254, 111, 5, 0.07)",
+          }}
+        >
+          <header className="tpsodp2026-card__header" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <div className="tpsodp2026-card__header-title">
+              <AlertTriangle size={18} style={{ color: isReturnedPackage ? "#ef4444" : "#fe6f05" }} />
+              <h2>
+                {isReturnedPackage
+                  ? (isIndo ? "Rekonsiliasi Pengiriman: Paket Retur ke Toko" : "Shipping Reconciliation: Package Returned")
+                  : (isIndo ? "Rekonsiliasi Pengiriman: Kendala Pengantaran Kurir" : "Shipping Reconciliation: Delivery Exception")}
+              </h2>
+            </div>
+            <span className={`tpsodp2026-pill tpsodp2026-pill--${isReturnedPackage ? "red" : "amber"}`}>
+              <span className="tpsodp2026-pill__dot" />
+              {isReturnedPackage
+                ? (isIndo ? "Paket Retur" : "Returned")
+                : (isIndo ? "Gagal Antar" : "Failed Delivery")}
+            </span>
+          </header>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "0.86rem" }}>
+            <p style={{ margin: 0, color: "#cbd5e1", lineHeight: 1.55 }}>
+              {isReturnedPackage
+                ? (isIndo
+                    ? "Ekspedisi mengembalikan paket ke alamat toko Anda. Tim Admin TP Preneurs sedang meninjau rekonsiliasi pengiriman ini untuk penyelesaian adil antara penjual dan pembeli."
+                    : "Courier returned the package to your store. Platform Admin is reviewing reconciliation.")
+                : (isIndo
+                    ? "Ekspedisi mencatat kendala pengantaran pada alamat tujuan. Silakan hubungi pembeli melalui WhatsApp untuk mencocokkan patokan alamat, lalu perbarui resi untuk pengiriman ulang atau tandai retur jika paket kembali."
+                    : "Courier reported a delivery exception. Contact the buyer via WhatsApp to confirm landmark/address, then update tracking to re-dispatch or mark returned.")}
+            </p>
+
+            {order.withdrawalEligibility?.code === "BLOCKED" && (
+              <div
+                style={{
+                  padding: "9px 12px",
+                  borderRadius: "8px",
+                  backgroundColor: "rgba(3, 76, 133, 0.25)",
+                  border: "1px solid rgba(56, 189, 248, 0.3)",
+                  color: "#93c5fd",
+                  fontSize: "0.8rem",
+                }}
+              >
+                <strong>{isIndo ? "Status Saldo Escrow: " : "Escrow Status: "}</strong>
+                <span>{order.withdrawalEligibility.description}</span>
+              </div>
+            )}
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", paddingTop: "8px", borderTop: "1px solid #1e293b" }}>
+              <button
+                type="button"
+                className="tpsodp2026-btn-outline"
+                style={{ borderColor: "#22c55e", color: "#22c55e", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                onClick={() => onMessageBuyer?.(order.customer)}
+              >
+                <MessageCircle size={15} />
+                <span>{isIndo ? "Hubungi Pembeli (WhatsApp)" : "Contact Buyer (WhatsApp)"}</span>
+              </button>
+
+              {isFailedDelivery && (
+                <>
+                  <button
+                    type="button"
+                    className="tpsodp2026-btn-accent"
+                    style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                    onClick={() => {
+                      setIsEditingShipping(true);
+                      setTimeout(() => {
+                        trackingInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                        trackingInputRef.current?.focus();
+                      }, 80);
+                    }}
+                  >
+                    <RotateCcw size={15} />
+                    <span>{isIndo ? "Perbarui Resi & Kirim Ulang" : "Update Tracking & Re-dispatch"}</span>
+                  </button>
+
+                  {order.actions?.canMarkReturned && (
+                    <button
+                      type="button"
+                      className="tpsodp2026-btn-outline"
+                      style={{ borderColor: "#ef4444", color: "#f87171", display: "inline-flex", alignItems: "center", gap: "6px" }}
+                      disabled={isUpdating}
+                      onClick={() => onRunAction?.("MARK_RETURNED")}
+                    >
+                      <Package size={15} />
+                      <span>{isIndo ? "Tandai Paket Retur Diterima" : "Confirm Returned Package"}</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </section>
       )}
@@ -1770,7 +1876,7 @@ export default function SellerSuborderDetail2026PageView({
                 </>
               )}
 
-              {isShipped && (
+              {(isShipped || isFailedDelivery) && (
                 <>
                   {canEditShipping && (
                     <button
@@ -1778,10 +1884,10 @@ export default function SellerSuborderDetail2026PageView({
                       className="tpsodp2026-btn-accent"
                       onClick={() => handleActionClick("UPDATE_TRACKING")}
                       disabled={isUpdating}
-                      title={t.saveShipping}
+                      title={isFailedDelivery ? (isIndo ? "Simpan Resi & Kirim Ulang" : "Save Tracking & Re-dispatch") : t.saveShipping}
                     >
                       <Truck size={16} />
-                      <span>{t.saveShipping}</span>
+                      <span>{isFailedDelivery ? (isIndo ? "Simpan Resi & Kirim Ulang" : "Re-dispatch") : t.saveShipping}</span>
                     </button>
                   )}
                   {hasRecordedTracking && !isEditingShipping && (
@@ -1806,16 +1912,33 @@ export default function SellerSuborderDetail2026PageView({
                       <span>{t.cancelEditShipping}</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="tpsodp2026-btn-primary"
-                    onClick={() => handleActionClick("MARK_DELIVERED")}
-                    disabled={isUpdating}
-                    title={t.btnMarkDelivered}
-                  >
-                    <CheckCircle2 size={16} />
-                    <span>{t.btnMarkDelivered}</span>
-                  </button>
+                  {isShipped && !isShippingException && (
+                    <>
+                      <button
+                        type="button"
+                        className="tpsodp2026-btn-primary"
+                        onClick={() => handleActionClick("MARK_DELIVERED")}
+                        disabled={isUpdating}
+                        title={t.btnMarkDelivered}
+                      >
+                        <CheckCircle2 size={16} />
+                        <span>{t.btnMarkDelivered}</span>
+                      </button>
+                      {order.actions?.canMarkFailedDelivery && (
+                        <button
+                          type="button"
+                          className="tpsodp2026-btn-outline"
+                          style={{ borderColor: "#fe6f05", color: "#fe6f05" }}
+                          onClick={() => onRunAction?.("MARK_FAILED_DELIVERY")}
+                          disabled={isUpdating}
+                          title={isIndo ? "Laporkan Kendala Pengantaran Kurir" : "Report Delivery Failure"}
+                        >
+                          <AlertTriangle size={15} />
+                          <span>{isIndo ? "Laporkan Kendala Kurir" : "Report Delivery Issue"}</span>
+                        </button>
+                      )}
+                    </>
+                  )}
                 </>
               )}
             </div>

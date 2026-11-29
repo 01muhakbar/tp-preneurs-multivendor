@@ -111,6 +111,7 @@ export const calculateWithdrawalBalance = async (storeIdInput, options = {}) => 
         return buildWithdrawalEligibilityMeta({
             paymentStatus: getAttr(suborder, "paymentStatus"),
             fulfillmentStatus: getAttr(suborder, "fulfillmentStatus"),
+            shippingStatus: getAttr(shipment, "status"),
             returnStatus: getAttr(suborder, "returnStatus"),
             orderStatus: getAttr(parentOrder, "status"),
             totalAmount: getAttr(suborder, "totalAmount"),

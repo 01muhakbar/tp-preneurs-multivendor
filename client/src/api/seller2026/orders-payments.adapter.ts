@@ -104,6 +104,21 @@ export type Seller2026SuborderDetailViewModel = {
     fulfillmentStatus?: string;
     paymentStatus: string;
     shippingStatus: string;
+    shippingStatusCode?: string;
+    returnStatus?: string;
+    returnReason?: string | null;
+    returnNotes?: string | null;
+    returnSolutionType?: string | null;
+    returnBankDetails?: string | null;
+    returnRequestedAt?: string | null;
+    returnSellerNotes?: string | null;
+    returnSellerRespondedAt?: string | null;
+    returnAdminNotes?: string | null;
+    returnAdminDecidedAt?: string | null;
+    withdrawalEligibility?: any;
+    trackingEventCount?: number;
+    missingTrackingTimeline?: boolean;
+    incompleteTrackingData?: boolean;
     orderDate: string | null;
     channel?: string;
     fulfillmentActions: Seller2026FulfillmentActionViewModel[];
@@ -167,6 +182,8 @@ export type Seller2026SuborderDetailViewModel = {
   timeline: Array<{
     id: string | number;
     label: string;
+    eventType?: string;
+    source?: string;
     description?: string;
     createdAt: string | null;
   }>;
@@ -701,6 +718,21 @@ export function adaptSeller2026SuborderDetail(value: unknown): Seller2026Suborde
       fulfillmentStatus: rawFulfillmentStatus,
       paymentStatus: rawPaymentStatus,
       shippingStatus: text(detailShippingMeta.label ?? detail.shippingStatus, "Needs review"),
+      shippingStatusCode: text(detail.shippingStatus ?? activeShipment?.status ?? rawFulfillmentStatus).toUpperCase(),
+      returnStatus: text(detail.returnStatus, "NONE").toUpperCase(),
+      returnReason: text(detail.returnReason) || null,
+      returnNotes: text(detail.returnNotes) || null,
+      returnSolutionType: text(detail.returnSolutionType) || null,
+      returnBankDetails: text(detail.returnBankDetails) || null,
+      returnRequestedAt: text(detail.returnRequestedAt) || null,
+      returnSellerNotes: text(detail.returnSellerNotes) || null,
+      returnSellerRespondedAt: text(detail.returnSellerRespondedAt) || null,
+      returnAdminNotes: text(detail.returnAdminNotes) || null,
+      returnAdminDecidedAt: text(detail.returnAdminDecidedAt) || null,
+      withdrawalEligibility: detail.withdrawalEligibility || null,
+      trackingEventCount: number(detail.trackingEventCount, trackingEvents.length),
+      missingTrackingTimeline: Boolean(detail.missingTrackingTimeline),
+      incompleteTrackingData: Boolean(detail.incompleteTrackingData),
       orderDate: text(detail.createdAt ?? order.createdAt) || "Recently",
       channel: text(order.checkoutMode ?? detail.checkoutMode) || undefined,
       fulfillmentActions: readFulfillmentActions(detail),
@@ -762,9 +794,11 @@ export function adaptSeller2026SuborderDetail(value: unknown): Seller2026Suborde
       const event = object(item);
       return {
         id: idValue(event.id, index),
-        label: text(event.status ?? event.label, "Shipment update"),
-        description: text(event.description) || undefined,
-        createdAt: text(event.createdAt ?? event.timestamp) || null,
+        label: text(event.eventLabel ?? event.status ?? event.label, "Shipment update"),
+        eventType: text(event.eventType) || undefined,
+        source: text(event.source) || undefined,
+        description: text(event.eventDescription ?? event.description) || undefined,
+        createdAt: text(event.occurredAt ?? event.createdAt ?? event.timestamp) || null,
       };
     }),
     internalNotes: text(detail.internalNotes) || null,

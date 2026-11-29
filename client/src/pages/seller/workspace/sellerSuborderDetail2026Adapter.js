@@ -648,6 +648,8 @@ export const normalizeSellerSuborderDetailFor2026 = ({ suborder, routes = {}, is
   const markPackedAction = findAction(actions, "MARK_PROCESSING");
   const markShippedAction = findAction(actions, "MARK_SHIPPED");
   const markDeliveredAction = findAction(actions, "MARK_DELIVERED");
+  const markFailedDeliveryAction = findAction(actions, "MARK_FAILED_DELIVERY");
+  const markReturnedAction = findAction(actions, "MARK_RETURNED");
 
   // Robustly extract payment and fulfillment statuses
   const rawPaymentStatus = text(
@@ -658,6 +660,12 @@ export const normalizeSellerSuborderDetailFor2026 = ({ suborder, routes = {}, is
     order.fulfillmentStatus ?? detail.fulfillmentStatus ?? (order.status !== "UNPAID" ? order.status : null),
     "UNFULFILLED"
   ).toUpperCase();
+  const rawShippingStatusCode = text(
+    order.shippingStatusCode ?? detail.shippingStatusCode ?? detail.shippingStatus ?? rawFulfillmentStatus,
+    rawFulfillmentStatus
+  ).toUpperCase();
+  const isShippingException = ["FAILED_DELIVERY", "RETURNED"].includes(rawShippingStatusCode);
+  const withdrawalEligibility = order.withdrawalEligibility ?? detail.withdrawalEligibility ?? null;
   const rawParentOrderStatus = text(detail.orderStatus ?? order.orderStatus ?? detail.order?.status, "").toUpperCase();
 
   const isPaid = isPaymentSettled(rawPaymentStatus);
@@ -800,6 +808,32 @@ export const normalizeSellerSuborderDetailFor2026 = ({ suborder, routes = {}, is
         icon: "check",
         badge: isIndo ? "Refund Selesai" : "Refunded",
         badgeTone: "green",
+      };
+    }
+
+    if (rawShippingStatusCode === "FAILED_DELIVERY") {
+      return {
+        bucket: "warning",
+        title: isIndo ? "Kendala Pengiriman: Kurir Gagal Antar" : "Shipping Exception: Failed Delivery",
+        description: isIndo
+          ? "Kurir mencatat pengiriman gagal / tertunda. Hubungi pembeli via WhatsApp untuk verifikasi patokan alamat, lalu perbarui resi (kirim ulang) atau tandai retur."
+          : "Courier recorded a failed delivery. Verify buyer address via WhatsApp, then re-dispatch or mark returned.",
+        icon: "alert-triangle",
+        badge: isIndo ? "Kendala Kurir" : "Failed Delivery",
+        badgeTone: "amber",
+      };
+    }
+
+    if (rawShippingStatusCode === "RETURNED") {
+      return {
+        bucket: "warning",
+        title: isIndo ? "Paket Dalam Status Retur ke Toko" : "Package Returned to Seller",
+        description: isIndo
+          ? "Paket dikembalikan ekspedisi. Tim Admin akan memproses rekonsiliasi pengiriman atau koordinasi pengembalian dana dengan pembeli."
+          : "Package returned by courier. Platform Admin is overseeing shipping reconciliation.",
+        icon: "alert-triangle",
+        badge: isIndo ? "Paket Retur" : "Returned",
+        badgeTone: "red",
       };
     }
 
@@ -1033,6 +1067,9 @@ export const normalizeSellerSuborderDetailFor2026 = ({ suborder, routes = {}, is
     returnAdminNotes,
     returnAdminDecidedAt,
     returnDispute,
+    shippingStatusCode: rawShippingStatusCode,
+    isShippingException,
+    withdrawalEligibility,
 
     statusBucket: syncStatus.bucket,
     syncStatus,
@@ -1165,6 +1202,13 @@ export const normalizeSellerSuborderDetailFor2026 = ({ suborder, routes = {}, is
         rawFulfillmentStatus === "PACKED",
       canMarkShipped: syncStatus.bucket === "to_pack" || isActionEnabled(markShippedAction),
       canMarkDelivered: syncStatus.bucket === "shipping" || isActionEnabled(markDeliveredAction),
+      canMarkFailedDelivery:
+        (syncStatus.bucket === "shipping" && !isNonPhysicalOrder && !isShippingException) ||
+        isActionEnabled(markFailedDeliveryAction),
+      canMarkReturned:
+        (rawShippingStatusCode === "FAILED_DELIVERY" && !isNonPhysicalOrder) ||
+        isActionEnabled(markReturnedAction),
+      canReDispatch: rawShippingStatusCode === "FAILED_DELIVERY" && !isNonPhysicalOrder,
       markPackedReason: text(
         markPackedAction?.reason,
         isIndo ? "Aksi kemas belum tersedia untuk status ini." : "Mark packed is not available for this status."

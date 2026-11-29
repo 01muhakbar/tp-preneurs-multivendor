@@ -8,6 +8,7 @@ export type WithdrawalEligibilityCode =
 type BuildWithdrawalEligibilityInput = {
   paymentStatus?: unknown;
   fulfillmentStatus?: unknown;
+  shippingStatus?: unknown;
   orderStatus?: unknown;
   totalAmount?: unknown;
   serviceFeeAmount?: unknown;
@@ -58,6 +59,7 @@ const buildMeta = (
 export const buildWithdrawalEligibilityMeta = (input: BuildWithdrawalEligibilityInput) => {
   const paymentStatus = toUpper(input.paymentStatus, "UNPAID");
   const fulfillmentStatus = toUpper(input.fulfillmentStatus, "UNFULFILLED");
+  const shippingStatus = toUpper(input.shippingStatus, "");
   const orderStatus = toLower(input.orderStatus, "pending");
   const returnStatus = toUpper(input.returnStatus, "NONE");
 
@@ -68,6 +70,16 @@ export const buildWithdrawalEligibilityMeta = (input: BuildWithdrawalEligibility
       "Komplain Pengembalian Aktif",
       "Suborder ini sedang dalam proses sengketa pengembalian barang/dana. Saldo ditahan sementara hingga sengketa selesai.",
       "red",
+      input
+    );
+  }
+
+  if (["FAILED_DELIVERY", "RETURNED"].includes(shippingStatus)) {
+    return buildMeta(
+      "BLOCKED",
+      "Kendala Pengiriman / Rekonsiliasi",
+      "Suborder ini sedang mengalami kendala pengiriman ekspedisi (gagal antar / retur). Saldo ditahan sementara hingga rekonsiliasi pengiriman selesai.",
+      "amber",
       input
     );
   }

@@ -165,6 +165,10 @@ export default function OrderDetail() {
           onUpdateStatus={handleUpdateStatus}
           isUpdating={updateMutation.isPending}
           onPrint={handlePrint}
+          onRefreshOrder={() => {
+            qc.invalidateQueries({ queryKey: ["admin", "shipping-reconciliation"] });
+            orderQuery.refetch();
+          }}
           noticeMessage={noticeMessage}
         />
       )}

@@ -1328,6 +1328,7 @@ const serializeListItem = (suborder: any, sellerAccess: any = null) => {
   const withdrawalEligibility = buildWithdrawalEligibilityMeta({
     paymentStatus,
     fulfillmentStatus,
+    shippingStatus: getAttr(suborder?.shipment, "status"),
     orderStatus,
     returnStatus: getAttr(suborder, "returnStatus"),
     totalAmount: getAttr(suborder, "totalAmount"),
@@ -1542,6 +1543,7 @@ const serializeDetail = (suborder: any, sellerAccess: any = null) => {
   const withdrawalEligibility = buildWithdrawalEligibilityMeta({
     paymentStatus,
     fulfillmentStatus,
+    shippingStatus: getAttr(suborder?.shipment, "status"),
     orderStatus,
     returnStatus: getAttr(suborder, "returnStatus"),
     totalAmount: getAttr(suborder, "totalAmount"),

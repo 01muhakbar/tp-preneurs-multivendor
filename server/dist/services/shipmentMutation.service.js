@@ -90,7 +90,14 @@ const SELLER_ACTION_SHIPMENT_STATUS = {
     UPDATE_TRACKING: {
         shipmentStatus: "SHIPPED",
         compatibilityFulfillmentStatus: "SHIPPED",
-        allowedFrom: ["READY_TO_FULFILL", "PACKED", "SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY"],
+        allowedFrom: [
+            "READY_TO_FULFILL",
+            "PACKED",
+            "SHIPPED",
+            "IN_TRANSIT",
+            "OUT_FOR_DELIVERY",
+            "FAILED_DELIVERY",
+        ],
         eventType: "TRACKING_UPDATED",
         eventLabel: "Tracking Updated",
         eventDescription: "Seller updated courier shipping information and tracking number.",
@@ -132,33 +139,40 @@ const SELLER_ACTION_SHIPMENT_STATUS = {
     },
 };
 const ADMIN_CORRECTION_SHIPMENT_STATUS = {
+    FAILED_DELIVERY: {
+        shipmentStatus: "FAILED_DELIVERY",
+        compatibilityFulfillmentStatus: "SHIPPED",
+        allowedFrom: ["SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY"],
+        eventLabel: "Delivery Failed",
+        eventDescription: "Admin flagged this shipment with a delivery exception for follow-up.",
+    },
     RETURNED: {
         shipmentStatus: "RETURNED",
         compatibilityFulfillmentStatus: "SHIPPED",
-        allowedFrom: ["FAILED_DELIVERY"],
+        allowedFrom: ["FAILED_DELIVERY", "SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY"],
         eventLabel: "Returned",
-        eventDescription: "Admin reconciled the failed delivery as a returned shipment.",
+        eventDescription: "Admin reconciled the shipment exception as returned to seller.",
     },
     SHIPPED: {
         shipmentStatus: "SHIPPED",
         compatibilityFulfillmentStatus: "SHIPPED",
-        allowedFrom: ["FAILED_DELIVERY"],
+        allowedFrom: ["FAILED_DELIVERY", "RETURNED"],
         eventLabel: "Re-dispatched",
-        eventDescription: "Admin reconciled the failed delivery as re-dispatched.",
+        eventDescription: "Admin reconciled the shipment exception as re-dispatched.",
     },
     DELIVERED: {
         shipmentStatus: "DELIVERED",
         compatibilityFulfillmentStatus: "DELIVERED",
-        allowedFrom: ["FAILED_DELIVERY"],
+        allowedFrom: ["FAILED_DELIVERY", "SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY"],
         eventLabel: "Delivered",
-        eventDescription: "Admin reconciled the failed delivery as delivered.",
+        eventDescription: "Admin reconciled the shipment as delivered to buyer.",
     },
     CANCELLED: {
         shipmentStatus: "CANCELLED",
         compatibilityFulfillmentStatus: "CANCELLED",
-        allowedFrom: ["RETURNED"],
+        allowedFrom: ["RETURNED", "FAILED_DELIVERY"],
         eventLabel: "Shipment Cancelled",
-        eventDescription: "Admin closed the returned shipment as cancelled.",
+        eventDescription: "Admin closed the exception shipment as cancelled.",
     },
 };
 const normalizeAdminCorrectionReason = (value) => normalizeText(value).replace(/\s+/g, " ").slice(0, 500);

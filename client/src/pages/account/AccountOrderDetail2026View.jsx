@@ -832,6 +832,67 @@ export default function AccountOrderDetail2026View({
               )}
             </div>
           </div>
+
+          {shippingInfo.isShippingException && !isDigitalOrder && (
+            <div
+              style={{
+                marginTop: "12px",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                backgroundColor: "rgba(254, 111, 5, 0.1)",
+                border: "1px solid rgba(254, 111, 5, 0.35)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                fontSize: "0.82rem",
+                lineHeight: 1.5,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "flex-start", gap: "8px", color: "#fe6f05", fontWeight: 700 }}>
+                <ShieldCheck size={16} style={{ marginTop: "2px", flexShrink: 0 }} />
+                <span>
+                  {shippingInfo.isReturnedShipment
+                    ? (isIndo
+                        ? "Paket Retur ke Toko • Dana Anda Aman Dilindungi Proteksi TP"
+                        : "Package Returned to Seller • Payment Protected by TP")
+                    : (isIndo
+                        ? "Kendala Pengantaran Kurir • Masa Garansi Diperpanjang Otomatis"
+                        : "Delivery Issue • TP Warranty Extended Automatically")}
+                </span>
+              </div>
+              <p style={{ margin: 0, color: "#cbd5e1" }}>
+                {shippingInfo.isReturnedShipment
+                  ? (isIndo
+                      ? "Paket sedang atau telah dikembalikan ekspedisi ke toko. Tim Admin TP Preneurs sedang merekonsiliasi pesanan ini untuk proses pengembalian dana atau penjadwalan ulang."
+                      : "Courier returned the package to the seller store. Admin is reconciling refund or re-delivery.")
+                  : (isIndo
+                      ? "Kurir mengalami kendala saat pengantaran ke alamat Anda. Dana tetap aman ditahan platform. Silakan hubungi penjual untuk konfirmasi patokan alamat, atau klik 'Konfirmasi Pesanan Diterima' jika paket sebenarnya sudah Anda terima."
+                      : "Courier encountered a delivery issue. Your payment remains safely held. Contact seller to verify address details, or click 'Confirm Received' if you already have the package.")}
+              </p>
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <a
+                  href={sellerChatUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "5px 10px",
+                    borderRadius: "6px",
+                    backgroundColor: "#034c85",
+                    color: "#ffffff",
+                    fontSize: "0.78rem",
+                    fontWeight: 600,
+                    textDecoration: "none",
+                  }}
+                >
+                  <MessageCircle size={13} />
+                  <span>{isIndo ? "Konfirmasi Alamat ke Penjual (WA)" : "Verify Address with Seller"}</span>
+                </a>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* 3. Alamat Pengiriman */}
@@ -1028,7 +1089,7 @@ export default function AccountOrderDetail2026View({
         </section>
 
         {/* Jaminan & Kebijakan Pengembalian */}
-        {isOrderPaid && (isDelivered || isCompleted) && (
+        {isOrderPaid && (isDelivered || isCompleted || shippingInfo.isShippingException) && (
           <section className="tp-shopee-detail__card tp-shopee-detail__guarantee-card">
             <div className="tp-shopee-detail__guarantee-head">
               <h3 className="tp-shopee-detail__guarantee-title">
@@ -1089,6 +1150,8 @@ export default function AccountOrderDetail2026View({
                     : returnDispute?.returnStatus === "RETURN_REJECTED"
                     ? (isIndo ? "Pengembalian Ditolak" : "Return Rejected")
                     : (isIndo ? "Menunggu Respon Penjual (3 Hari)" : "Awaiting Seller Response")
+                  : shippingInfo.isShippingException
+                  ? (isIndo ? "Garansi Diperpanjang (Rekonsiliasi)" : "Warranty Extended (Reconciling)")
                   : isReturnExpired
                   ? (isIndo ? "Masa Garansi Berakhir" : "Return Window Expired")
                   : (isIndo ? "Proteksi TP Aktif (7 Hari)" : "Active TP Protection (7 Days)")}
@@ -1162,7 +1225,16 @@ export default function AccountOrderDetail2026View({
                     </span>
                   </div>
 
-                  {isReturnExpired ? (
+                  {shippingInfo.isShippingException ? (
+                    <div className="tp-shopee-detail__guarantee-notice">
+                      <ShieldCheck size={14} style={{ color: "#fe6f05", marginTop: "2px", flexShrink: 0 }} />
+                      <span>
+                        {isIndo
+                          ? "Batas waktu penyelesaian otomatis dibekukan (paused) selama proses rekonsiliasi pengiriman berlangsung agar hak Anda sebagai pembeli tetap terlindungi 100%."
+                          : "Automatic completion timer is paused during shipping reconciliation so your buyer protection remains 100% intact."}
+                      </span>
+                    </div>
+                  ) : isReturnExpired ? (
                     <div className="tp-shopee-detail__guarantee-notice tp-shopee-detail__guarantee-notice--expired">
                       <CheckCircle2 size={14} style={{ color: "#64748b", marginTop: "2px", flexShrink: 0 }} />
                       <span>

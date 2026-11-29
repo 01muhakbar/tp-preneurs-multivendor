@@ -1197,6 +1197,13 @@ export default function AdminShippingReconciliationPage() {
 
               <span className="asr2026-spec-label">Updated</span>
               <span className="asr2026-spec-val">{formatDate(selectedRow.updatedAt)}</span>
+
+              {selectedRow.tracking?.latestEvent?.label && (
+                <>
+                  <span className="asr2026-spec-label">Last Event</span>
+                  <span className="asr2026-spec-val">{selectedRow.tracking.latestEvent.label}</span>
+                </>
+              )}
             </div>
 
             <div className="asr2026-drawer-actions">
@@ -1230,16 +1237,56 @@ export default function AdminShippingReconciliationPage() {
                     </button>
                   </div>
                 </>
+              ) : ["SHIPPED", "IN_TRANSIT", "OUT_FOR_DELIVERY"].includes(selectedRow.status) ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleCorrect(selectedRow, "DELIVERED")}
+                    disabled={correctionMutation.isPending}
+                    className="asr2026-btn asr2026-btn--primary"
+                  >
+                    {correctionMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                    Reconcile Delivered
+                  </button>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => handleCorrect(selectedRow, "FAILED_DELIVERY")}
+                      disabled={correctionMutation.isPending}
+                      className="asr2026-btn asr2026-btn--sm"
+                    >
+                      Flag Failed
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCorrect(selectedRow, "RETURNED")}
+                      disabled={correctionMutation.isPending}
+                      className="asr2026-btn asr2026-btn--sm"
+                    >
+                      Returned
+                    </button>
+                  </div>
+                </>
               ) : selectedRow.status === "RETURNED" ? (
-                <button
-                  type="button"
-                  onClick={() => handleCorrect(selectedRow, "CANCELLED")}
-                  disabled={correctionMutation.isPending}
-                  className="asr2026-btn asr2026-btn--primary"
-                >
-                  {correctionMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
-                  Reconcile Cancelled
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleCorrect(selectedRow, "CANCELLED")}
+                    disabled={correctionMutation.isPending}
+                    className="asr2026-btn asr2026-btn--primary"
+                  >
+                    {correctionMutation.isPending ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+                    Reconcile Cancelled
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCorrect(selectedRow, "SHIPPED")}
+                    disabled={correctionMutation.isPending}
+                    className="asr2026-btn asr2026-btn--sm"
+                  >
+                    Re-dispatch (In Transit)
+                  </button>
+                </>
               ) : getCorrectionTarget(selectedRow) ? (
                 <button
                   type="button"

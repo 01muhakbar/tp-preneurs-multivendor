@@ -3016,7 +3016,7 @@ router.post(
         {
           where: {
             orderId,
-            status: { [Op.ne]: "CANCELLED" },
+            status: { [Op.notIn]: ["CANCELLED", "RETURNED"] },
           },
         }
       );

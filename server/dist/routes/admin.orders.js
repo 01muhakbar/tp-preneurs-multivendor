@@ -912,9 +912,11 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
         const paymentMethod = normalizeMethodOutput(paymentMethodRaw);
         const paymentMethodLabel = resolveAdminPaymentMethodLabel(paymentMethodRaw, paymentCode);
         const fulfillmentStatus = normalizeSuborderFulfillmentStatus(getAttr(suborder, "fulfillmentStatus"));
+        const shippingSummary = shippingReadModel.suborders.get(Number(getAttr(suborder, "id") || 0)) ?? null;
         const withdrawalEligibility = buildWithdrawalEligibilityMeta({
             paymentStatus,
             fulfillmentStatus,
+            shippingStatus: shippingSummary?.shippingStatus,
             orderStatus: getAttr(orderItem, "status"),
             returnStatus: getAttr(suborder, "returnStatus"),
             totalAmount: getAttr(suborder, "totalAmount"),
@@ -925,7 +927,6 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
             suborderPaymentStatus: paymentStatus,
             expiresAt: getAttr(latestPayment, "expiresAt") || null,
         });
-        const shippingSummary = shippingReadModel.suborders.get(Number(getAttr(suborder, "id") || 0)) ?? null;
         return {
             suborderId: Number(getAttr(suborder, "id") || 0) || null,
             suborderNumber: String(getAttr(suborder, "suborderNumber") || "").trim() || null,
@@ -975,6 +976,13 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
                 null,
             shippingFee: Number(shippingSummary?.shippingFee ?? getAttr(suborder, "shippingAmount") ?? 0),
             shipments: Array.isArray(shippingSummary?.shipments) ? shippingSummary.shipments : [],
+            trackingUrl: shippingSummary?.trackingUrl || null,
+            trackingEvents: Array.isArray(shippingSummary?.trackingEvents)
+                ? shippingSummary.trackingEvents
+                : [],
+            latestTrackingEvent: shippingSummary?.latestTrackingEvent || null,
+            missingTrackingTimeline: Boolean(shippingSummary?.missingTrackingTimeline),
+            incompleteTrackingData: Boolean(shippingSummary?.incompleteTrackingData),
             usedLegacyFallback: Boolean(shippingSummary?.usedLegacyFallback),
             hasPersistedShipment: Boolean(shippingSummary?.hasPersistedShipment),
             compatibilityMatchesStorage: typeof shippingSummary?.compatibilityMatchesStorage === "boolean"
@@ -1211,6 +1219,7 @@ router.get("/", requireStaffOrAdmin, async (req, res) => {
                     "id",
                     "paymentStatus",
                     "fulfillmentStatus",
+                    "returnStatus",
                     "totalAmount",
                     "serviceFeeAmount",
                 ],
@@ -1247,6 +1256,8 @@ router.get("/", requireStaffOrAdmin, async (req, res) => {
             const withdrawalEligibilitySummary = summarizeWithdrawalEligibility(suborders.map((suborder) => buildWithdrawalEligibilityMeta({
                 paymentStatus: getAttr(suborder, "paymentStatus"),
                 fulfillmentStatus: getAttr(suborder, "fulfillmentStatus"),
+                shippingStatus: getAttr(suborder?.shipment, "status"),
+                returnStatus: getAttr(suborder, "returnStatus"),
                 orderStatus: rawOrderStatus,
                 totalAmount: getAttr(suborder, "totalAmount"),
                 serviceFeeAmount: getAttr(suborder, "serviceFeeAmount"),
