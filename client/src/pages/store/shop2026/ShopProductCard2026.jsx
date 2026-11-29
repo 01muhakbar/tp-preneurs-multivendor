@@ -169,24 +169,7 @@ export default function ShopProductCard2026({
             </div>
           )}
 
-          {/* Top-left Status / Digital / Pre-Order Badge */}
-          {statusTag ? (
-            <div className="tp-shopee-card__badges-corner">
-              <span
-                className={`tp-shopee-badge-status ${
-                  !card.isPurchasable
-                    ? "is-muted"
-                    : card.isDigital
-                      ? "is-digital"
-                      : "is-preorder"
-                }`}
-              >
-                {statusTag}
-              </span>
-            </div>
-          ) : null}
-
-          {/* Discount Tag */}
+          {/* Discount Tag (Promo only, top-right) */}
           {card.discount > 0 && (
             <span className="tp-shopee-badge-discount">
               -{card.discount}%
@@ -210,10 +193,25 @@ export default function ShopProductCard2026({
 
         {/* Content Body */}
         <div className="tp-shopee-card__body">
-          {/* Merchant Identity Row */}
-          <div className="tp-shopee-card__store" title={storeName}>
-            <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
-            <span>{storeName}</span>
+          {/* Merchant Identity Row + Product Type / Status Pill */}
+          <div className="tp-shopee-card__store-row">
+            <div className="tp-shopee-card__store" title={storeName}>
+              <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>{storeName}</span>
+            </div>
+            {statusTag ? (
+              <span
+                className={`tp-shopee-badge-inline ${
+                  !card.isPurchasable
+                    ? "is-muted"
+                    : card.isDigital
+                      ? "is-digital"
+                      : "is-preorder"
+                }`}
+              >
+                {statusTag}
+              </span>
+            ) : null}
           </div>
 
           {/* Product Title */}

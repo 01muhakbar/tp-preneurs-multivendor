@@ -133,6 +133,13 @@ export default function ShopProductListItem2026({
   const ratingValue = Number(card.rating || 0).toFixed(1);
   const storeName =
     card.storeName && card.storeName !== "Local store" ? card.storeName : "TP Preneurs";
+  const statusTag = !card.isPurchasable
+    ? (isIndo ? "Tidak Tersedia" : card.purchaseLabel || "Unavailable")
+    : card.isDigital
+      ? (isIndo ? "Produk Digital" : "Digital")
+      : card.preOrder
+        ? (card.preorderDays ? `Pre-Order ${card.preorderDays}h` : "Pre-Order")
+        : null;
 
   return (
     <article className="tp-shopee-list-item">
@@ -163,9 +170,24 @@ export default function ShopProductListItem2026({
         <div className="tp-shopee-list-item__content">
           <div className="tp-shopee-list-item__header">
             <div style={{ minWidth: 0 }}>
-              <div className="tp-shopee-card__store" style={{ marginBottom: 3 }}>
-                <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
-                <span>{storeName}</span>
+              <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 4 }}>
+                <div className="tp-shopee-card__store">
+                  <Store className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>{storeName}</span>
+                </div>
+                {statusTag ? (
+                  <span
+                    className={`tp-shopee-badge-inline ${
+                      !card.isPurchasable
+                        ? "is-muted"
+                        : card.isDigital
+                          ? "is-digital"
+                          : "is-preorder"
+                    }`}
+                  >
+                    {statusTag}
+                  </span>
+                ) : null}
               </div>
               <h3 className="tp-shopee-list-item__title">{card.name}</h3>
             </div>

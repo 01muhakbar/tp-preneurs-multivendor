@@ -728,6 +728,14 @@ body.dark,
   flex: 1;
 }
 
+.tp-shopee-card__store-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 20px;
+}
+
 .tp-shopee-card__store {
   display: inline-flex;
   align-items: center;
@@ -735,6 +743,13 @@ body.dark,
   font-size: 11px;
   font-weight: 700;
   color: var(--tp-navy-light);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-shopee-card__store span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -744,6 +759,53 @@ html.dark .tp-shopee-card__store,
 body.dark .tp-shopee-card__store,
 [data-theme="dark"] .tp-shopee-card__store {
   color: #60a5fa;
+}
+
+.tp-shopee-badge-inline {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.tp-shopee-badge-inline.is-digital {
+  background: rgba(3, 76, 133, 0.1);
+  border-color: rgba(3, 76, 133, 0.28);
+  color: var(--tp-navy);
+}
+
+html.dark .tp-shopee-badge-inline.is-digital,
+body.dark .tp-shopee-badge-inline.is-digital,
+[data-theme="dark"] .tp-shopee-badge-inline.is-digital {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.34);
+  color: #7dd3fc;
+}
+
+.tp-shopee-badge-inline.is-preorder {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: #b45309;
+}
+
+html.dark .tp-shopee-badge-inline.is-preorder,
+body.dark .tp-shopee-badge-inline.is-preorder,
+[data-theme="dark"] .tp-shopee-badge-inline.is-preorder {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.38);
+  color: #fbbf24;
+}
+
+.tp-shopee-badge-inline.is-muted {
+  background: rgba(100, 116, 139, 0.12);
+  border-color: rgba(100, 116, 139, 0.28);
+  color: var(--shop-text-muted);
 }
 
 .tp-shopee-card__title {
