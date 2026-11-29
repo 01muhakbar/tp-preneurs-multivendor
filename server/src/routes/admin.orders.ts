@@ -46,6 +46,12 @@ import {
   assertAdminOrderDeletionAllowed,
   deleteOrderCascade,
 } from "../services/orderDeletion.service.js";
+import {
+  DuitkuCallbackInbox,
+  OrderCollectionClaim,
+  OrderPaymentAttempt,
+} from "../models/index.js";
+import { buildPaymentCollectionDto } from "../services/payments/paymentCollectionDto.service.js";
 import sequelize from "../config/database.js";
 
 const router = Router();
@@ -865,6 +871,26 @@ const resolveOrderWhere = (idOrRef: string) => {
 const orderDetailInclude: any[] = [
   { model: User, as: "customer", attributes: ["name", "email"] },
   {
+    model: OrderCollectionClaim,
+    as: "collectionClaim",
+    attributes: ["id", "orderId", "rail", "claimState", "claimSource", "orderPaymentAttemptId", "claimedAt", "paidAt", "terminalAt"],
+    required: false,
+  },
+  {
+    model: OrderPaymentAttempt,
+    as: "paymentAttempts",
+    attributes: ["id", "orderId", "provider", "status", "manualReviewReason", "merchantOrderId", "providerReference", "paymentUrl", "amount", "currency", "expiresAt", "paidAt"],
+    required: false,
+    include: [
+      {
+        model: DuitkuCallbackInbox,
+        as: "callbackInboxRows",
+        attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "bindingState", "processingResult", "lastReceivedAt"],
+        required: false,
+      },
+    ],
+  },
+  {
     model: OrderItem,
     as: "items",
     attributes: [
@@ -1245,11 +1271,25 @@ const toOrderDetailPayload = (orderItem: any, paymentCode: string | null = null)
   const withdrawalEligibilitySummary = summarizeWithdrawalEligibility(
     groups.map((group: any) => group.withdrawalEligibility).filter(Boolean)
   );
+  const allSuborderPayments = suborders.flatMap((suborder: any) =>
+    Array.isArray(suborder?.payments) ? suborder.payments : []
+  );
+  const collection = buildPaymentCollectionDto({
+    order: orderItem,
+    payments: allSuborderPayments,
+  });
 
   return {
     id: getAttr(orderItem, "id"),
     ref: getAttr(orderItem, "invoiceNo") ?? String(getAttr(orderItem, "id") ?? ""),
     invoiceNo: getAttr(orderItem, "invoiceNo"),
+    collection,
+    collectionRail: collection.collectionRail,
+    claimState: collection.claimState,
+    attemptStatus: collection.attemptStatus,
+    callbackState: collection.callbackState,
+    manualReviewReason: collection.manualReviewReason,
+    paymentUrl: collection.paymentUrl,
     checkoutMode:
       String(getAttr(orderItem, "checkoutMode") || "").toUpperCase().trim() || "LEGACY",
     rawStatus: String(getAttr(orderItem, "status") || "pending"),

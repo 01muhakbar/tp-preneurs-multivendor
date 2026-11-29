@@ -52,9 +52,10 @@ const CHECKOUT_MODE_OPTIONS = [
   { value: "MULTI_STORE", label: "Multi-Store" },
 ];
 
-const PAID_LIKE = new Set(["PAID", "APPROVED", "SETTLED", "SUCCESS", "COMPLETED"]);
-const REVIEW_LIKE = new Set(["PENDING", "UNDER_REVIEW", "NEEDS_REVIEW", "SUBMITTED"]);
-const BLOCKED_LIKE = new Set(["BLOCKED", "FAILED", "REJECTED", "EXPIRED", "CANCELLED"]);
+const PAID_LIKE = new Set(["PAID", "APPROVED", "SETTLED", "SUCCESS", "COMPLETED", "GATEWAY_VERIFIED"]);
+const REVIEW_LIKE = new Set(["PENDING", "UNDER_REVIEW", "NEEDS_REVIEW", "SUBMITTED", "AWAITING_GATEWAY"]);
+const BLOCKED_LIKE = new Set(["BLOCKED", "FAILED", "REJECTED"]);
+const CLOSED_LIKE = new Set(["EXPIRED", "CANCELLED", "EXPIRED_CLOSED", "GATEWAY_CLOSED"]);
 const BACKEND_PARENT_FILTERS = new Set(["PAID", "UNPAID", "PARTIALLY_PAID"]);
 const BACKEND_REVIEW_FILTERS = new Set(["PENDING", "APPROVED", "REJECTED"]);
 
@@ -101,7 +102,8 @@ const labelize = (value, fallback = "Unknown") =>
 
 const getOrderNumber = (entry) =>
   text(
-    entry?.invoiceNo ||
+    entry?.compactOrderNo ||
+      entry?.invoiceNo ||
       entry?.invoiceNumber ||
       entry?.orderNumber ||
       entry?.orderNo ||
@@ -110,6 +112,9 @@ const getOrderNumber = (entry) =>
       entry?.order?.orderNumber ||
       entry?.id
   );
+
+const getRawInvoiceNumber = (entry) =>
+  text(entry?.invoiceNo || entry?.orderNumber || entry?.id, "");
 
 const getOrderId = (entry) =>
   entry?.orderId || entry?.id || entry?.order?.id || entry?.order?.orderId || getOrderNumber(entry);
@@ -154,19 +159,46 @@ const getCollection = (entry) => {
   };
 };
 
+const isGatewayRail = (entry) => {
+  const rail = normalizeStatus(entry?.collectionRail || entry?.collection?.collectionRail, "");
+  return rail.includes("DUITKU") || rail.includes("STRIPE") || rail.includes("MIDTRANS");
+};
+
+const isTerminalUnpaidOrder = (entry) => {
+  const parentStatus = normalizeStatus(entry?.paymentStatus || entry?.parentPayment?.status, "UNPAID");
+  if (isPaidLike(parentStatus)) return false;
+  const orderStatus = normalizeStatus(entry?.orderStatus, "");
+  const claimState = normalizeStatus(entry?.claimState || entry?.collection?.claimState, "");
+  const attemptStatus = normalizeStatus(entry?.attemptStatus || entry?.collection?.attemptStatus, "");
+  return (
+    orderStatus === "CANCELLED" ||
+    orderStatus === "EXPIRED" ||
+    claimState === "EXPIRED" ||
+    attemptStatus === "EXPIRED" ||
+    attemptStatus === "CANCELLED"
+  );
+};
+
 const getSplitStatus = (entry) => {
   const counts = entry?.operationalCounts || entry?.counts || {};
   const paid = Number(counts.paidSuborders || 0);
   const pending = Number(counts.pendingSuborders || 0);
   const unpaid = Number(counts.unpaidSuborders || 0);
-  const rejected = Number(counts.rejectedPayments || 0) + Number(counts.finalNegativeSuborders || 0);
+  const rejected = Number(counts.rejectedPayments || 0);
+  const finalNegative = Number(counts.finalNegativeSuborders || 0);
 
   if (entry?.splitStatus || entry?.splitPaymentStatus) {
     return normalizeStatus(entry.splitStatus || entry.splitPaymentStatus);
   }
-  if (rejected > 0) return "BLOCKED";
+  if (rejected > 0) return "REJECTED";
+  if (isTerminalUnpaidOrder(entry) || (finalNegative > 0 && paid === 0 && !isPaidLike(entry?.paymentStatus))) {
+    return normalizeStatus(entry?.orderStatus, "") === "EXPIRED" ||
+      normalizeStatus(entry?.attemptStatus, "") === "EXPIRED"
+      ? "EXPIRED"
+      : "CANCELLED";
+  }
   if (pending > 0) return "PENDING";
-  if (unpaid > 0) return paid > 0 ? "MISMATCH" : "PENDING";
+  if (unpaid > 0) return paid > 0 ? "MISMATCH" : "UNPAID";
   if (paid > 0) return "PAID";
   return normalizeStatus(entry?.paymentStatus, "UNKNOWN");
 };
@@ -183,9 +215,18 @@ const getProofReviewStatus = (entry) => {
   if (explicit) return normalizeStatus(explicit);
 
   const counts = entry?.operationalCounts || entry?.counts || {};
+  const paid = Number(counts.paidSuborders || 0);
+  const parentPaid = isPaidLike(entry?.paymentStatus);
+
+  if (isGatewayRail(entry)) {
+    if (paid > 0 || parentPaid) return "GATEWAY_VERIFIED";
+    if (isTerminalUnpaidOrder(entry)) return "GATEWAY_CLOSED";
+    return "AWAITING_GATEWAY";
+  }
+
   if (Number(counts.rejectedPayments || 0) > 0) return "REJECTED";
   if (Number(counts.pendingSuborders || 0) > 0) return "UNDER_REVIEW";
-  if (Number(counts.paidSuborders || 0) > 0) return "APPROVED";
+  if (paid > 0) return "APPROVED";
   return "NO_PROOF";
 };
 
@@ -222,9 +263,28 @@ function getStatusTone(status) {
   if (REVIEW_LIKE.has(value)) return "warning";
   if (["MISMATCH", "REVIEW"].includes(value)) return "info";
   if (BLOCKED_LIKE.has(value)) return "danger";
-  if (["NONE", "NO_PROOF", "UNKNOWN"].includes(value)) return "neutral";
+  if (CLOSED_LIKE.has(value) || ["NONE", "NO_PROOF", "UNKNOWN", "UNPAID"].includes(value)) return "neutral";
   return "neutral";
 }
+
+const hasTruePaymentMismatch = (entry) => {
+  const parent = getParentPayment(entry).status;
+  const split = getSplitStatus(entry);
+  const collection = getCollection(entry);
+
+  if (split === "MISMATCH") return true;
+  if (isPaidLike(parent) && !isPaidLike(split)) return true;
+  if (!isPaidLike(parent) && isPaidLike(split)) return true;
+  if (
+    isGatewayRail(entry) &&
+    normalizeStatus(collection.callbackState, "") === "BOUND" &&
+    normalizeStatus(collection.claimState, "") === "PAID" &&
+    !isPaidLike(parent)
+  ) {
+    return true;
+  }
+  return false;
+};
 
 const getRisk = (entry) => {
   const parent = getParentPayment(entry).status;
@@ -235,9 +295,10 @@ const getRisk = (entry) => {
   if (explicit && explicit !== "UNKNOWN") {
     return explicit === "PROOF_REVIEW" ? "proof_review" : explicit.toLowerCase();
   }
+  if (hasTruePaymentMismatch(entry)) return "mismatch";
   if (isBlockedLike(parent) || isBlockedLike(split) || isBlockedLike(proof)) return "blocked";
-  if (isReviewLike(proof)) return "proof_review";
-  if (parent !== split && !(isPaidLike(parent) && isPaidLike(split))) return "mismatch";
+  if (isReviewLike(proof) && proof === "UNDER_REVIEW") return "proof_review";
+  if (CLOSED_LIKE.has(split) && !isPaidLike(parent)) return "clear";
   if (!isPaidLike(parent) || !isPaidLike(split)) return "urgent";
   return "clear";
 };
@@ -404,8 +465,8 @@ export default function AdminPaymentAuditPage() {
 
         if (risk !== "clear") acc.flagged += 1;
         if (isPaidLike(parent)) acc.paid += 1;
-        if (isReviewLike(proof)) acc.proofReview += 1;
-        if (parent !== split && !(isPaidLike(parent) && isPaidLike(split))) acc.mismatch += 1;
+        if (proof === "UNDER_REVIEW") acc.proofReview += 1;
+        if (hasTruePaymentMismatch(entry)) acc.mismatch += 1;
         acc[risk] = (acc[risk] || 0) + 1;
         return acc;
       },
@@ -683,6 +744,11 @@ export default function AdminPaymentAuditPage() {
                       <td>
                         <strong>{orderNumber}</strong>
                         <span>{formatDateTime(entry?.createdAt)}</span>
+                        {getRawInvoiceNumber(entry) && getRawInvoiceNumber(entry) !== orderNumber && (
+                          <small style={{ display: "block", fontSize: "10px", opacity: 0.65, fontFamily: "monospace" }}>
+                            {getRawInvoiceNumber(entry)}
+                          </small>
+                        )}
                       </td>
                       <td>
                         <div className="paa-buyer">

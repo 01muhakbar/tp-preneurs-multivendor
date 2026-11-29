@@ -23,6 +23,8 @@ import { listAdminShippingReconciliationReport } from "../services/shippingRecon
 import { resolveDuitkuPaymentMethodDisplay } from "../services/duitku/duitkuPaymentMethodDisplay.service.js";
 import { buildWithdrawalEligibilityMeta, summarizeWithdrawalEligibility, } from "../services/withdrawals/withdrawalEligibility.service.js";
 import { assertAdminOrderDeletionAllowed, deleteOrderCascade, } from "../services/orderDeletion.service.js";
+import { DuitkuCallbackInbox, OrderCollectionClaim, OrderPaymentAttempt, } from "../models/index.js";
+import { buildPaymentCollectionDto } from "../services/payments/paymentCollectionDto.service.js";
 import sequelize from "../config/database.js";
 const router = Router();
 const asSingle = (v) => (Array.isArray(v) ? v[0] : v);
@@ -730,6 +732,26 @@ const resolveOrderWhere = (idOrRef) => {
 const orderDetailInclude = [
     { model: User, as: "customer", attributes: ["name", "email"] },
     {
+        model: OrderCollectionClaim,
+        as: "collectionClaim",
+        attributes: ["id", "orderId", "rail", "claimState", "claimSource", "orderPaymentAttemptId", "claimedAt", "paidAt", "terminalAt"],
+        required: false,
+    },
+    {
+        model: OrderPaymentAttempt,
+        as: "paymentAttempts",
+        attributes: ["id", "orderId", "provider", "status", "manualReviewReason", "merchantOrderId", "providerReference", "paymentUrl", "amount", "currency", "expiresAt", "paidAt"],
+        required: false,
+        include: [
+            {
+                model: DuitkuCallbackInbox,
+                as: "callbackInboxRows",
+                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "bindingState", "processingResult", "lastReceivedAt"],
+                required: false,
+            },
+        ],
+    },
+    {
         model: OrderItem,
         as: "items",
         attributes: [
@@ -1083,10 +1105,22 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
     const paymentMethod = normalizeMethodOutput(paymentMethodRaw);
     const paymentMethodLabel = resolveAdminPaymentMethodLabel(paymentMethodRaw, paymentCode);
     const withdrawalEligibilitySummary = summarizeWithdrawalEligibility(groups.map((group) => group.withdrawalEligibility).filter(Boolean));
+    const allSuborderPayments = suborders.flatMap((suborder) => Array.isArray(suborder?.payments) ? suborder.payments : []);
+    const collection = buildPaymentCollectionDto({
+        order: orderItem,
+        payments: allSuborderPayments,
+    });
     return {
         id: getAttr(orderItem, "id"),
         ref: getAttr(orderItem, "invoiceNo") ?? String(getAttr(orderItem, "id") ?? ""),
         invoiceNo: getAttr(orderItem, "invoiceNo"),
+        collection,
+        collectionRail: collection.collectionRail,
+        claimState: collection.claimState,
+        attemptStatus: collection.attemptStatus,
+        callbackState: collection.callbackState,
+        manualReviewReason: collection.manualReviewReason,
+        paymentUrl: collection.paymentUrl,
         checkoutMode: String(getAttr(orderItem, "checkoutMode") || "").toUpperCase().trim() || "LEGACY",
         rawStatus: String(getAttr(orderItem, "status") || "pending"),
         status: toUiStatus(getAttr(orderItem, "status")),

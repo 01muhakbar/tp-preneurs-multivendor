@@ -33,6 +33,12 @@ import {
 import { buildSuborderShippingReadModel } from "../services/orderShippingReadModel.service.js";
 import { buildSplitOperationalTruth } from "../services/splitOperationalTruth.service.js";
 import { buildPaymentCollectionDto } from "../services/payments/paymentCollectionDto.service.js";
+import { formatCompactOrderNumber } from "../services/notification.service.js";
+import {
+  recalculateParentOrderFulfillmentStatus,
+  recalculateParentOrderPaymentStatus,
+} from "../services/orderPaymentAggregation.service.js";
+import { requireAdmin } from "../middleware/requireRole.js";
 
 const router = Router();
 
@@ -160,12 +166,25 @@ const buildAuditWhere = async (query: any) => {
 
   if (search) {
     const likeSearch = `%${search}%`;
-    where[Op.or] = [
+    const orClauses: any[] = [
       { invoiceNo: { [Op.like]: likeSearch } },
       { customerName: { [Op.like]: likeSearch } },
       { "$customer.name$": { [Op.like]: likeSearch } },
       { "$customer.email$": { [Op.like]: likeSearch } },
     ];
+    const tpMatch = /^TP-\d{6}-(\d+)$/i.exec(search);
+    if (tpMatch) {
+      const parsedId = Number(tpMatch[1]);
+      if (Number.isFinite(parsedId) && parsedId > 0) {
+        orClauses.push({ id: parsedId });
+      }
+    } else if (/^\d+$/.test(search)) {
+      const parsedId = Number(search);
+      if (Number.isFinite(parsedId) && parsedId > 0) {
+        orClauses.push({ id: parsedId });
+      }
+    }
+    where[Op.or] = orClauses;
   }
 
   if (allowedParentPaymentStatuses.has(paymentStatus)) {
@@ -621,10 +640,16 @@ const summarizeAuditRow = (order: any) => {
   );
 
   const customer = order?.customer ?? order?.get?.("customer") ?? null;
+  const orderId = toNumber(getAttr(order, "id"));
+  const invoiceNo = String(getAttr(order, "invoiceNo") || "");
+  const createdAt = getAttr(order, "createdAt") || null;
+  const compactOrderNo = formatCompactOrderNumber(invoiceNo, orderId, createdAt);
+
   return {
-    orderId: toNumber(getAttr(order, "id")),
-    orderNumber: String(getAttr(order, "invoiceNo") || getAttr(order, "id") || ""),
-    invoiceNo: String(getAttr(order, "invoiceNo") || ""),
+    orderId,
+    orderNumber: String(invoiceNo || orderId || ""),
+    invoiceNo,
+    compactOrderNo,
     checkoutMode:
       toUpper(getAttr(order, "checkoutMode"), suborders.length > 1 ? "MULTI_STORE" : "LEGACY") ||
       "LEGACY",
@@ -670,11 +695,17 @@ const serializeAuditDetail = (order: any) => {
   );
   const parentCollection = buildPaymentCollectionDto({ order, payments: allPayments });
 
+  const parentOrderId = toNumber(getAttr(order, "id"));
+  const parentInvoiceNo = String(getAttr(order, "invoiceNo") || "");
+  const parentCreatedAt = getAttr(order, "createdAt") || null;
+  const parentCompactOrderNo = formatCompactOrderNumber(parentInvoiceNo, parentOrderId, parentCreatedAt);
+
   return {
     parent: {
-      orderId: toNumber(getAttr(order, "id")),
-      orderNumber: String(getAttr(order, "invoiceNo") || getAttr(order, "id") || ""),
-      invoiceNo: String(getAttr(order, "invoiceNo") || ""),
+      orderId: parentOrderId,
+      orderNumber: String(parentInvoiceNo || parentOrderId || ""),
+      invoiceNo: parentInvoiceNo,
+      compactOrderNo: parentCompactOrderNo,
       checkoutMode: split.checkoutMode,
       paymentStatus: split.paymentStatus,
       paymentStatusMeta: buildPaymentStatusMeta(split.paymentStatus),
@@ -732,6 +763,10 @@ const serializeAuditDetail = (order: any) => {
       return {
         suborderId: toNumber(getAttr(suborder, "id")),
         suborderNumber: String(getAttr(suborder, "suborderNumber") || ""),
+        compactSuborderNo: String(getAttr(suborder, "suborderNumber") || "").replace(
+          /^STORE-IDEMP-[A-Za-z0-9]+/,
+          parentCompactOrderNo
+        ) || `${parentCompactOrderNo}-S01`,
         store: {
           id: toNumber(getAttr(suborder?.store, "id"), 0) || null,
           ownerUserId: toNumber(getAttr(suborder?.store, "ownerUserId"), 0) || null,
@@ -905,10 +940,22 @@ router.get("/", async (req, res) => {
   }
 });
 
+const resolveAuditOrderWhere = (lookupRaw: unknown) => {
+  const lookup = String(lookupRaw || "").trim();
+  if (/^\d+$/.test(lookup)) return { id: Number(lookup) };
+  const tpMatch = /^TP-\d{6}-(\d+)$/i.exec(lookup);
+  if (tpMatch) {
+    const parsedId = Number(tpMatch[1]);
+    if (Number.isFinite(parsedId) && parsedId > 0) {
+      return { [Op.or]: [{ invoiceNo: lookup }, { id: parsedId }] };
+    }
+  }
+  return { invoiceNo: lookup };
+};
+
 router.get("/:orderId", async (req, res) => {
   try {
-    const lookup = String(req.params.orderId || "").trim();
-    const where = /^\d+$/.test(lookup) ? { id: Number(lookup) } : { invoiceNo: lookup };
+    const where = resolveAuditOrderWhere(req.params.orderId);
     const loadOrder = () =>
       Order.findOne({
         where,
@@ -941,6 +988,72 @@ router.get("/:orderId", async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to load payment audit detail.",
+    });
+  }
+});
+
+router.post("/:orderId/reconcile", requireAdmin, async (req, res) => {
+  try {
+    const where = resolveAuditOrderWhere(req.params.orderId);
+    const actorUserId = toNumber((req as any).user?.id, 0) || null;
+    const note = String(req.body?.note || "").trim();
+
+    let order = await Order.findOne({
+      where,
+      include: detailInclude,
+    });
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: "Audit order not found.",
+      });
+    }
+
+    const orderId = toNumber(getAttr(order, "id"), 0);
+    if (orderId > 0) {
+      await expireOverduePaymentsForOrder(orderId);
+      await recalculateParentOrderPaymentStatus(orderId);
+      await recalculateParentOrderFulfillmentStatus(orderId);
+
+      // Reload suborder payments to record an admin audit reconciliation log
+      const suborders = Array.isArray((order as any).suborders) ? (order as any).suborders : [];
+      for (const sub of suborders) {
+        const payments = Array.isArray(sub?.payments) ? sub.payments : [];
+        for (const p of payments) {
+          const pId = toNumber(getAttr(p, "id"), 0);
+          const pStatus = toUpper(getAttr(p, "status"), "CREATED");
+          if (pId > 0) {
+            await PaymentStatusLog.create({
+              paymentId: pId,
+              oldStatus: pStatus,
+              newStatus: pStatus,
+              actorType: "ADMIN",
+              actorId: actorUserId,
+              note:
+                note ||
+                "Admin executed Payment Audit synchronization & reconciliation check.",
+            }).catch(() => {});
+          }
+        }
+      }
+
+      order = await Order.findOne({
+        where: { id: orderId },
+        include: detailInclude,
+      });
+    }
+
+    return res.json({
+      success: true,
+      message: "Payment audit synchronized and reconciled successfully.",
+      data: serializeAuditDetail(order),
+    });
+  } catch (error) {
+    console.error("[admin/payments/audit:reconcile] error", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to reconcile payment audit.",
     });
   }
 });

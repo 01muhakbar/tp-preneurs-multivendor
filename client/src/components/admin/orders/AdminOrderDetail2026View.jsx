@@ -26,6 +26,7 @@ import { resolveAssetUrl } from "../../../lib/assetUrl.js";
 import "../../../pages/seller/workspace/seller-suborder-detail-2026.css";
 import "./admin-order-detail-2026.css";
 import { decideAdminReturnDispute } from "../../../api/adminOrders.ts";
+import { reconcileAdminPaymentAudit } from "../../../api/adminPaymentAudit.ts";
 import { correctAdminShipmentException } from "../../../lib/adminApi.js";
 
 const I18N = {
@@ -271,6 +272,37 @@ export default function AdminOrderDetail2026View({
   const [isSubmittingShipReconcile, setIsSubmittingShipReconcile] = useState(false);
   const [shipReconcileError, setShipReconcileError] = useState("");
   const [shipReconcileSuccess, setShipReconcileSuccess] = useState("");
+  const [isSyncingPaymentAudit, setIsSyncingPaymentAudit] = useState(false);
+  const [paymentAuditNotice, setPaymentAuditNotice] = useState("");
+
+  const handleSyncPaymentAudit = async () => {
+    if (!orderId) return;
+    try {
+      setIsSyncingPaymentAudit(true);
+      setPaymentAuditNotice("");
+      await reconcileAdminPaymentAudit(orderId, {
+        note: "Sinkronisasi Payment Audit dipicu langsung dari Rincian Pesanan Admin.",
+      });
+      setPaymentAuditNotice(
+        isIndo
+          ? "Status Payment Audit berhasil disinkronkan."
+          : "Payment Audit status synchronized."
+      );
+      if (onRefreshOrder) {
+        onRefreshOrder();
+      } else {
+        window.location.reload();
+      }
+    } catch (err) {
+      setPaymentAuditNotice(
+        err?.response?.data?.message ||
+          err?.message ||
+          (isIndo ? "Gagal menyinkronkan Payment Audit." : "Failed to sync Payment Audit.")
+      );
+    } finally {
+      setIsSyncingPaymentAudit(false);
+    }
+  };
 
   const handleOpenShipReconcileModal = (group, targetStatus) => {
     setShipReconcileGroup(group);
@@ -1502,6 +1534,103 @@ export default function AdminOrderDetail2026View({
                   </strong>
                 </div>
               </div>
+
+              {/* Payment Audit Diagnostics Bridge */}
+              {orderId ? (
+                <div
+                  style={{
+                    marginTop: "14px",
+                    paddingTop: "12px",
+                    borderTop: "1px solid #1e293b",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "8px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                    <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                      {isIndo ? "Diagnostik Payment Audit" : "Payment Audit Diagnostics"}
+                    </span>
+                    <Link
+                      to={`/admin/online-store/payment-audit/${orderId}`}
+                      style={{
+                        fontSize: "0.76rem",
+                        fontWeight: 600,
+                        color: "#38bdf8",
+                        textDecoration: "none",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "4px",
+                      }}
+                    >
+                      <span>{isIndo ? "Buka Payment Audit" : "Open Payment Audit"}</span>
+                      <ExternalLink size={12} />
+                    </Link>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: "6px",
+                      fontSize: "0.76rem",
+                      backgroundColor: "#0a1628",
+                      border: "1px solid #1e293b",
+                      borderRadius: "8px",
+                      padding: "10px",
+                    }}
+                  >
+                    <div>
+                      <span style={{ color: "#64748b", display: "block" }}>Collection Rail</span>
+                      <strong style={{ color: "#e2e8f0" }}>
+                        {order?.collectionRail || order?.collection?.collectionRail || "DUITKU_POP"}
+                      </strong>
+                    </div>
+                    <div>
+                      <span style={{ color: "#64748b", display: "block" }}>Claim / Callback</span>
+                      <strong style={{ color: "#e2e8f0" }}>
+                        {order?.claimState || order?.collection?.claimState || "-"} /{" "}
+                        {order?.callbackState || order?.collection?.callbackState || "NONE"}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {paymentAuditNotice && (
+                    <div
+                      style={{
+                        fontSize: "0.76rem",
+                        color: "#86efac",
+                        backgroundColor: "rgba(22, 163, 74, 0.14)",
+                        border: "1px solid rgba(34, 197, 94, 0.3)",
+                        borderRadius: "6px",
+                        padding: "6px 10px",
+                      }}
+                    >
+                      {paymentAuditNotice}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="tpsodp2026-btn-outline"
+                    style={{
+                      width: "100%",
+                      justifyContent: "center",
+                      fontSize: "0.78rem",
+                      padding: "7px 12px",
+                    }}
+                    disabled={isSyncingPaymentAudit}
+                    onClick={handleSyncPaymentAudit}
+                  >
+                    <RotateCcw size={13} />
+                    <span>
+                      {isSyncingPaymentAudit
+                        ? (isIndo ? "Menyinkronkan..." : "Syncing...")
+                        : (isIndo ? "Sinkronkan Status Payment Audit" : "Sync Payment Audit Status")}
+                    </span>
+                  </button>
+                </div>
+              ) : null}
             </section>
 
             {/* Admin Order Status Actions */}

@@ -1374,7 +1374,16 @@ export default function AccountOrderDetail2026View({
           <div className="tp-shopee-detail__meta-row">
             <span className="tp-shopee-detail__meta-label">{t.paymentMethod}</span>
             <div className="tp-shopee-detail__meta-val-wrap">
-              <span className="tp-shopee-detail__meta-val">{orderMeta.paymentMethod}</span>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px" }}>
+                <span className="tp-shopee-detail__meta-val">{orderMeta.paymentMethod}</span>
+                {String(orderMeta.paymentMethod || "").toLowerCase().includes("duitku") && (
+                  <span style={{ fontSize: "0.72rem", color: isOrderPaid ? "#22c55e" : "#94a3b8" }}>
+                    {isOrderPaid
+                      ? (isIndo ? "✓ Terverifikasi otomatis via Duitku Gateway" : "✓ Auto-verified via Duitku Gateway")
+                      : (isIndo ? "Verifikasi otomatis gateway (tanpa unggah struk manual)" : "Automated gateway verification (no manual receipt needed)")}
+                  </span>
+                )}
+              </div>
               {banner.isUnpaid && (
                 <button
                   type="button"

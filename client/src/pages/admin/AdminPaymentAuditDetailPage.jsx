@@ -1,6 +1,10 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { fetchAdminPaymentAuditDetail } from "../../api/adminPaymentAudit.ts";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  fetchAdminPaymentAuditDetail,
+  reconcileAdminPaymentAudit,
+} from "../../api/adminPaymentAudit.ts";
 import { formatCurrency } from "../../utils/format.js";
 import {
   CheckoutModeBadge,
@@ -138,18 +142,50 @@ const summarizeOperationalCounts = (suborders) =>
 
 export default function AdminPaymentAuditDetailPage() {
   const { orderId } = useParams();
+  const queryClient = useQueryClient();
+  const [reconcileNotice, setReconcileNotice] = useState(null);
+
+  const normalizedLookup = String(orderId || "").trim();
+  const isValidLookup =
+    Boolean(normalizedLookup) &&
+    ((Number.isInteger(Number(normalizedLookup)) && Number(normalizedLookup) > 0) ||
+      /^TP-\d{6}-\d+$/i.test(normalizedLookup) ||
+      /^STORE-IDEMP-/i.test(normalizedLookup));
+
   const auditQuery = useQuery({
     queryKey: ["admin", "payment-audit", "detail", orderId],
     queryFn: () => fetchAdminPaymentAuditDetail(orderId),
-    enabled: Boolean(orderId),
+    enabled: isValidLookup,
   });
 
-  const numericId = Number(orderId);
-  if (!orderId || !Number.isInteger(numericId) || numericId <= 0) {
+  const reconcileMutation = useMutation({
+    mutationFn: () => reconcileAdminPaymentAudit(orderId),
+    onSuccess: (updatedData) => {
+      queryClient.setQueryData(["admin", "payment-audit", "detail", orderId], updatedData);
+      queryClient.invalidateQueries({ queryKey: ["admin", "payment-audit"], exact: false });
+      queryClient.invalidateQueries({ queryKey: ["admin-order"], exact: false });
+      queryClient.invalidateQueries({ queryKey: ["admin-orders"], exact: false });
+      setReconcileNotice({
+        type: "success",
+        message: "Audit & status pembayaran berhasil disinkronkan.",
+      });
+    },
+    onError: (err) => {
+      setReconcileNotice({
+        type: "error",
+        message:
+          err?.response?.data?.message ||
+          err?.message ||
+          "Gagal menyinkronkan status payment audit.",
+      });
+    },
+  });
+
+  if (!isValidLookup) {
     return (
       <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700">
-        <p className="font-semibold">Invalid audit order id: &quot;{orderId}&quot;</p>
-        <p className="mt-1 text-xs text-rose-600">Order ID must be a positive integer.</p>
+        <p className="font-semibold">Invalid audit order identifier: &quot;{orderId}&quot;</p>
+        <p className="mt-1 text-xs text-rose-600">Use numeric order ID, TP-YYMMDD-XXXX, or invoice reference.</p>
         <Link
           to="/admin/online-store/payment-audit"
           className="mt-4 inline-block rounded-lg border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-700 shadow-sm"
@@ -204,6 +240,8 @@ export default function AdminPaymentAuditDetailPage() {
   const parent = detail.parent;
   const parentCollection = readCollection(parent);
   const operationalCounts = summarizeOperationalCounts(detail.suborders);
+  const displayOrderNo = parent.compactOrderNo || parent.orderNumber || `#${parent.orderId}`;
+  const adminOrderHref = `/admin/orders/${encodeURIComponent(displayOrderNo)}`;
 
   return (
     <div className="space-y-5">
@@ -214,11 +252,46 @@ export default function AdminPaymentAuditDetailPage() {
         >
           &larr; Back to Payment Audit List
         </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setReconcileNotice(null);
+              reconcileMutation.mutate();
+            }}
+            disabled={reconcileMutation.isPending}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-[#034c85] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-[#023b68] disabled:opacity-60"
+          >
+            <span>{reconcileMutation.isPending ? "Syncing..." : "↻ Sinkronisasi & Audit Status"}</span>
+          </button>
+          <Link
+            to={adminOrderHref}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-orange-500/40 bg-[#fe6f05] px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-[#e56200]"
+          >
+            <span>Buka Order {displayOrderNo} ↗</span>
+          </Link>
+        </div>
       </div>
+
+      {reconcileNotice && (
+        <div
+          className={`rounded-xl border px-4 py-3 text-sm font-medium ${
+            reconcileNotice.type === "error"
+              ? "border-rose-300 bg-rose-50 text-rose-800"
+              : "border-emerald-300 bg-emerald-50 text-emerald-800"
+          }`}
+        >
+          {reconcileNotice.message}
+        </div>
+      )}
+
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
         <div>
           <p className="text-sm text-slate-500">Payment Audit Detail</p>
-          <h1 className="text-[22px] font-semibold text-slate-800">{parent.orderNumber}</h1>
+          <h1 className="text-[22px] font-semibold text-slate-800">{displayOrderNo}</h1>
+          {parent.invoiceNo && parent.invoiceNo !== displayOrderNo ? (
+            <p className="mt-0.5 font-mono text-xs text-slate-500">Ref: {parent.invoiceNo}</p>
+          ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <CheckoutModeBadge mode={parent.checkoutMode} />
             <span className="text-sm text-slate-500">Buyer {parent.customerName}</span>
@@ -375,7 +448,7 @@ export default function AdminPaymentAuditDetailPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-lg font-semibold text-slate-900">
-                      {suborder.suborderNumber}
+                      {suborder.compactSuborderNo || suborder.suborderNumber}
                     </h2>
                     <StatusMetaBadge
                       label={summary?.label || summary?.code || "Operational status"}
@@ -453,6 +526,15 @@ export default function AdminPaymentAuditDetailPage() {
                         {suborder.paymentProfile.instructionText ? (
                           <p>Instruction: {suborder.paymentProfile.instructionText}</p>
                         ) : null}
+                      </div>
+                    ) : String(suborderCollection.rail || "").toUpperCase().includes("DUITKU") ? (
+                      <div className="mt-3 space-y-1 text-sm text-slate-600">
+                        <p className="font-semibold text-slate-800">
+                          Platform Escrow Rail ({suborderCollection.rail})
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          Pembayaran ditangani otomatis melalui gateway platform TP Preneurs (Duitku), sehingga tidak menggunakan profil rekening toko manual.
+                        </p>
                       </div>
                     ) : (
                       <p className="mt-3 text-sm text-slate-500">No payment profile snapshot found.</p>
@@ -588,6 +670,33 @@ export default function AdminPaymentAuditDetailPage() {
                             })() : null}
                           </div>
                         </div>
+                      ) : String(paymentRecord.paymentChannel || "").toUpperCase() === "DUITKU" ||
+                        String(readCollection(paymentRecord).rail || "").toUpperCase().includes("DUITKU") ? (
+                        <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-sm text-slate-700">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-semibold text-slate-900">
+                              Verifikasi Otomatis Gateway ({paymentRecord.paymentType || "DUITKU_POP"})
+                            </p>
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                paymentRecord.status === "PAID"
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : ["EXPIRED", "CANCELLED", "FAILED"].includes(paymentRecord.status)
+                                    ? "bg-slate-200 text-slate-700"
+                                    : "bg-amber-100 text-amber-700"
+                              }`}
+                            >
+                              {paymentRecord.status === "PAID"
+                                ? "Webhook Terverifikasi (Lunas)"
+                                : ["EXPIRED", "CANCELLED", "FAILED"].includes(paymentRecord.status)
+                                  ? "Sesi Gateway Berakhir / Dibatalkan"
+                                  : "Menunggu Callback Gateway"}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-xs text-slate-600">
+                            Transaksi ini tidak memerlukan upload bukti transfer manual karena divalidasi langsung via Callback Webhook Duitku (Callback State: <strong>{readCollection(paymentRecord).callbackState}</strong>).
+                          </p>
+                        </div>
                       ) : (
                         <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-3 text-sm text-slate-500">
                           No payment proof found for this payment.
@@ -658,10 +767,10 @@ export default function AdminPaymentAuditDetailPage() {
           Back to Payment Audit
         </Link>
         <Link
-          to="/admin/orders"
+          to={adminOrderHref}
           className="inline-flex h-11 items-center justify-center rounded-full border border-slate-200 px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
         >
-          Open Admin Orders
+          Open Order {displayOrderNo} &rarr;
         </Link>
       </div>
     </div>

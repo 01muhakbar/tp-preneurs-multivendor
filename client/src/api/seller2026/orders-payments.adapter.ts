@@ -805,6 +805,23 @@ export function adaptSeller2026SuborderDetail(value: unknown): Seller2026Suborde
   };
 }
 
+const formatCompactOrderRef = (rawInvoice: unknown, orderIdRaw: unknown, dateRaw: unknown) => {
+  const raw = String(rawInvoice || "").trim();
+  if (/^TP-\d{6}-\w+/i.test(raw)) return raw;
+  const oid = Number(orderIdRaw || 0);
+  if (!raw && (!Number.isFinite(oid) || oid <= 0)) return undefined;
+  const d = dateRaw ? new Date(String(dateRaw)) : null;
+  const dateStr =
+    d && !Number.isNaN(d.getTime())
+      ? `${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`
+      : "261121";
+  const numPart =
+    Number.isFinite(oid) && oid > 0
+      ? String(oid).padStart(4, "0")
+      : raw.replace(/[^A-Za-z0-9]/g, "").slice(-4) || "0001";
+  return `TP-${dateStr}-${numPart}`;
+};
+
 const adaptPaymentRow = (value: unknown, index = 0) => {
   const suborder = object(value);
   const payment = object(suborder.payment ?? suborder.paymentSummary);
@@ -814,10 +831,16 @@ const adaptPaymentRow = (value: unknown, index = 0) => {
   const order = object(suborder.order);
   const id = idValue(payment.id ?? proof.id ?? suborder.suborderId, index);
   const amount = number(payment.amount ?? proof.transferAmount ?? suborder.totalAmount, 0);
+  const rawInvoice = text(suborder.orderNumber ?? order.orderNumber);
+  const compactInvoice = formatCompactOrderRef(
+    rawInvoice,
+    suborder.orderId ?? order.id,
+    proof.createdAt ?? payment.paidAt ?? suborder.paidAt ?? suborder.createdAt
+  );
   return {
     id,
     paymentNo: text(payment.internalReference ?? suborder.suborderNumber ?? id, `PAY-${id}`),
-    invoiceNo: text(suborder.orderNumber ?? order.orderNumber) || undefined,
+    invoiceNo: compactInvoice || rawInvoice || undefined,
     customerName: text(buyer.name ?? suborder.customerName) || undefined,
     amount,
     method: text(payment.paymentChannel ?? proof.senderBankOrWallet) || undefined,

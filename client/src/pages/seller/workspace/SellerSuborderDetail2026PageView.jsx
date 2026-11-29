@@ -2069,6 +2069,45 @@ export default function SellerSuborderDetail2026PageView({
                 <strong className="tpsodp2026-grand-amount">{order.totals?.totalLabel}</strong>
               </div>
             </div>
+
+            {/* Synchronized Payment Audit Readiness */}
+            <div
+              style={{
+                marginTop: "12px",
+                padding: "9px 12px",
+                borderRadius: "8px",
+                fontSize: "0.78rem",
+                lineHeight: 1.45,
+                backgroundColor: isPaid
+                  ? "rgba(22, 163, 74, 0.12)"
+                  : bucket === "cancelled"
+                    ? "rgba(239, 68, 68, 0.1)"
+                    : "rgba(254, 111, 5, 0.1)",
+                border: isPaid
+                  ? "1px solid rgba(34, 197, 94, 0.3)"
+                  : bucket === "cancelled"
+                    ? "1px solid rgba(239, 68, 68, 0.3)"
+                    : "1px solid rgba(254, 111, 5, 0.3)",
+                color: isPaid ? "#86efac" : bucket === "cancelled" ? "#fca5a5" : "#fdba74",
+              }}
+            >
+              <strong>
+                {isIndo ? "Audit Pembayaran: " : "Payment Audit: "}
+              </strong>
+              <span>
+                {isPaid
+                  ? (isIndo
+                      ? "Terverifikasi lunas di sistem Escrow TP Preneurs. Aman untuk dikemas & dikirim."
+                      : "Verified settled in TP Preneurs Escrow. Safe to pack & ship.")
+                  : bucket === "cancelled"
+                    ? (isIndo
+                        ? "Pembayaran kedaluwarsa / dibatalkan sebelum lunas. Jangan kemas atau kirim barang."
+                        : "Payment expired / cancelled prior to settlement. Do not ship.")
+                    : (isIndo
+                        ? "Menunggu konfirmasi sistem pembayaran. Tunda pengemasan hingga status menjadi Lunas."
+                        : "Awaiting payment settlement. Do not pack until marked Paid.")}
+              </span>
+            </div>
           </section>
 
           {/* Quick Actions Card */}

@@ -19,6 +19,7 @@ export type AdminPaymentAuditListItem = {
   orderId: number;
   orderNumber: string;
   invoiceNo: string;
+  compactOrderNo?: string;
   checkoutMode: string;
   buyerName: string;
   buyerEmail?: string | null;
@@ -393,6 +394,17 @@ export const fetchAdminPaymentAudit = async (params: Record<string, unknown>) =>
 export const fetchAdminPaymentAuditDetail = async (orderId: string | number) => {
   const { data } = await api.get<AdminPaymentAuditDetailResponse>(
     `/admin/payments/audit/${encodeURIComponent(String(orderId))}`
+  );
+  return data?.data ?? null;
+};
+
+export const reconcileAdminPaymentAudit = async (
+  orderId: string | number,
+  payload?: { note?: string }
+) => {
+  const { data } = await api.post<AdminPaymentAuditDetailResponse>(
+    `/admin/payments/audit/${encodeURIComponent(String(orderId))}/reconcile`,
+    payload || {}
   );
   return data?.data ?? null;
 };
