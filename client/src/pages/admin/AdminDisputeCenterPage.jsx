@@ -15,21 +15,43 @@ import {
   ExternalLink,
   ChevronLeft,
   ChevronRight,
-  MessageCircle,
   Check,
   X,
-  FileText,
   Eye,
+  Flag,
+  ShieldCheck,
 } from "lucide-react";
 import { fetchAdminDisputesQueue, decideAdminReturnDispute } from "../../api/adminOrders.ts";
 import {
   SlaCountdownBadge,
   ReturnActionModalShell,
-  ReturnEvidenceGallery,
 } from "../../components/Orders/ReturnDisputeSection.jsx";
 import { formatCurrency } from "../../utils/format.js";
 import "./AdminPaymentAuditPage.css";
 import "../../components/Orders/return-dispute-2026.css";
+
+function Badge({ children, tone = "neutral" }) {
+  return <span className={`paa-badge paa-badge--${tone}`}>{children}</span>;
+}
+
+function KpiCard({ icon: Icon, label, value, helper, tone, active, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`paa-kpi paa-kpi--${tone} is-clickable ${active ? "is-active" : ""}`}
+    >
+      <span className="paa-kpi__icon" aria-hidden="true">
+        <Icon size={26} />
+      </span>
+      <div>
+        <p>{label}</p>
+        <strong>{value}</strong>
+        <small>{helper}</small>
+      </div>
+    </button>
+  );
+}
 
 const TAB_CONFIG = [
   { key: "all", labelId: "Semua", labelEn: "All" },
@@ -46,7 +68,7 @@ export default function AdminDisputeCenterPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const currentTab = searchParams.get("tab") || "all";
-  const searchKeyword = searchParams.get("q") || "";
+  const searchKeyword = searchParams.get("search") || searchParams.get("q") || "";
   const pageParam = Math.max(1, Number(searchParams.get("page")) || 1);
 
   const [searchInput, setSearchInput] = useState(searchKeyword);
@@ -80,7 +102,7 @@ export default function AdminDisputeCenterPage() {
     return false;
   })();
 
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ["admin-disputes-queue", currentTab, searchKeyword, pageParam],
     queryFn: () =>
       fetchAdminDisputesQueue({
@@ -114,9 +136,9 @@ export default function AdminDisputeCenterPage() {
     e.preventDefault();
     const nextParams = new URLSearchParams(searchParams);
     if (searchInput.trim()) {
-      nextParams.set("q", searchInput.trim());
+      nextParams.set("search", searchInput.trim());
     } else {
-      nextParams.delete("q");
+      nextParams.delete("search");
     }
     nextParams.set("page", "1");
     setSearchParams(nextParams);
@@ -125,6 +147,7 @@ export default function AdminDisputeCenterPage() {
   const handleResetSearch = () => {
     setSearchInput("");
     const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("search");
     nextParams.delete("q");
     nextParams.set("page", "1");
     setSearchParams(nextParams);
@@ -194,7 +217,11 @@ export default function AdminDisputeCenterPage() {
           decisionType === "NEED_MORE_INFO" ? infoNote.trim() || decisionNotes.trim() : undefined,
       });
 
-      setActionSuccess(isIndo ? "Putusan sengketa berhasil dieksekusi!" : "Dispute decision executed successfully!");
+      setActionSuccess(
+        isIndo
+          ? "Putusan sengketa berhasil dieksekusi!"
+          : "Dispute decision executed successfully!"
+      );
       qc.invalidateQueries(["admin-disputes-queue"]);
       setTimeout(() => {
         setActiveModalItem(null);
@@ -202,194 +229,210 @@ export default function AdminDisputeCenterPage() {
       }, 1000);
     } catch (err) {
       setActionError(
-        err?.response?.data?.message || err?.message || (isIndo ? "Gagal memproses putusan admin." : "Failed to execute decision.")
+        err?.response?.data?.message ||
+          err?.message ||
+          (isIndo ? "Gagal memproses putusan admin." : "Failed to execute decision.")
       );
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const start = pagination.total ? (pagination.page - 1) * pagination.limit + 1 : 0;
+  const end = Math.min(pagination.total || items.length, pagination.page * pagination.limit);
+
   return (
-    <div className="tp-payment-audit-page">
-      {/* Page Header */}
-      <div className="tp-payment-audit-header">
-        <div className="tp-payment-audit-header__titles">
-          <div className="tp-payment-audit-eyebrow">
-            <span>{isIndo ? "TOKO ONLINE" : "ONLINE STORE"}</span>
-          </div>
-          <div className="tp-payment-audit-title-row">
-            <h1>{isIndo ? "Pusat Sengketa Retur" : "Return Dispute Center"}</h1>
-            <span className="tp-payment-audit-count-badge">
-              {pagination.total} {isIndo ? "kasus" : "cases"}
-            </span>
-          </div>
-          <p className="tp-payment-audit-subtitle">
+    <div className="admin-payment-audit-page">
+      {/* 1. Hero Header Banner */}
+      <section className="paa-hero">
+        <div>
+          <span className="paa-eyebrow">{isIndo ? "TOKO ONLINE" : "ONLINE STORE"}</span>
+          <h1>{isIndo ? "Pusat Sengketa Retur" : "Return Dispute Center"}</h1>
+          <p>
             {isIndo
               ? "Kelola mediasi komplain dan sengketa retur ala Shopee. Pantau SLA timer otomatis, komparasi bukti kedua pihak, dan eksekusi pelepasan dana penengah platform."
               : "Arbitrate return disputes, monitor automated SLA timers, compare buyer & seller unboxing proofs, and execute escrow split resolutions."}
           </p>
+          <div className="paa-hero__badges">
+            <Badge tone={counts.dispute > 0 ? "warning" : "success"}>
+              {counts.dispute > 0
+                ? isIndo
+                  ? `${counts.dispute} kasus perlu mediasi`
+                  : `${counts.dispute} cases need mediation`
+                : isIndo
+                ? "Semua sengketa tertangani"
+                : "All disputes resolved"}
+            </Badge>
+          </div>
         </div>
 
-        <div className="tp-payment-audit-header__actions">
+        <div className="paa-hero__actions">
+          <span className="paa-total">
+            {pagination.total} {isIndo ? "kasus" : "cases"}
+          </span>
           <button
             type="button"
-            className="tp-dispute-btn tp-dispute-btn--navy-outline"
+            className="paa-refresh"
             onClick={() => refetch()}
             disabled={isFetching}
           >
-            <RefreshCw size={15} className={isFetching ? "tp-spin" : ""} />
-            <span>{isIndo ? "Muat Ulang" : "Refresh"}</span>
+            <RefreshCw
+              size={16}
+              className={isFetching ? "animate-spin" : ""}
+              aria-hidden="true"
+            />
+            {isIndo ? "Muat Ulang" : "Refresh"}
           </button>
         </div>
-      </div>
+      </section>
 
-      {/* KPI Cards Row */}
-      <div className="tp-payment-audit-kpis">
-        <div className="tp-payment-audit-kpi-card is-flagged">
-          <div className="tp-payment-audit-kpi-icon">
-            <AlertTriangle size={20} />
-          </div>
-          <div className="tp-payment-audit-kpi-data">
-            <span className="tp-payment-audit-kpi-val">{counts.dispute || 0}</span>
-            <span className="tp-payment-audit-kpi-label">
-              {isIndo ? "Perlu Mediasi Admin" : "Active Disputes"}
-            </span>
-            <span className="tp-payment-audit-kpi-sub">
-              {isIndo ? "Menunggu putusan penengah platform" : "Escalated for admin resolution"}
-            </span>
-          </div>
-        </div>
+      {/* 2. KPI Cards Row */}
+      <section className="paa-kpis">
+        <KpiCard
+          icon={Flag}
+          label={isIndo ? "Perlu Mediasi Admin" : "Active Disputes"}
+          value={counts.dispute || 0}
+          helper={isIndo ? "Menunggu putusan penengah platform" : "Escalated for admin resolution"}
+          tone="red"
+          active={currentTab === "dispute"}
+          onClick={() => handleTabChange("dispute")}
+        />
+        <KpiCard
+          icon={Clock}
+          label={isIndo ? "Menunggu Toko (SLA 2x24 Jam)" : "Awaiting Seller"}
+          value={counts.requested || 0}
+          helper={isIndo ? "Pengajuan baru atau tawaran refund" : "New requests under response SLA"}
+          tone="amber"
+          active={currentTab === "requested"}
+          onClick={() => handleTabChange("requested")}
+        />
+        <KpiCard
+          icon={Truck}
+          label={isIndo ? "Pengiriman & Cek Fisik" : "Return Shipping"}
+          value={counts.shipping || 0}
+          helper={isIndo ? "Dalam resi retur / pemeriksaan toko" : "In transit or inspection"}
+          tone="blue"
+          active={currentTab === "shipping"}
+          onClick={() => handleTabChange("shipping")}
+        />
+        <KpiCard
+          icon={CheckCircle2}
+          label={isIndo ? "Selesai / Diputus" : "Resolved / Closed"}
+          value={counts.completed || 0}
+          helper={isIndo ? "Dana telah dieksekusi tuntas" : "Escrow funds executed to parties"}
+          tone="green"
+          active={currentTab === "completed"}
+          onClick={() => handleTabChange("completed")}
+        />
+      </section>
 
-        <div className="tp-payment-audit-kpi-card is-proof">
-          <div className="tp-payment-audit-kpi-icon">
-            <Clock size={20} />
-          </div>
-          <div className="tp-payment-audit-kpi-data">
-            <span className="tp-payment-audit-kpi-val">{counts.requested || 0}</span>
-            <span className="tp-payment-audit-kpi-label">
-              {isIndo ? "Menunggu Toko (SLA 2x24 Jam)" : "Awaiting Seller Response"}
-            </span>
-            <span className="tp-payment-audit-kpi-sub">
-              {isIndo ? "Pengajuan baru atau tawaran refund" : "New requests under response SLA"}
-            </span>
-          </div>
-        </div>
-
-        <div className="tp-payment-audit-kpi-card is-paid">
-          <div className="tp-payment-audit-kpi-icon">
-            <Truck size={20} />
-          </div>
-          <div className="tp-payment-audit-kpi-data">
-            <span className="tp-payment-audit-kpi-val">{counts.shipping || 0}</span>
-            <span className="tp-payment-audit-kpi-label">
-              {isIndo ? "Pengiriman & Cek Fisik" : "Return Shipping & Inspection"}
-            </span>
-            <span className="tp-payment-audit-kpi-sub">
-              {isIndo ? "Dalam resi retur / pemeriksaan toko" : "In transit or under physical check"}
-            </span>
-          </div>
-        </div>
-
-        <div className="tp-payment-audit-kpi-card is-mismatch">
-          <div className="tp-payment-audit-kpi-icon">
-            <CheckCircle2 size={20} />
-          </div>
-          <div className="tp-payment-audit-kpi-data">
-            <span className="tp-payment-audit-kpi-val">{counts.completed || 0}</span>
-            <span className="tp-payment-audit-kpi-label">
-              {isIndo ? "Selesai / Diputus" : "Resolved / Closed"}
-            </span>
-            <span className="tp-payment-audit-kpi-sub">
-              {isIndo ? "Dana telah dieksekusi tuntas" : "Escrow funds executed to parties"}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Priority Queue Tabs */}
-      <div className="tp-payment-audit-queue-section">
-        <div className="tp-payment-audit-queue-header">
-          <div className="tp-payment-audit-tabs">
-            {TAB_CONFIG.map((t) => (
+      {/* 3. Priority Queue Tabs */}
+      <section className="paa-risk">
+        <div className="paa-risk__tabs">
+          <h2>
+            <Scale size={17} aria-hidden="true" />
+            {isIndo ? "Antrean Prioritas & SLA" : "Dispute Queue & SLA"}
+          </h2>
+          <div>
+            {TAB_CONFIG.map((tab) => (
               <button
-                key={t.key}
+                key={tab.key}
                 type="button"
-                className={`tp-payment-audit-tab ${currentTab === t.key ? "is-active" : ""}`}
-                onClick={() => handleTabChange(t.key)}
+                className={currentTab === tab.key ? "is-active" : ""}
+                onClick={() => handleTabChange(tab.key)}
               >
-                <span>{isIndo ? t.labelId : t.labelEn}</span>
+                {isIndo ? tab.labelId : tab.labelEn}
               </button>
             ))}
           </div>
-
-          <form onSubmit={handleSearchSubmit} className="tp-payment-audit-search-form">
-            <div className="tp-payment-audit-search-input-wrap">
-              <Search size={16} className="tp-payment-audit-search-icon" />
-              <input
-                type="text"
-                className="tp-payment-audit-search-input"
-                placeholder={isIndo ? "Cari TP-..., nama toko, atau pembeli..." : "Search TP-..., store or buyer..."}
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-              />
-              {searchInput && (
-                <button
-                  type="button"
-                  className="tp-payment-audit-search-clear"
-                  onClick={handleResetSearch}
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-            <button type="submit" className="tp-dispute-btn tp-dispute-btn--navy">
-              {isIndo ? "Cari" : "Search"}
-            </button>
-          </form>
         </div>
+      </section>
 
-        {/* Disputes Queue Table */}
-        <div className="tp-payment-audit-table-wrap">
-          {isLoading ? (
-            <div style={{ padding: "40px", textAlign: "center", color: "#64748b" }}>
-              <RefreshCw size={24} className="tp-spin" style={{ margin: "0 auto 8px" }} />
-              <p>{isIndo ? "Memuat antrean sengketa retur..." : "Loading dispute queue..."}</p>
-            </div>
-          ) : isError ? (
-            <div style={{ padding: "40px", textAlign: "center", color: "#ef4444" }}>
-              <AlertTriangle size={24} style={{ margin: "0 auto 8px" }} />
-              <p>{isIndo ? "Gagal memuat antrean sengketa." : "Failed to load disputes queue."}</p>
-              <button
-                type="button"
-                className="tp-dispute-btn tp-dispute-btn--navy-outline"
-                style={{ marginTop: "12px" }}
-                onClick={() => refetch()}
-              >
-                {isIndo ? "Coba Lagi" : "Retry"}
-              </button>
-            </div>
-          ) : items.length === 0 ? (
-            <div style={{ padding: "50px", textAlign: "center", color: "#64748b" }}>
-              <Scale size={32} style={{ margin: "0 auto 12px", opacity: 0.5 }} />
-              <h3 style={{ fontSize: "1.05rem", fontWeight: 600, color: "inherit", marginBottom: "4px" }}>
-                {isIndo ? "Tidak ada sengketa retur pada tab ini" : "No dispute cases found in this tab"}
-              </h3>
-              <p style={{ fontSize: "0.85rem" }}>
-                {isIndo
-                  ? "Semua pesanan retur berjalan lancar atau belum ada komplain yang memenuhi kriteria filter."
-                  : "All return workflows are on schedule or no cases match current filter."}
-              </p>
-            </div>
-          ) : (
-            <table className="tp-payment-audit-table">
+      {/* 4. Filter & Search Bar */}
+      <section className="paa-filters">
+        <label style={{ gridColumn: "span 2" }}>
+          <span>{isIndo ? "Cari Pesanan / Pembeli / Toko" : "Search Order / Buyer / Store"}</span>
+          <div className="paa-search-field">
+            <Search size={17} aria-hidden="true" />
+            <input
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleSearchSubmit(e);
+              }}
+              placeholder={
+                isIndo
+                  ? "Cari nomor TP-..., nama pembeli, toko, atau ref..."
+                  : "Search TP-..., buyer, or store..."
+              }
+            />
+          </div>
+        </label>
+        <button
+          type="button"
+          className="paa-reset-button"
+          onClick={handleSearchSubmit}
+          style={{ height: 42, alignSelf: "flex-end" }}
+        >
+          {isIndo ? "Terapkan Filter" : "Filter"}
+        </button>
+        <button
+          type="button"
+          className="paa-reset-button"
+          onClick={handleResetSearch}
+          style={{ height: 42, alignSelf: "flex-end" }}
+        >
+          {isIndo ? "Reset" : "Reset"}
+        </button>
+      </section>
+
+      {/* 5. Data Table Card */}
+      <section className="paa-table-card">
+        {isLoading ? (
+          <div style={{ padding: "48px", textAlign: "center", color: "var(--paa-muted)" }}>
+            <RefreshCw
+              size={24}
+              className="animate-spin"
+              style={{ margin: "0 auto 10px", display: "block" }}
+            />
+            <p>{isIndo ? "Memuat antrean sengketa retur..." : "Loading dispute queue..."}</p>
+          </div>
+        ) : isError ? (
+          <div className="paa-error">
+            <AlertTriangle size={30} aria-hidden="true" />
+            <strong>{isIndo ? "Gagal memuat antrean sengketa" : "Failed to load disputes"}</strong>
+            <span>{error?.response?.data?.message || error?.message}</span>
+            <button type="button" onClick={() => refetch()}>
+              <RefreshCw size={16} aria-hidden="true" />
+              {isIndo ? "Coba Lagi" : "Retry"}
+            </button>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="paa-empty">
+            <ShieldCheck size={36} aria-hidden="true" />
+            <strong>
+              {isIndo ? "Tidak ada kasus sengketa pada tab ini" : "No dispute cases in this tab"}
+            </strong>
+            <span>
+              {isIndo
+                ? "Semua alur pengembalian berjalan normal dan belum ada komplain yang memenuhi filter."
+                : "All return requests are proceeding smoothly or no cases match current filter."}
+            </span>
+            <button type="button" onClick={handleResetSearch}>
+              {isIndo ? "Reset Pencarian" : "Reset Search"}
+            </button>
+          </div>
+        ) : (
+          <div className="paa-table-wrap">
+            <table className="paa-table">
               <thead>
                 <tr>
                   <th>{isIndo ? "Pesanan & Pembeli" : "Order & Buyer"}</th>
                   <th>{isIndo ? "Toko / Vendor" : "Store"}</th>
-                  <th>{isIndo ? "Klaim & Nominal" : "Claim & Amount"}</th>
+                  <th>{isIndo ? "Solusi & Nominal" : "Solution & Amount"}</th>
                   <th>{isIndo ? "Status Retur & SLA" : "Status & SLA"}</th>
-                  <th>{isIndo ? "Bukti" : "Evidence"}</th>
-                  <th style={{ textAlign: "right" }}>{isIndo ? "Aksi Mediasi" : "Action"}</th>
+                  <th>{isIndo ? "Bukti Terlampir" : "Evidence"}</th>
+                  <th style={{ textAlign: "right" }}>{isIndo ? "Aksi" : "Action"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -404,71 +447,74 @@ export default function AdminDisputeCenterPage() {
                     "NEED_MORE_INFO",
                   ].includes(statusUpper);
 
-                  const buyerEv = Array.isArray(item.returnBuyerEvidence) ? item.returnBuyerEvidence : [];
-                  const sellerEv = Array.isArray(item.returnSellerEvidence) ? item.returnSellerEvidence : [];
+                  const buyerEv = Array.isArray(item.returnBuyerEvidence)
+                    ? item.returnBuyerEvidence
+                    : [];
+                  const sellerEv = Array.isArray(item.returnSellerEvidence)
+                    ? item.returnSellerEvidence
+                    : [];
 
                   return (
                     <tr key={item.suborderId}>
                       {/* Order & Buyer */}
                       <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                        <div className="paa-cell-stack">
                           <Link
                             to={`/admin/orders/${item.invoiceNo}`}
-                            style={{
-                              fontWeight: 700,
-                              color: "#034c85",
-                              textDecoration: "none",
-                              fontSize: "0.92rem",
-                            }}
+                            className="paa-cell-title"
+                            style={{ color: "var(--paa-primary)", textDecoration: "none" }}
                           >
                             {item.invoiceNo}
                           </Link>
-                          <span style={{ fontSize: "0.82rem", fontWeight: 600 }}>
-                            {item.customerName}
-                          </span>
-                          {item.customerPhone && (
-                            <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                              {item.customerPhone}
+                          <div className="paa-buyer">
+                            <span>
+                              {String(item.customerName || "U")
+                                .slice(0, 2)
+                                .toUpperCase()}
                             </span>
-                          )}
+                            <div>
+                              <strong>{item.customerName}</strong>
+                              <small>{item.customerPhone || item.customerEmail || "-"}</small>
+                            </div>
+                          </div>
                         </div>
                       </td>
 
                       {/* Store */}
                       <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                          <span style={{ fontWeight: 600, fontSize: "0.88rem" }}>
-                            {item.storeName || "Toko"}
-                          </span>
-                          <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                            {item.suborderNumber}
-                          </span>
+                        <div className="paa-cell-stack">
+                          <strong className="paa-cell-title">{item.storeName || "Toko"}</strong>
+                          <span className="paa-cell-sub">{item.suborderNumber}</span>
                         </div>
                       </td>
 
-                      {/* Claim & Amount */}
+                      {/* Solution & Amount */}
                       <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+                        <div className="paa-cell-stack">
                           <span
                             style={{
-                              fontSize: "0.75rem",
+                              fontSize: "0.78rem",
                               fontWeight: 700,
-                              color: item.returnSolutionType === "REFUND_ONLY" ? "#0284c7" : "#fe6f05",
+                              color:
+                                item.returnSolutionType === "REFUND_ONLY"
+                                  ? "var(--paa-primary)"
+                                  : "#fe6f05",
                             }}
                           >
                             {item.returnSolutionType === "REFUND_ONLY"
                               ? isIndo
-                                ? "Pengembalian Dana Saja"
+                                ? "Refund Saja"
                                 : "Refund Only"
                               : isIndo
-                              ? "Kembalikan Barang & Dana"
+                              ? "Barang & Dana"
                               : "Return & Refund"}
                           </span>
-                          <span style={{ fontWeight: 700, fontSize: "0.9rem", color: "#034c85" }}>
+                          <strong style={{ fontSize: "0.95rem", color: "var(--paa-primary)" }}>
                             {formatCurrency(item.returnRequestedAmount || item.totalAmount || 0)}
-                          </span>
-                          <span style={{ fontSize: "0.75rem", color: "#64748b" }}>
-                            {isIndo ? "Total:" : "Total:"} {formatCurrency(item.totalAmount || 0)}
+                          </strong>
+                          <span className="paa-cell-sub">
+                            {isIndo ? "Total: " : "Total: "}
+                            {formatCurrency(item.totalAmount || 0)}
                           </span>
                         </div>
                       </td>
@@ -480,11 +526,13 @@ export default function AdminDisputeCenterPage() {
                             className={`tp-dispute-badge ${
                               statusUpper === "RETURN_DISPUTED"
                                 ? "tp-dispute-badge--red"
-                                : statusUpper === "RETURN_REQUESTED" || statusUpper === "SELLER_OFFERED_PARTIAL"
+                                : statusUpper === "RETURN_REQUESTED" ||
+                                  statusUpper === "SELLER_OFFERED_PARTIAL"
                                 ? "tp-dispute-badge--yellow"
                                 : statusUpper === "NEED_MORE_INFO"
                                 ? "tp-dispute-badge--blue"
-                                : statusUpper === "REFUNDED" || statusUpper === "PARTIAL_REFUNDED"
+                                : statusUpper === "REFUNDED" ||
+                                  statusUpper === "PARTIAL_REFUNDED"
                                 ? "tp-dispute-badge--green"
                                 : "tp-dispute-badge--slate"
                             }`}
@@ -502,9 +550,9 @@ export default function AdminDisputeCenterPage() {
                         </div>
                       </td>
 
-                      {/* Evidence Thumbnails */}
+                      {/* Evidence Previews */}
                       <td>
-                        <div style={{ display: "flex", gap: "4px", alignItems: "center" }}>
+                        <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
                           {buyerEv.length > 0 && (
                             <button
                               type="button"
@@ -512,7 +560,9 @@ export default function AdminDisputeCenterPage() {
                                 setPreviewEvidence({
                                   type: "BUYER",
                                   urls: buyerEv,
-                                  title: isIndo ? "Bukti Unboxing Pembeli" : "Buyer Proof",
+                                  title: isIndo
+                                    ? `Bukti Unboxing Pembeli (${item.customerName})`
+                                    : "Buyer Unboxing Proof",
                                 })
                               }
                               style={{
@@ -521,16 +571,17 @@ export default function AdminDisputeCenterPage() {
                                 gap: "4px",
                                 padding: "4px 8px",
                                 borderRadius: "6px",
-                                border: "1px solid #cbd5e1",
-                                background: "#f8fafc",
-                                fontSize: "0.75rem",
+                                border: "1px solid var(--paa-border)",
+                                background: "var(--paa-card-soft)",
+                                color: "var(--paa-text)",
+                                fontSize: "0.76rem",
                                 fontWeight: 600,
                                 cursor: "pointer",
                               }}
-                              title={isIndo ? "Lihat bukti pembeli" : "View buyer proof"}
+                              title={isIndo ? "Lihat foto unboxing pembeli" : "View buyer proof"}
                             >
                               <Eye size={12} />
-                              <span>{buyerEv.length} {isIndo ? "Foto" : "Img"}</span>
+                              <span>{buyerEv.length} Unboxing</span>
                             </button>
                           )}
 
@@ -541,7 +592,9 @@ export default function AdminDisputeCenterPage() {
                                 setPreviewEvidence({
                                   type: "SELLER",
                                   urls: sellerEv,
-                                  title: isIndo ? "Bukti Sanggahan Toko" : "Seller Proof",
+                                  title: isIndo
+                                    ? `Bukti Sanggahan Toko (${item.storeName})`
+                                    : "Store Packing Proof",
                                 })
                               }
                               style={{
@@ -551,23 +604,21 @@ export default function AdminDisputeCenterPage() {
                                 padding: "4px 8px",
                                 borderRadius: "6px",
                                 border: "1px solid #fed7aa",
-                                background: "#fff7ed",
-                                color: "#c2410c",
-                                fontSize: "0.75rem",
+                                background: "rgba(254,111,5,0.08)",
+                                color: "#fe6f05",
+                                fontSize: "0.76rem",
                                 fontWeight: 600,
                                 cursor: "pointer",
                               }}
-                              title={isIndo ? "Lihat bukti toko" : "View seller proof"}
+                              title={isIndo ? "Lihat bukti packing toko" : "View store proof"}
                             >
                               <Eye size={12} />
-                              <span>{sellerEv.length} {isIndo ? "Toko" : "Store"}</span>
+                              <span>{sellerEv.length} Toko</span>
                             </button>
                           )}
 
                           {buyerEv.length === 0 && sellerEv.length === 0 && (
-                            <span style={{ fontSize: "0.75rem", color: "#94a3b8" }}>
-                              {isIndo ? "Tidak ada" : "None"}
-                            </span>
+                            <span style={{ fontSize: "0.78rem", color: "var(--paa-muted)" }}>-</span>
                           )}
                         </div>
                       </td>
@@ -585,7 +636,7 @@ export default function AdminDisputeCenterPage() {
                           <Link
                             to={`/admin/orders/${item.invoiceNo}`}
                             className="tp-dispute-btn tp-dispute-btn--navy-outline"
-                            style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                            style={{ padding: "5px 10px", fontSize: "0.78rem" }}
                             title={isIndo ? "Buka Halaman Rincian Pesanan" : "Open Order Details"}
                           >
                             <ExternalLink size={13} />
@@ -596,7 +647,7 @@ export default function AdminDisputeCenterPage() {
                             <button
                               type="button"
                               className="tp-dispute-btn tp-dispute-btn--orange"
-                              style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                              style={{ padding: "5px 10px", fontSize: "0.78rem" }}
                               onClick={() => handleOpenArbitration(item, "REFUND_BUYER")}
                               title={isIndo ? "Buka Putusan Mediasi Admin" : "Arbitrate Dispute"}
                             >
@@ -611,38 +662,39 @@ export default function AdminDisputeCenterPage() {
                 })}
               </tbody>
             </table>
-          )}
-        </div>
-
-        {/* Pagination Bar */}
-        {pagination.pages > 1 && (
-          <div className="tp-payment-audit-pagination">
-            <span className="tp-payment-audit-pagination-info">
-              {isIndo
-                ? `Halaman ${pagination.page} dari ${pagination.pages} (${pagination.total} kasus)`
-                : `Page ${pagination.page} of ${pagination.pages} (${pagination.total} cases)`}
-            </span>
-            <div className="tp-payment-audit-pagination-btns">
-              <button
-                type="button"
-                className="tp-dispute-btn tp-dispute-btn--navy-outline"
-                disabled={pagination.page <= 1}
-                onClick={() => handlePageChange(pagination.page - 1)}
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <button
-                type="button"
-                className="tp-dispute-btn tp-dispute-btn--navy-outline"
-                disabled={pagination.page >= pagination.pages}
-                onClick={() => handlePageChange(pagination.page + 1)}
-              >
-                <ChevronRight size={16} />
-              </button>
-            </div>
           </div>
         )}
-      </div>
+      </section>
+
+      {/* 6. Pagination Section */}
+      {pagination.pages > 1 && (
+        <section className="paa-pagination">
+          <div className="paa-pagination__info">
+            {isIndo
+              ? `Menampilkan ${start} - ${end} dari ${pagination.total} kasus`
+              : `Showing ${start} - ${end} of ${pagination.total} cases`}
+          </div>
+          <div className="paa-pagination__buttons">
+            <button
+              type="button"
+              disabled={pagination.page <= 1}
+              onClick={() => handlePageChange(pagination.page - 1)}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span>
+              {pagination.page} / {pagination.pages}
+            </span>
+            <button
+              type="button"
+              disabled={pagination.page >= pagination.pages}
+              onClick={() => handlePageChange(pagination.page + 1)}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Quick Arbitration Modal */}
       {activeModalItem && (
@@ -701,12 +753,17 @@ export default function AdminDisputeCenterPage() {
           {/* Dispute Context Summary */}
           <div className="tp-dispute-summary is-navy">
             <div>
-              <strong>{isIndo ? "Toko:" : "Store:"}</strong> {activeModalItem.storeName} ({activeModalItem.suborderNumber})
+              <strong>{isIndo ? "Toko:" : "Store:"}</strong> {activeModalItem.storeName} (
+              {activeModalItem.suborderNumber})
             </div>
             <div>
               <strong>{isIndo ? "Pembeli:" : "Buyer:"}</strong> {activeModalItem.customerName} |{" "}
-              <strong>{isIndo ? "Total Order:" : "Total:"}</strong> {formatCurrency(activeModalItem.totalAmount || 0)} |{" "}
-              <strong>{isIndo ? "Diminta:" : "Requested:"}</strong> {formatCurrency(activeModalItem.returnRequestedAmount || activeModalItem.totalAmount || 0)}
+              <strong>{isIndo ? "Total Order:" : "Total:"}</strong>{" "}
+              {formatCurrency(activeModalItem.totalAmount || 0)} |{" "}
+              <strong>{isIndo ? "Diminta:" : "Requested:"}</strong>{" "}
+              {formatCurrency(
+                activeModalItem.returnRequestedAmount || activeModalItem.totalAmount || 0
+              )}
             </div>
           </div>
 
@@ -793,14 +850,27 @@ export default function AdminDisputeCenterPage() {
                 onChange={(e) => setApprovedRefundAmount(e.target.value)}
                 placeholder="Contoh: 15000"
               />
-              <div style={{ display: "flex", justifyContent: "space-between", marginTop: "4px", fontSize: "0.78rem" }}>
-                <span style={{ color: "#64748b" }}>
-                  {isIndo ? "Maksimal:" : "Max:"} {formatCurrency(activeModalItem.totalAmount || 0)}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  marginTop: "4px",
+                  fontSize: "0.78rem",
+                }}
+              >
+                <span style={{ color: "var(--paa-muted)" }}>
+                  {isIndo ? "Maksimal:" : "Max:"}{" "}
+                  {formatCurrency(activeModalItem.totalAmount || 0)}
                 </span>
                 {Number(approvedRefundAmount) > 0 && (
                   <span style={{ color: "#16a34a", fontWeight: 600 }}>
                     {isIndo ? "Sisa ke Toko:" : "Store Balance:"}{" "}
-                    {formatCurrency(Math.max(0, (activeModalItem.totalAmount || 0) - Number(approvedRefundAmount)))}
+                    {formatCurrency(
+                      Math.max(
+                        0,
+                        (activeModalItem.totalAmount || 0) - Number(approvedRefundAmount)
+                      )
+                    )}
                   </span>
                 )}
               </div>
@@ -881,7 +951,13 @@ export default function AdminDisputeCenterPage() {
             </button>
           }
         >
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))", gap: "10px" }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))",
+              gap: "12px",
+            }}
+          >
             {previewEvidence.urls.map((url, i) => (
               <a
                 key={i}
@@ -892,12 +968,16 @@ export default function AdminDisputeCenterPage() {
                   display: "block",
                   borderRadius: "8px",
                   overflow: "hidden",
-                  border: "1px solid #cbd5e1",
+                  border: "1px solid var(--paa-border)",
                   position: "relative",
                   aspectRatio: "1",
                 }}
               >
-                <img src={url} alt="bukti" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                <img
+                  src={url}
+                  alt="bukti"
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
               </a>
             ))}
           </div>
