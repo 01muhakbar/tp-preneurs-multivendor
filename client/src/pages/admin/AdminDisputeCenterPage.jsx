@@ -20,6 +20,7 @@ import {
   Eye,
   Flag,
   ShieldCheck,
+  MessageCircle,
 } from "lucide-react";
 import { fetchAdminDisputesQueue, decideAdminReturnDispute } from "../../api/adminOrders.ts";
 import {
@@ -211,8 +212,26 @@ export default function AdminDisputeCenterPage() {
   const [actionError, setActionError] = useState("");
   const [actionSuccess, setActionSuccess] = useState("");
   const [previewEvidence, setPreviewEvidence] = useState(null);
+  const [langSyncCounter, setLangSyncCounter] = useState(0);
 
-  const isIndo = (() => {
+  useEffect(() => {
+    const handleLangChange = () => setLangSyncCounter((c) => c + 1);
+    if (i18n?.on) {
+      i18n.on("languageChanged", handleLangChange);
+    }
+    window.addEventListener("storage", handleLangChange);
+    window.addEventListener("adminLanguageChange", handleLangChange);
+    return () => {
+      if (i18n?.off) {
+        i18n.off("languageChanged", handleLangChange);
+      }
+      window.removeEventListener("storage", handleLangChange);
+      window.removeEventListener("adminLanguageChange", handleLangChange);
+    };
+  }, [i18n]);
+
+  const isIndo = useMemo(() => {
+    void langSyncCounter;
     const lang = (i18n.language || "").toLowerCase();
     if (lang.startsWith("id")) return true;
     if (typeof window !== "undefined") {
@@ -227,7 +246,7 @@ export default function AdminDisputeCenterPage() {
       } catch {}
     }
     return false;
-  })();
+  }, [i18n.language, langSyncCounter]);
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ["admin-disputes-queue", currentTab, searchKeyword, pageParam],
@@ -404,25 +423,9 @@ export default function AdminDisputeCenterPage() {
     <div className="admin-dispute-center-page admin-payment-audit-page">
       {/* 1. Hero Header Banner */}
       <section className="paa-hero">
-        <div>
+        <div className="paa-hero__main">
           <span className="paa-eyebrow">{isIndo ? "TOKO ONLINE" : "ONLINE STORE"}</span>
           <h1>{isIndo ? "Pusat Sengketa Retur" : "Return Dispute Center"}</h1>
-          <p>
-            {isIndo
-              ? "Kelola mediasi komplain dan sengketa retur ala Shopee. Pantau SLA timer otomatis, komparasi bukti kedua pihak, dan eksekusi pelepasan dana penengah platform."
-              : "Arbitrate return disputes, monitor automated SLA timers, compare buyer & seller unboxing proofs, and execute escrow split resolutions."}
-          </p>
-          <div className="paa-hero__badges">
-            <Badge tone={counts.dispute > 0 ? "warning" : "success"}>
-              {counts.dispute > 0
-                ? isIndo
-                  ? `${counts.dispute} kasus perlu mediasi`
-                  : `${counts.dispute} cases need mediation`
-                : isIndo
-                ? "Semua sengketa tertangani"
-                : "All disputes resolved"}
-            </Badge>
-          </div>
         </div>
 
         <div className="paa-hero__actions">
@@ -451,16 +454,14 @@ export default function AdminDisputeCenterPage() {
           icon={Flag}
           label={isIndo ? "Perlu Mediasi Admin" : "Active Disputes"}
           value={counts.dispute || 0}
-          helper={isIndo ? "Menunggu putusan penengah platform" : "Escalated for admin resolution"}
           tone="red"
           active={currentTab === "dispute"}
           onClick={() => handleTabChange("dispute")}
         />
         <KpiCard
           icon={Clock}
-          label={isIndo ? "Menunggu Toko (SLA 2x24 Jam)" : "Awaiting Seller"}
+          label={isIndo ? "Menunggu Toko (SLA 2x24)" : "Awaiting Seller"}
           value={counts.requested || 0}
-          helper={isIndo ? "Pengajuan baru atau tawaran refund" : "New requests under response SLA"}
           tone="amber"
           active={currentTab === "requested"}
           onClick={() => handleTabChange("requested")}
@@ -469,7 +470,6 @@ export default function AdminDisputeCenterPage() {
           icon={Truck}
           label={isIndo ? "Pengiriman & Cek Fisik" : "Return Shipping"}
           value={counts.shipping || 0}
-          helper={isIndo ? "Dalam resi retur / pemeriksaan toko" : "In transit or inspection"}
           tone="blue"
           active={currentTab === "shipping"}
           onClick={() => handleTabChange("shipping")}
@@ -478,7 +478,6 @@ export default function AdminDisputeCenterPage() {
           icon={CheckCircle2}
           label={isIndo ? "Selesai / Diputus" : "Resolved / Closed"}
           value={counts.completed || 0}
-          helper={isIndo ? "Dana telah dieksekusi tuntas" : "Escrow funds executed to parties"}
           tone="green"
           active={currentTab === "completed"}
           onClick={() => handleTabChange("completed")}
@@ -642,9 +641,25 @@ export default function AdminDisputeCenterPage() {
                               <strong className="paa-buyer-name" title={item.customerName}>
                                 {item.customerName || "-"}
                               </strong>
-                              <span className="paa-buyer-contact" title={item.customerPhone || item.customerEmail || "-"}>
-                                {item.customerPhone || item.customerEmail || "-"}
-                              </span>
+                              {item.customerPhone ? (
+                                <a
+                                  href={`https://wa.me/${String(item.customerPhone).replace(/\D/g, "").replace(/^0/, "62")}?text=${encodeURIComponent(
+                                    isIndo
+                                      ? `Halo ${item.customerName || "Pelanggan"}, terkait pengajuan retur pesanan ${item.invoiceNo}...`
+                                      : `Hello ${item.customerName || "Customer"}, regarding return request for order ${item.invoiceNo}...`
+                                  )}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="paa-buyer-contact paa-buyer-contact--wa"
+                                  title={isIndo ? "Hubungi Pembeli via WhatsApp" : "Contact Buyer via WhatsApp"}
+                                >
+                                  {item.customerPhone}
+                                </a>
+                              ) : (
+                                <span className="paa-buyer-contact" title={item.customerEmail || "-"}>
+                                  {item.customerEmail || "-"}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -653,9 +668,22 @@ export default function AdminDisputeCenterPage() {
                       {/* Store */}
                       <td className="paa-col-store">
                         <div className="paa-store-cell">
-                          <strong className="paa-store-name" title={item.storeName}>
-                            {item.storeName || "Toko"}
-                          </strong>
+                          {item.storeSlug ? (
+                            <a
+                              href={`/store/${encodeURIComponent(item.storeSlug)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="paa-store-link"
+                              title={isIndo ? `Buka Etalase Toko: ${item.storeName}` : `Open Public Storefront: ${item.storeName}`}
+                            >
+                              <strong className="paa-store-name">{item.storeName || "Toko"}</strong>
+                              <ExternalLink size={11} className="paa-store-link-icon" />
+                            </a>
+                          ) : (
+                            <strong className="paa-store-name" title={item.storeName}>
+                              {item.storeName || "Toko"}
+                            </strong>
+                          )}
                           <span className="paa-suborder-pill" title={item.suborderNumber}>
                             {formatSuborderPill(item.suborderNumber)}
                           </span>

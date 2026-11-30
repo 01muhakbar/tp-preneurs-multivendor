@@ -346,12 +346,27 @@ export default function AdminStorePaymentProfilesPage() {
 
   useEffect(() => {
     const handleLangChange = (e) => {
-      const iso = e.detail?.isoCode || "";
-      setCurrentLang(iso.toLowerCase().startsWith("en") ? "en" : "id");
+      const iso = e?.detail?.isoCode || "";
+      if (iso) {
+        setCurrentLang(iso.toLowerCase().startsWith("en") ? "en" : "id");
+      } else {
+        const i18nLang = i18n?.language || "";
+        setCurrentLang(i18nLang.toLowerCase().startsWith("en") ? "en" : "id");
+      }
     };
+    if (i18n?.on) {
+      i18n.on("languageChanged", handleLangChange);
+    }
+    window.addEventListener("storage", handleLangChange);
     window.addEventListener("adminLanguageChange", handleLangChange);
-    return () => window.removeEventListener("adminLanguageChange", handleLangChange);
-  }, []);
+    return () => {
+      if (i18n?.off) {
+        i18n.off("languageChanged", handleLangChange);
+      }
+      window.removeEventListener("storage", handleLangChange);
+      window.removeEventListener("adminLanguageChange", handleLangChange);
+    };
+  }, [i18n]);
 
   useEffect(() => {
     if (i18n?.language) {
@@ -564,7 +579,6 @@ export default function AdminStorePaymentProfilesPage() {
               {d.managementEyebrow}
             </span>
             <h1 className="aspp-title">{d.pageTitle}</h1>
-            <p className="aspp-subtitle">{d.pageSubtitle}</p>
           </div>
 
           <div className="aspp-header-actions">
@@ -595,7 +609,6 @@ export default function AdminStorePaymentProfilesPage() {
             <div className="aspp-kpi-content">
               <span className="aspp-kpi-val">{summary.active}</span>
               <span className="aspp-kpi-lbl">{d.kpiActive}</span>
-              <span className="aspp-kpi-helper">{d.kpiActiveHelper}</span>
             </div>
           </div>
 
@@ -610,7 +623,6 @@ export default function AdminStorePaymentProfilesPage() {
             <div className="aspp-kpi-content">
               <span className="aspp-kpi-val">{summary.pending}</span>
               <span className="aspp-kpi-lbl">{d.kpiPending}</span>
-              <span className="aspp-kpi-helper">{d.kpiPendingHelper}</span>
             </div>
           </div>
 
@@ -621,7 +633,6 @@ export default function AdminStorePaymentProfilesPage() {
             <div className="aspp-kpi-content">
               <span className="aspp-kpi-val">{summary.followUp}</span>
               <span className="aspp-kpi-lbl">{d.kpiRevision}</span>
-              <span className="aspp-kpi-helper">{d.kpiRevisionHelper}</span>
             </div>
           </div>
 
@@ -632,7 +643,6 @@ export default function AdminStorePaymentProfilesPage() {
             <div className="aspp-kpi-content">
               <span className="aspp-kpi-val">{summary.setup}</span>
               <span className="aspp-kpi-lbl">{d.kpiIncomplete}</span>
-              <span className="aspp-kpi-helper">{d.kpiIncompleteHelper}</span>
             </div>
           </div>
         </div>
@@ -952,9 +962,22 @@ export default function AdminStorePaymentProfilesPage() {
                               </div>
                               <div className="aspp-owner-cell">
                                 <div className="aspp-store-name-line">
-                                  <span className="aspp-store-name" title={text(entry.store?.name)}>
-                                    {text(entry.store?.name, "Toko")}
-                                  </span>
+                                  {entry.store?.slug ? (
+                                    <a
+                                      href={`/store/${encodeURIComponent(entry.store.slug)}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="aspp-store-title-link"
+                                      title={d.visitStore}
+                                    >
+                                      <span className="aspp-store-name">{text(entry.store?.name, "Toko")}</span>
+                                      <ExternalLink size={10} className="aspp-store-title-icon" />
+                                    </a>
+                                  ) : (
+                                    <span className="aspp-store-name" title={text(entry.store?.name)}>
+                                      {text(entry.store?.name, "Toko")}
+                                    </span>
+                                  )}
                                   <span
                                     className={`aspp-badge aspp-badge--store-${
                                       isStoreActive ? "active" : "inactive"

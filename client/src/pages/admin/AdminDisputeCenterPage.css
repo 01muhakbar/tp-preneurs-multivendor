@@ -7,9 +7,9 @@
   --paa-bg: var(--tp-bg, #f8fafc);
   --paa-card: var(--tp-surface, #ffffff);
   --paa-card-soft: var(--tp-surface-soft, #f1f5f9);
-  --paa-border: var(--tp-border, #e2e8f0);
+  --paa-border: var(--tp-border, #cbd5e1);
   --paa-text: var(--tp-text, #0f172a);
-  --paa-muted: var(--tp-muted, #64748b);
+  --paa-muted: var(--tp-muted, #475569);
   --paa-primary: #034c85;        /* TP Navy */
   --paa-primary-hover: #023864;
   --paa-orange: #fe6f05;         /* TP Orange */
@@ -113,10 +113,10 @@ body.dark .paa-pagination,
 }
 
 .paa-hero {
-  min-height: 110px;
-  padding: 22px 26px;
+  min-height: 84px;
+  padding: 18px 24px;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
@@ -225,8 +225,9 @@ html.dark .paa-eyebrow {
   position: relative;
   display: grid;
   grid-template-columns: auto 1fr;
+  align-items: center;
   gap: 14px;
-  min-height: 100px;
+  min-height: 84px;
   padding: 16px 18px;
   overflow: hidden;
   background: var(--paa-card);
@@ -553,10 +554,17 @@ html.dark .paa-risk__tabs button.is-active {
   overflow-x: auto;
 }
 
+@media (min-width: 992px) {
+  .paa-table-wrap {
+    overflow-x: hidden;
+    width: 100%;
+  }
+}
+
 .paa-table {
   width: 100%;
   border-collapse: collapse;
-  table-layout: auto;
+  table-layout: fixed;
   font-size: 0.86rem;
 }
 
@@ -684,6 +692,29 @@ html.dark .paa-buyer-avatar {
   min-width: 0;
 }
 
+.paa-store-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+  transition: color 0.15s ease;
+  min-width: 0;
+}
+
+.paa-store-link:hover {
+  color: #034c85;
+}
+
+html.dark .paa-store-link:hover {
+  color: #38bdf8;
+}
+
+.paa-store-link-icon {
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+
 .paa-store-name {
   font-size: 0.86rem;
   font-weight: 800;
@@ -691,6 +722,22 @@ html.dark .paa-buyer-avatar {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.paa-buyer-contact--wa {
+  color: #059669;
+  text-decoration: none;
+  font-weight: 600;
+  transition: color 0.15s ease;
+}
+
+.paa-buyer-contact--wa:hover {
+  color: #047857;
+  text-decoration: underline;
+}
+
+html.dark .paa-buyer-contact--wa {
+  color: #34d399;
 }
 
 .paa-suborder-pill {
