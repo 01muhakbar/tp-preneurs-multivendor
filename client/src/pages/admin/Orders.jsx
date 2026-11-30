@@ -22,6 +22,7 @@ import {
 import { normalizeAdminOrder } from "../../services/adapters/orderAdapter.js";
 import {
   Ban,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -314,7 +315,37 @@ export default function Orders() {
   const queryClient = useQueryClient();
   const { formatMoney } = useAdminLocale();
   const { i18n } = useTranslation();
-  const isId = String(i18n.language || "").toLowerCase().startsWith("id");
+  const [langSyncCounter, setLangSyncCounter] = useState(0);
+
+  // Re-sync language automatically with navbar and storage
+  useEffect(() => {
+    const handleSync = () => setLangSyncCounter((c) => c + 1);
+    i18n.on("languageChanged", handleSync);
+    window.addEventListener("storage", handleSync);
+    window.addEventListener("adminLanguageChange", handleSync);
+    return () => {
+      i18n.off("languageChanged", handleSync);
+      window.removeEventListener("storage", handleSync);
+      window.removeEventListener("adminLanguageChange", handleSync);
+    };
+  }, [i18n]);
+
+  const isId = useMemo(() => {
+    try {
+      if (typeof window !== "undefined") {
+        const raw = window.localStorage.getItem("adminLanguage");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const code = String(parsed?.isoCode || parsed?.code || parsed || "").toLowerCase();
+          if (code.startsWith("id")) return true;
+          if (code.startsWith("en")) return false;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return String(i18n.language || "id").toLowerCase().startsWith("id");
+  }, [i18n.language, langSyncCounter]);
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -332,6 +363,7 @@ export default function Orders() {
     orderStatus: true,
   });
   const [pendingUpdateId, setPendingUpdateId] = useState(null);
+  const [copiedInvoice, setCopiedInvoice] = useState(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -584,9 +616,20 @@ export default function Orders() {
   };
 
   const copyInvoice = (invoiceParam) => {
-    navigator.clipboard.writeText(invoiceParam).then(() => {
-      toast.success(isId ? "Invoice berhasil disalin." : "Invoice copied.");
-    });
+    if (!invoiceParam) return;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(invoiceParam);
+    } else {
+      const el = document.createElement("textarea");
+      el.value = invoiceParam;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+    }
+    setCopiedInvoice(invoiceParam);
+    toast.success(isId ? `Nomor order ${invoiceParam} disalin!` : `Order ${invoiceParam} copied!`);
+    setTimeout(() => setCopiedInvoice(null), 2000);
   };
 
   const columnDefs = getColumnDefs(isId);
@@ -1001,7 +1044,7 @@ export default function Orders() {
                 <table className="orders-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 36, textAlign: "center" }}>
+                      <th style={{ width: "3.5%", textAlign: "center" }}>
                         <input
                           type="checkbox"
                           checked={allVisibleSelected}
@@ -1010,7 +1053,7 @@ export default function Orders() {
                         />
                       </th>
                       {visibleColumns.invoiceDate && (
-                        <th style={{ width: "23%" }}>
+                        <th style={{ width: "21.5%" }}>
                           <button
                             type="button"
                             onClick={() => setSortDir((c) => (c === "desc" ? "asc" : "desc"))}
@@ -1026,7 +1069,7 @@ export default function Orders() {
                         </th>
                       )}
                       {visibleColumns.customer && (
-                        <th style={{ width: "23%" }}>{isId ? "Pelanggan" : "Customer"}</th>
+                        <th style={{ width: "21%" }}>{isId ? "Pelanggan" : "Customer"}</th>
                       )}
                       {visibleColumns.amountMethod && (
                         <th style={{ width: "19%" }}>{isId ? "Total & Metode" : "Total & Method"}</th>
@@ -1035,9 +1078,9 @@ export default function Orders() {
                         <th style={{ width: "13%" }}>{isId ? "Pembayaran" : "Payment"}</th>
                       )}
                       {visibleColumns.orderStatus && (
-                        <th style={{ width: "16%" }}>{isId ? "Status Pesanan" : "Order Status"}</th>
+                        <th style={{ width: "14%" }}>{isId ? "Status Pesanan" : "Order Status"}</th>
                       )}
-                      <th style={{ width: "6%", textAlign: "right" }}>{isId ? "Aksi" : "Action"}</th>
+                      <th style={{ width: "8%", textAlign: "right" }}>{isId ? "Aksi" : "Action"}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1093,7 +1136,11 @@ export default function Orders() {
                                     className="orders-copy-icon"
                                     title={isId ? `Salin ${invoiceParam}` : `Copy ${invoiceParam}`}
                                   >
-                                    <Copy size={12} />
+                                    {copiedInvoice === invoiceParam ? (
+                                      <Check size={12} style={{ color: "#10b981" }} />
+                                    ) : (
+                                      <Copy size={12} />
+                                    )}
                                   </button>
                                 </div>
                                 <div className="orders-date-sub">
@@ -1252,8 +1299,18 @@ export default function Orders() {
                           className="orders-btn orders-btn--sm"
                           title={isId ? "Salin Invoice" : "Copy Invoice"}
                         >
-                          <Copy size={13} />
-                          {isId ? "Salin" : "Copy"}
+                          {copiedInvoice === invoiceParam ? (
+                            <Check size={13} style={{ color: "#10b981" }} />
+                          ) : (
+                            <Copy size={13} />
+                          )}
+                          {copiedInvoice === invoiceParam
+                            ? isId
+                              ? "Tersalin"
+                              : "Copied"
+                            : isId
+                            ? "Salin"
+                            : "Copy"}
                         </button>
                         <button
                           type="button"

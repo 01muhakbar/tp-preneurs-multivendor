@@ -6,24 +6,24 @@
 .admin-orders-2026 {
   --orders-primary: #034c85;
   --orders-primary-hover: #023a66;
-  --orders-primary-soft: rgba(3, 76, 133, 0.12);
-  --orders-primary-soft-border: rgba(3, 76, 133, 0.28);
+  --orders-primary-soft: rgba(3, 76, 133, 0.1);
+  --orders-primary-soft-border: rgba(3, 76, 133, 0.25);
 
   --orders-accent: #fe6f05;
-  --orders-accent-hover: #e35f00;
-  --orders-accent-soft: rgba(254, 111, 5, 0.12);
-  --orders-accent-soft-border: rgba(254, 111, 5, 0.28);
+  --orders-accent-hover: #e05e00;
+  --orders-accent-soft: rgba(254, 111, 5, 0.1);
+  --orders-accent-soft-border: rgba(254, 111, 5, 0.25);
 
   --orders-surface: #ffffff;
   --orders-surface-soft: #f8fafc;
   --orders-surface-hover: #f1f5f9;
-  --orders-border: #e2e8f0;
-  --orders-border-subtle: #edf2f7;
+  --orders-border: #cbd5e1;
+  --orders-border-subtle: #e2e8f0;
 
-  --orders-text: #071a3f;
-  --orders-body: #334155;
-  --orders-muted: #64748b;
-  --orders-dim: #94a3b8;
+  --orders-text: #0f172a;
+  --orders-body: #1e293b;
+  --orders-muted: #475569;
+  --orders-dim: #64748b;
 
   --orders-radius-sm: 8px;
   --orders-radius-md: 12px;
@@ -599,15 +599,13 @@
 }
 
 .orders-table-scroll {
-  overflow-x: auto;
+  overflow-x: hidden;
   width: 100%;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(3, 76, 133, 0.25) transparent;
 }
 
 @media (min-width: 1024px) {
   .orders-table-scroll {
-    overflow-x: visible;
+    overflow-x: hidden;
   }
 }
 
@@ -1077,22 +1075,22 @@
 /* ==========================================================================
    DARK MODE OVERRIDES (TP PRENEURS ADMIN DARK THEME)
    ========================================================================== */
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .admin-orders-2026 {
-  --orders-primary: #2575b5;
-  --orders-primary-hover: #388ad1;
-  --orders-primary-soft: rgba(37, 117, 181, 0.2);
-  --orders-primary-soft-border: rgba(37, 117, 181, 0.4);
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .admin-orders-2026 {
+  --orders-primary: #38bdf8;
+  --orders-primary-hover: #0ea5e9;
+  --orders-primary-soft: rgba(56, 189, 248, 0.16);
+  --orders-primary-soft-border: rgba(56, 189, 248, 0.36);
 
   --orders-accent: #fe6f05;
   --orders-accent-hover: #ff8629;
   --orders-accent-soft: rgba(254, 111, 5, 0.18);
   --orders-accent-soft-border: rgba(254, 111, 5, 0.38);
 
-  --orders-surface: #0d1b2c;
-  --orders-surface-soft: #13253a;
+  --orders-surface: #0d1b2e;
+  --orders-surface-soft: #11233a;
   --orders-surface-hover: #182f49;
-  --orders-border: #1e3552;
-  --orders-border-subtle: #29466b;
+  --orders-border: rgba(255, 255, 255, 0.14);
+  --orders-border-subtle: rgba(255, 255, 255, 0.08);
 
   --orders-text: #f8fafc;
   --orders-body: #cbd5e1;
@@ -1102,42 +1100,42 @@
   --orders-shadow-md: none;
 }
 
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .orders-btn {
-  background: #0d1b2c;
-  border-color: #1e3552;
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-btn {
+  background: #0d1b2e;
+  border-color: rgba(255, 255, 255, 0.14);
   color: #cbd5e1;
 }
 
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .orders-btn--primary {
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-btn--primary {
   background: #034c85;
   border-color: #034c85;
   color: #ffffff;
 }
 
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .orders-quick-chip {
-  background: #13253a;
-  border-color: #1e3552;
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-quick-chip {
+  background: #11233a;
+  border-color: rgba(255, 255, 255, 0.14);
   color: #94a3b8;
 }
 
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .orders-quick-chip.is-active {
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-quick-chip.is-active {
   background: #034c85;
-  border-color: #2575b5;
+  border-color: #38bdf8;
   color: #ffffff;
 }
 
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .orders-input-wrap,
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .orders-select,
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .orders-date-group,
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .orders-status-select {
-  background: #0b1523;
-  border-color: #1e3552;
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-input-wrap,
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-select,
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-date-group,
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-status-select {
+  background: #0b1829;
+  border-color: rgba(255, 255, 255, 0.14);
   color: #f8fafc;
 }
 
-:where(.dark, [data-theme="dark"], .admin-theme-dark) .orders-delivery-indicator {
-  background: #13253a;
-  border-color: #1e3552;
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-delivery-indicator {
+  background: #11233a;
+  border-color: rgba(255, 255, 255, 0.14);
   color: #94a3b8;
 }
 

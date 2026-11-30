@@ -884,6 +884,19 @@ export default function AdminOrderDetail2026View({
                 <ExternalLink size={14} />
               </a>
             )}
+
+            {storeSlug && (
+              <a
+                href={`/store/${encodeURIComponent(storeSlug)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="admin-storefront-pill"
+                title={isIndo ? `Lihat Etalase Pembeli: ${storeName || storeSlug}` : `View Public Storefront: ${storeName || storeSlug}`}
+              >
+                <ExternalLink size={14} />
+                <span>{isIndo ? "Etalase Toko" : "Storefront"}</span>
+              </a>
+            )}
           </div>
         </div>
 
@@ -1286,21 +1299,14 @@ export default function AdminOrderDetail2026View({
                     return (
                       <div
                         key={grp.suborderId || grpIdx}
-                        style={{
-                          padding: "14px",
-                          borderRadius: "10px",
-                          backgroundColor: "#0a1628",
-                          border: isException
-                            ? "1px solid rgba(254, 111, 5, 0.55)"
-                            : "1px solid #1e293b",
-                        }}
+                        className={`admin-reconcile-subcard ${isException ? "is-exception" : ""}`}
                       >
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
                           <div>
-                            <strong style={{ color: "#f8fafc", fontSize: "0.92rem" }}>
+                            <strong className="admin-reconcile-store-title">
                               {grp.storeName || `Toko #${grp.storeId || grpIdx + 1}`}
                             </strong>
-                            <span style={{ display: "block", fontSize: "0.75rem", color: "#94a3b8" }}>
+                            <span className="admin-reconcile-sub-text">
                               {grp.suborderNumber && !String(grp.suborderNumber).includes("STORE-IDEMP")
                                 ? grp.suborderNumber
                                 : `${compactOrderNo}-S0${grpIdx + 1}`}
@@ -1640,7 +1646,7 @@ export default function AdminOrderDetail2026View({
                       {isIndo ? "Diagnostik Payment Audit" : "Payment Audit Diagnostics"}
                     </span>
                     <Link
-                      to={`/admin/online-store/payment-audit/${orderId}`}
+                      to={`/admin/online-store/payment-audit/${encodeURIComponent(compactOrderNo || orderId)}`}
                       style={{
                         fontSize: "0.76rem",
                         fontWeight: 600,
@@ -1656,27 +1662,16 @@ export default function AdminOrderDetail2026View({
                     </Link>
                   </div>
 
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "6px",
-                      fontSize: "0.76rem",
-                      backgroundColor: "#0a1628",
-                      border: "1px solid #1e293b",
-                      borderRadius: "8px",
-                      padding: "10px",
-                    }}
-                  >
+                  <div className="admin-diag-box">
                     <div>
-                      <span style={{ color: "#64748b", display: "block" }}>Collection Rail</span>
-                      <strong style={{ color: "#e2e8f0" }}>
+                      <span className="admin-diag-label">Collection Rail</span>
+                      <strong className="admin-diag-val">
                         {order?.collectionRail || order?.collection?.collectionRail || "DUITKU_POP"}
                       </strong>
                     </div>
                     <div>
-                      <span style={{ color: "#64748b", display: "block" }}>Claim / Callback</span>
-                      <strong style={{ color: "#e2e8f0" }}>
+                      <span className="admin-diag-label">Claim / Callback</span>
+                      <strong className="admin-diag-val">
                         {order?.claimState || order?.collection?.claimState || "-"} /{" "}
                         {order?.callbackState || order?.collection?.callbackState || "NONE"}
                       </strong>
@@ -1700,17 +1695,11 @@ export default function AdminOrderDetail2026View({
 
                   <button
                     type="button"
-                    className="tpsodp2026-btn-outline"
-                    style={{
-                      width: "100%",
-                      justifyContent: "center",
-                      fontSize: "0.78rem",
-                      padding: "7px 12px",
-                    }}
+                    className="admin-btn-sync-audit"
                     disabled={isSyncingPaymentAudit}
                     onClick={handleSyncPaymentAudit}
                   >
-                    <RotateCcw size={13} />
+                    <RotateCcw size={13} className={isSyncingPaymentAudit ? "animate-spin" : ""} />
                     <span>
                       {isSyncingPaymentAudit
                         ? (isIndo ? "Menyinkronkan..." : "Syncing...")
@@ -1747,7 +1736,7 @@ export default function AdminOrderDetail2026View({
 
                   <button
                     type="button"
-                    className="tpsodp2026-btn-accent"
+                    className="admin-btn-order-status"
                     onClick={() => onUpdateStatus(selectedStatus)}
                     disabled={isUpdating || selectedStatus === rawStatus}
                   >
