@@ -1,20 +1,25 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { toast } from "react-hot-toast";
 import {
-  AlertCircle,
   AlertTriangle,
   Building2,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Copy,
   CreditCard,
   Edit3,
   ExternalLink,
   Eye,
   FileText,
+  LayoutGrid,
+  List,
+  Mail,
   QrCode,
   RefreshCw,
   Search,
@@ -30,6 +35,222 @@ import {
   updateAdminStoreIdentity,
 } from "../../api/storePaymentProfiles.ts";
 import "./AdminStorePaymentProfilesPage.css";
+
+// -----------------------------------------------------------------------------
+// Bilingual Translation Dictionary (ID / EN)
+// -----------------------------------------------------------------------------
+const DICTIONARY = {
+  id: {
+    managementEyebrow: "Manajemen Pembayaran Toko",
+    pageTitle: "Verifikasi Pembayaran & Payout Toko",
+    pageSubtitle:
+      "Validasi rekening bank pencairan dana (payout) dan instrumen QRIS toko penjual untuk memastikan kelayakan transaksi penarikan saldo dan penerimaan pesanan.",
+    registeredStores: "Toko Terdaftar",
+    refresh: "Segarkan",
+    kpiActive: "Aktif / Siap Payout",
+    kpiActiveHelper: "Rekening terverifikasi aktif",
+    kpiPending: "Menunggu Verifikasi",
+    kpiPendingHelper: "Pengajuan butuh tindakan admin",
+    kpiRevision: "Perlu Revisi",
+    kpiRevisionHelper: "Menunggu respons penjual",
+    kpiIncomplete: "Belum Lengkap",
+    kpiIncompleteHelper: "Profil belum diisi penjual",
+    tabQueue: "Antrean Verifikasi",
+    tabDirectory: "Direktori Semua Toko",
+    emptyQueueTitle: "Antrean Bersih: Tidak Ada Pengajuan Tertunda",
+    emptyQueueDesc:
+      "Seluruh pengajuan nomor rekening bank dan QRIS toko telah diverifikasi. Pengajuan baru atau pembaruan rekening dari penjual akan otomatis muncul di sini untuk ditinjau.",
+    openDirectory: "Buka Direktori Toko",
+    searchPlaceholder: "Cari nama toko, pemilik, email, bank, nomor rekening...",
+    allStatuses: "Semua Status",
+    perPage: "per hal",
+    colStore: "Toko & Pemilik",
+    colPayout: "Rekening Bank Payout",
+    colQris: "QRIS",
+    colReadiness: "Kesiapan",
+    colStatus: "Status Verifikasi",
+    colActions: "Aksi",
+    noStoresTitle: "Tidak Ada Toko yang Cocok",
+    noStoresDesc: "Coba sesuaikan kata kunci pencarian atau reset filter status.",
+    statusActive: "Aktif / Siap Payout",
+    statusPending: "Menunggu Review",
+    statusRevision: "Perlu Revisi",
+    statusIncomplete: "Belum Lengkap",
+    storeActive: "AKTIF",
+    storeInactive: "NONAKTIF",
+    notConfigured: "Belum diatur",
+    ready: "Siap",
+    reviewBtn: "Review",
+    editStoreBtn: "Edit Identitas Toko",
+    showingPagination: (start, end, total) => `Menampilkan ${start} - ${end} dari ${total} toko`,
+    prev: "Sebelumnya",
+    next: "Selanjutnya",
+    pageOf: (current, total) => `Hal ${current} / ${total}`,
+    // Detail modal
+    detailTitle: "Detail Verifikasi Pembayaran & Payout",
+    ownerLabel: "Pemilik",
+    visitStore: "Kunjungi Etalase Toko (Sisi Pembeli)",
+    activeAccountSection: "Rekening Payout Terverifikasi (Aktif)",
+    pendingAccountSection: "Pengajuan Perubahan Rekening Baru",
+    bankName: "Nama Bank",
+    accountNumber: "Nomor Rekening",
+    accountHolder: "Nama Pemilik Rekening",
+    snapshotStatus: "Status Snapshot",
+    sellerNote: "Catatan Penjual",
+    adminReviewNote: "Catatan Review Sebelumnya",
+    noActiveAccount: "Toko ini belum memiliki rekening payout yang aktif atau terverifikasi.",
+    qrisSection: "Instrumen Pembayaran QRIS Toko",
+    qrisAttached: "QRIS Terlampir",
+    qrisClickToEnlarge: "Klik untuk melihat resolusi penuh",
+    noQrisAttached: "Penjual belum mengunggah barcode QRIS untuk toko ini.",
+    openQrisImage: "Buka Gambar QRIS",
+    readinessSection: "Indikator Kesiapan Toko Penjual",
+    close: "Tutup",
+    cancel: "Batal",
+    approveAccount: "Setujui Rekening",
+    requestRevision: "Minta Revisi",
+    rejectSubmission: "Tolak Pengajuan",
+    deactivateAccount: "Nonaktifkan Rekening",
+    activateAccount: "Aktifkan Rekening",
+    writeNoteFor: (action) =>
+      `Berikan Catatan ${action === "REVISION" ? "Permintaan Revisi" : "Penolakan"}`,
+    notePlaceholder:
+      "Tuliskan alasan dan instruksi perbaikan yang jelas untuk penjual (akan tampil di dashboard penjual)...",
+    confirmReject: "Konfirmasi Tolak",
+    sendRevisionRequest: "Kirim Permintaan Revisi",
+    sending: "Mengirim...",
+    approving: "Menyetujui...",
+    copiedToClipboard: "Nomor rekening berhasil disalin!",
+    copyAccount: "Salin Nomor Rekening",
+    // Edit modal
+    editModalTitle: "Edit Identitas Toko",
+    storeIdLabel: "ID Toko",
+    storeNameLabel: "Nama Toko",
+    storeNamePlaceholder: "Masukkan nama toko",
+    storeStatusLabel: "Status Operasional Toko",
+    statusActiveDesc: "ACTIVE (Toko Buka / Beroperasi)",
+    statusInactiveDesc: "INACTIVE (Toko Tutup / Nonaktif)",
+    saveChanges: "Simpan Perubahan",
+    saving: "Menyimpan...",
+    // View Switcher
+    viewCard: "Tampilan Kartu",
+    viewTable: "Tampilan Tabel",
+    loadingTitle: "Memuat Data Profil Pembayaran Toko...",
+    loadingSubtitle: "Mengambil data rekening payout dan QRIS toko dari server.",
+    errorTitle: "Gagal Memuat Profil Pembayaran",
+    retry: "Coba Lagi",
+    pillarStore: "Toko",
+    pillarShipping: "Pengiriman",
+    pillarPayment: "Pembayaran",
+    pillarProduct: "Produk",
+    viewDetailTooltip: "Lihat detail dan lakukan verifikasi",
+  },
+  en: {
+    managementEyebrow: "Store Payment Management",
+    pageTitle: "Store Payment & Payout Verification",
+    pageSubtitle:
+      "Validate seller store payout bank accounts and QRIS instruments to ensure withdrawal readiness and order reception.",
+    registeredStores: "Registered Stores",
+    refresh: "Refresh",
+    kpiActive: "Active / Payout Ready",
+    kpiActiveHelper: "Active verified account",
+    kpiPending: "Pending Verification",
+    kpiPendingHelper: "Requests require admin action",
+    kpiRevision: "Needs Revision",
+    kpiRevisionHelper: "Waiting for seller response",
+    kpiIncomplete: "Incomplete",
+    kpiIncompleteHelper: "Profile not yet filled by seller",
+    tabQueue: "Verification Queue",
+    tabDirectory: "All Stores Directory",
+    emptyQueueTitle: "Clean Queue: No Pending Submissions",
+    emptyQueueDesc:
+      "All seller bank account and QRIS submissions have been verified. New submissions or account updates from sellers will automatically appear here for review.",
+    openDirectory: "Open Store Directory",
+    searchPlaceholder: "Search store name, owner, email, bank, account number...",
+    allStatuses: "All Statuses",
+    perPage: "per page",
+    colStore: "Store & Owner",
+    colPayout: "Payout Bank Account",
+    colQris: "QRIS",
+    colReadiness: "Readiness",
+    colStatus: "Verification Status",
+    colActions: "Actions",
+    noStoresTitle: "No Matching Stores Found",
+    noStoresDesc: "Try adjusting your search keywords or resetting the status filter.",
+    statusActive: "Active / Payout Ready",
+    statusPending: "Pending Review",
+    statusRevision: "Needs Revision",
+    statusIncomplete: "Incomplete",
+    storeActive: "ACTIVE",
+    storeInactive: "INACTIVE",
+    notConfigured: "Not configured",
+    ready: "Ready",
+    reviewBtn: "Review",
+    editStoreBtn: "Edit Store Identity",
+    showingPagination: (start, end, total) => `Showing ${start} - ${end} of ${total} stores`,
+    prev: "Previous",
+    next: "Next",
+    pageOf: (current, total) => `Page ${current} of ${total}`,
+    // Detail modal
+    detailTitle: "Payment & Payout Verification Details",
+    ownerLabel: "Owner",
+    visitStore: "Visit Storefront (Buyer View)",
+    activeAccountSection: "Verified Payout Account (Active)",
+    pendingAccountSection: "New Account Change Request",
+    bankName: "Bank Name",
+    accountNumber: "Account Number",
+    accountHolder: "Account Holder Name",
+    snapshotStatus: "Snapshot Status",
+    sellerNote: "Seller Note",
+    adminReviewNote: "Previous Review Note",
+    noActiveAccount: "This store does not have an active or verified payout account yet.",
+    qrisSection: "Store QRIS Payment Instrument",
+    qrisAttached: "QRIS Attached",
+    qrisClickToEnlarge: "Click to view full resolution",
+    noQrisAttached: "Seller has not uploaded a QRIS barcode for this store.",
+    openQrisImage: "Open QRIS Image",
+    readinessSection: "Seller Store Readiness Indicator",
+    close: "Close",
+    cancel: "Cancel",
+    approveAccount: "Approve Account",
+    requestRevision: "Request Revision",
+    rejectSubmission: "Reject Request",
+    deactivateAccount: "Deactivate Account",
+    activateAccount: "Activate Account",
+    writeNoteFor: (action) =>
+      `Provide ${action === "REVISION" ? "Revision Request" : "Rejection"} Note`,
+    notePlaceholder:
+      "Write clear instructions and reasons for the seller (will appear on seller dashboard)...",
+    confirmReject: "Confirm Rejection",
+    sendRevisionRequest: "Send Revision Request",
+    sending: "Sending...",
+    approving: "Approving...",
+    copiedToClipboard: "Account number copied to clipboard!",
+    copyAccount: "Copy Account Number",
+    // Edit modal
+    editModalTitle: "Edit Store Identity",
+    storeIdLabel: "Store ID",
+    storeNameLabel: "Store Name",
+    storeNamePlaceholder: "Enter store name",
+    storeStatusLabel: "Store Operational Status",
+    statusActiveDesc: "ACTIVE (Store Open / Operating)",
+    statusInactiveDesc: "INACTIVE (Store Closed / Suspended)",
+    saveChanges: "Save Changes",
+    saving: "Saving...",
+    // View Switcher
+    viewCard: "Cards View",
+    viewTable: "Table View",
+    loadingTitle: "Loading Store Payment Profiles...",
+    loadingSubtitle: "Fetching payout bank accounts and QRIS records from server.",
+    errorTitle: "Failed to Load Payment Profiles",
+    retry: "Try Again",
+    pillarStore: "Store",
+    pillarShipping: "Shipping",
+    pillarPayment: "Payment",
+    pillarProduct: "Product",
+    viewDetailTooltip: "View details and perform verification",
+  },
+};
 
 const text = (value, fallback = "-") => {
   const normalized = String(value ?? "").trim();
@@ -50,34 +271,25 @@ const isCheckoutReady = (entry) => {
   return Boolean(profile?.isActive && (profile?.readiness?.isReady || hasProfileQris(profile)));
 };
 
-const getLane = (entry) => {
+const getLane = (entry, d) => {
   const requestStatus = getRequestStatus(entry);
   const profile = entry?.paymentProfile;
   const governance = entry?.workflow?.governance || {};
   const hasSubmittedRequest = requestStatus === "SUBMITTED";
 
   if (hasSubmittedRequest || governance.canApprovePromotion) {
-    return { key: "pending", label: "Menunggu Review", tone: "pending", action: true };
+    return { key: "pending", label: d.statusPending, tone: "pending", action: true };
   }
   if (requestStatus === "NEEDS_REVISION") {
-    return { key: "revision", label: "Perlu Revisi", tone: "revision", action: false };
+    return { key: "revision", label: d.statusRevision, tone: "revision", action: false };
   }
   if (isCheckoutReady(entry)) {
-    return { key: "active", label: "Aktif / Terverifikasi", tone: "active", action: false };
+    return { key: "active", label: d.statusActive, tone: "active", action: false };
   }
-  return { key: "incomplete", label: "Belum Lengkap", tone: "incomplete", action: false };
+  return { key: "incomplete", label: d.statusIncomplete, tone: "incomplete", action: false };
 };
 
-const getMissingLabels = (entry) => {
-  const missing =
-    entry?.paymentProfile?.readiness?.missingFields ||
-    entry?.pendingRequest?.readiness?.missingFields ||
-    entry?.workflow?.completeness?.missingFields ||
-    [];
-  return missing.map((field) => field.label || field.key).filter(Boolean);
-};
-
-const getReadinessItems = (entry) => {
+const getReadinessItems = (entry, d, currentLang) => {
   const checklist = Array.isArray(entry?.workspaceReadiness?.checklist)
     ? entry.workspaceReadiness.checklist
     : [];
@@ -90,22 +302,72 @@ const getReadinessItems = (entry) => {
   const product = byText("product");
 
   return [
-    { label: "Toko", value: store?.status?.label || entry?.store?.status || "Aktif", tone: store?.status?.tone || "neutral" },
-    { label: "Pengiriman", value: shipping?.status?.label || "Perlu Update", tone: shipping?.status?.tone || "warning" },
-    { label: "Pembayaran", value: payment?.status?.label || (isCheckoutReady(entry) ? "Siap" : "Belum Diatur"), tone: isCheckoutReady(entry) ? "success" : "danger" },
-    { label: "Produk", value: product?.status?.label || "Belum Ada", tone: product?.status?.tone || "warning" },
+    {
+      label: d.pillarStore,
+      value: store?.status?.label || entry?.store?.status || (currentLang === "en" ? "Active" : "Aktif"),
+      tone: store?.status?.tone || "neutral",
+    },
+    {
+      label: d.pillarShipping,
+      value: shipping?.status?.label || (currentLang === "en" ? "Needs Update" : "Perlu Update"),
+      tone: shipping?.status?.tone || "warning",
+    },
+    {
+      label: d.pillarPayment,
+      value: payment?.status?.label || (isCheckoutReady(entry) ? d.ready : d.notConfigured),
+      tone: isCheckoutReady(entry) ? "success" : "danger",
+    },
+    {
+      label: d.pillarProduct,
+      value: product?.status?.label || (currentLang === "en" ? "None Yet" : "Belum Ada"),
+      tone: product?.status?.tone || "warning",
+    },
   ];
 };
 
 export default function AdminStorePaymentProfilesPage() {
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
+  const { i18n } = useTranslation("admin");
+
+  // Automatic Language Detection & Synchronization
+  const [currentLang, setCurrentLang] = useState(() => {
+    if (typeof window === "undefined") return "id";
+    try {
+      const stored = window.localStorage.getItem("adminLanguage");
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed?.isoCode) return parsed.isoCode.toLowerCase().startsWith("en") ? "en" : "id";
+      }
+    } catch {}
+    const i18nLang = i18n?.language || "";
+    return i18nLang.toLowerCase().startsWith("en") ? "en" : "id";
+  });
+
+  useEffect(() => {
+    const handleLangChange = (e) => {
+      const iso = e.detail?.isoCode || "";
+      setCurrentLang(iso.toLowerCase().startsWith("en") ? "en" : "id");
+    };
+    window.addEventListener("adminLanguageChange", handleLangChange);
+    return () => window.removeEventListener("adminLanguageChange", handleLangChange);
+  }, []);
+
+  useEffect(() => {
+    if (i18n?.language) {
+      const iso = i18n.language.toLowerCase();
+      setCurrentLang(iso.startsWith("en") ? "en" : "id");
+    }
+  }, [i18n?.language]);
+
+  const d = DICTIONARY[currentLang] || DICTIONARY.id;
 
   const [activeTab, setActiveTab] = useState("directory"); // "queue" | "directory"
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [copiedAccount, setCopiedAccount] = useState(null);
 
   // Modals state
   const [selectedStoreForReview, setSelectedStoreForReview] = useState(null);
@@ -121,7 +383,11 @@ export default function AdminStorePaymentProfilesPage() {
   const reviewMutation = useMutation({
     mutationFn: ({ storeId, payload }) => reviewAdminStorePaymentProfile(storeId, payload),
     onSuccess: async () => {
-      toast.success("Status pembayaran toko berhasil diperbarui");
+      toast.success(
+        currentLang === "en"
+          ? "Store payment status updated successfully"
+          : "Status pembayaran toko berhasil diperbarui"
+      );
       setSelectedStoreForReview(null);
       setReviewDraft({ action: null, note: "" });
       await queryClient.invalidateQueries({ queryKey: ["admin-store-payment-profiles"] });
@@ -129,7 +395,9 @@ export default function AdminStorePaymentProfilesPage() {
     },
     onError: (error) => {
       toast.error(
-        error?.response?.data?.message || error?.message || "Gagal memperbarui status pembayaran."
+        error?.response?.data?.message ||
+          error?.message ||
+          (currentLang === "en" ? "Failed to update payment status." : "Gagal memperbarui status pembayaran.")
       );
     },
   });
@@ -137,14 +405,20 @@ export default function AdminStorePaymentProfilesPage() {
   const identityMutation = useMutation({
     mutationFn: ({ storeId, payload }) => updateAdminStoreIdentity(storeId, payload),
     onSuccess: async () => {
-      toast.success("Identitas toko berhasil diperbarui");
+      toast.success(
+        currentLang === "en"
+          ? "Store identity updated successfully"
+          : "Identitas toko berhasil diperbarui"
+      );
       setSelectedStoreForIdentity(null);
       await queryClient.invalidateQueries({ queryKey: ["admin-store-payment-profiles"] });
       profilesQuery.refetch();
     },
     onError: (error) => {
       toast.error(
-        error?.response?.data?.message || error?.message || "Gagal memperbarui identitas toko."
+        error?.response?.data?.message ||
+          error?.message ||
+          (currentLang === "en" ? "Failed to update store identity." : "Gagal memperbarui identitas toko.")
       );
     },
   });
@@ -155,24 +429,24 @@ export default function AdminStorePaymentProfilesPage() {
   );
 
   const summary = useMemo(() => {
-    const active = rawItems.filter((entry) => getLane(entry).key === "active").length;
-    const pending = rawItems.filter((entry) => getLane(entry).key === "pending").length;
-    const followUp = rawItems.filter((entry) => getLane(entry).key === "revision").length;
-    const setup = rawItems.filter((entry) => getLane(entry).key === "incomplete").length;
+    const active = rawItems.filter((entry) => getLane(entry, d).key === "active").length;
+    const pending = rawItems.filter((entry) => getLane(entry, d).key === "pending").length;
+    const followUp = rawItems.filter((entry) => getLane(entry, d).key === "revision").length;
+    const setup = rawItems.filter((entry) => getLane(entry, d).key === "incomplete").length;
     return { active, pending, followUp, setup, total: rawItems.length };
-  }, [rawItems]);
+  }, [rawItems, d]);
 
   // Stores in queue
   const queueItems = useMemo(() => {
-    return rawItems.filter((entry) => getLane(entry).key === "pending");
-  }, [rawItems]);
+    return rawItems.filter((entry) => getLane(entry, d).key === "pending");
+  }, [rawItems, d]);
 
   // Filtered and searched stores for directory
   const filteredDirectoryItems = useMemo(() => {
     let result = rawItems;
 
     if (filterStatus !== "all") {
-      result = result.filter((entry) => getLane(entry).key === filterStatus);
+      result = result.filter((entry) => getLane(entry, d).key === filterStatus);
     }
 
     if (search.trim()) {
@@ -182,9 +456,15 @@ export default function AdminStorePaymentProfilesPage() {
         const storeSlug = String(entry.store?.slug || "").toLowerCase();
         const ownerName = String(entry.owner?.name || "").toLowerCase();
         const ownerEmail = String(entry.owner?.email || "").toLowerCase();
-        const bankName = String(entry.paymentProfile?.bankName || entry.pendingRequest?.bankName || "").toLowerCase();
-        const accountNum = String(entry.paymentProfile?.accountNumber || entry.pendingRequest?.accountNumber || "").toLowerCase();
-        const accountHolder = String(entry.paymentProfile?.accountHolderName || entry.pendingRequest?.accountHolderName || "").toLowerCase();
+        const bankName = String(
+          entry.paymentProfile?.bankName || entry.pendingRequest?.bankName || ""
+        ).toLowerCase();
+        const accountNum = String(
+          entry.paymentProfile?.accountNumber || entry.pendingRequest?.accountNumber || ""
+        ).toLowerCase();
+        const accountHolder = String(
+          entry.paymentProfile?.accountHolderName || entry.pendingRequest?.accountHolderName || ""
+        ).toLowerCase();
         return (
           storeName.includes(q) ||
           storeSlug.includes(q) ||
@@ -198,7 +478,7 @@ export default function AdminStorePaymentProfilesPage() {
     }
 
     return result;
-  }, [rawItems, filterStatus, search]);
+  }, [rawItems, filterStatus, search, d]);
 
   // Pagination slice
   const paginatedItems = useMemo(() => {
@@ -222,13 +502,32 @@ export default function AdminStorePaymentProfilesPage() {
     });
   };
 
+  const handleCopyAccount = (accountNum) => {
+    if (!accountNum) return;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(accountNum);
+    } else {
+      const el = document.createElement("textarea");
+      el.value = accountNum;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+    }
+    setCopiedAccount(accountNum);
+    toast.success(d.copiedToClipboard);
+    setTimeout(() => {
+      setCopiedAccount(null);
+    }, 2000);
+  };
+
   if (profilesQuery.isLoading) {
     return (
       <div className="admin-store-payment-profiles-page">
         <div className="aspp-empty-queue">
-          <RefreshCw size={32} className="animate-spin text-sky-500 mb-3" />
-          <h3>Memuat Data Profil Pembayaran Toko...</h3>
-          <p>Mengambil data rekening payout dan QRIS toko dari server.</p>
+          <RefreshCw size={32} className="aspp-spinner mb-3" />
+          <h3>{d.loadingTitle}</h3>
+          <p>{d.loadingSubtitle}</p>
         </div>
       </div>
     );
@@ -237,9 +536,9 @@ export default function AdminStorePaymentProfilesPage() {
   if (profilesQuery.isError) {
     return (
       <div className="admin-store-payment-profiles-page">
-        <div className="aspp-empty-queue" style={{ borderColor: "rgba(239, 68, 68, 0.4)" }}>
+        <div className="aspp-empty-queue aspp-empty-queue--error">
           <AlertTriangle size={36} className="text-red-500 mb-2" />
-          <h3>Gagal Memuat Profil Pembayaran</h3>
+          <h3>{d.errorTitle}</h3>
           <p>{profilesQuery.error?.message || "Terjadi kesalahan pada sambungan server."}</p>
           <button
             type="button"
@@ -247,7 +546,7 @@ export default function AdminStorePaymentProfilesPage() {
             style={{ marginTop: 16 }}
             onClick={() => profilesQuery.refetch()}
           >
-            <RefreshCw size={14} /> Coba Lagi
+            <RefreshCw size={14} /> {d.retry}
           </button>
         </div>
       </div>
@@ -261,30 +560,28 @@ export default function AdminStorePaymentProfilesPage() {
         <div className="aspp-header-top">
           <div>
             <span className="aspp-eyebrow">
-              <Building2 size={12} />
-              Manajemen Pembayaran Toko
+              <Building2 size={13} />
+              {d.managementEyebrow}
             </span>
-            <h1 className="aspp-title">Verifikasi Pembayaran & Payout Toko</h1>
-            <p className="aspp-subtitle">
-              Validasi rekening bank pencairan dana (*payout*) dan instrumen QRIS toko penjual untuk memastikan kelayakan transaksi penarikan saldo dan penerimaan pesanan.
-            </p>
+            <h1 className="aspp-title">{d.pageTitle}</h1>
+            <p className="aspp-subtitle">{d.pageSubtitle}</p>
           </div>
 
           <div className="aspp-header-actions">
             <span className="aspp-badge-count">
               <Store size={14} />
-              {summary.total} Toko Terdaftar
+              {summary.total} {d.registeredStores}
             </span>
             <button
               type="button"
               className="aspp-btn-refresh"
               onClick={() => {
                 profilesQuery.refetch();
-                toast.success("Data diperbarui");
+                toast.success(currentLang === "en" ? "Data refreshed" : "Data diperbarui");
               }}
             >
               <RefreshCw size={14} />
-              Segarkan
+              {d.refresh}
             </button>
           </div>
         </div>
@@ -297,8 +594,8 @@ export default function AdminStorePaymentProfilesPage() {
             </div>
             <div className="aspp-kpi-content">
               <span className="aspp-kpi-val">{summary.active}</span>
-              <span className="aspp-kpi-lbl">Aktif / Siap Payout</span>
-              <span className="aspp-kpi-helper">Rekening terverifikasi aktif</span>
+              <span className="aspp-kpi-lbl">{d.kpiActive}</span>
+              <span className="aspp-kpi-helper">{d.kpiActiveHelper}</span>
             </div>
           </div>
 
@@ -312,8 +609,8 @@ export default function AdminStorePaymentProfilesPage() {
             </div>
             <div className="aspp-kpi-content">
               <span className="aspp-kpi-val">{summary.pending}</span>
-              <span className="aspp-kpi-lbl">Menunggu Verifikasi</span>
-              <span className="aspp-kpi-helper">Pengajuan butuh tindakan admin</span>
+              <span className="aspp-kpi-lbl">{d.kpiPending}</span>
+              <span className="aspp-kpi-helper">{d.kpiPendingHelper}</span>
             </div>
           </div>
 
@@ -323,8 +620,8 @@ export default function AdminStorePaymentProfilesPage() {
             </div>
             <div className="aspp-kpi-content">
               <span className="aspp-kpi-val">{summary.followUp}</span>
-              <span className="aspp-kpi-lbl">Perlu Revisi</span>
-              <span className="aspp-kpi-helper">Menunggu respons penjual</span>
+              <span className="aspp-kpi-lbl">{d.kpiRevision}</span>
+              <span className="aspp-kpi-helper">{d.kpiRevisionHelper}</span>
             </div>
           </div>
 
@@ -334,8 +631,8 @@ export default function AdminStorePaymentProfilesPage() {
             </div>
             <div className="aspp-kpi-content">
               <span className="aspp-kpi-val">{summary.setup}</span>
-              <span className="aspp-kpi-lbl">Belum Lengkap</span>
-              <span className="aspp-kpi-helper">Profil belum diisi penjual</span>
+              <span className="aspp-kpi-lbl">{d.kpiIncomplete}</span>
+              <span className="aspp-kpi-helper">{d.kpiIncompleteHelper}</span>
             </div>
           </div>
         </div>
@@ -349,7 +646,7 @@ export default function AdminStorePaymentProfilesPage() {
           onClick={() => setActiveTab("queue")}
         >
           <Clock3 size={16} />
-          Antrean Verifikasi
+          {d.tabQueue}
           <span
             className={`aspp-tab-badge ${
               summary.pending > 0 ? "aspp-tab-badge--highlight" : ""
@@ -365,7 +662,7 @@ export default function AdminStorePaymentProfilesPage() {
           onClick={() => setActiveTab("directory")}
         >
           <Store size={16} />
-          Direktori Semua Toko
+          {d.tabDirectory}
           <span className="aspp-tab-badge">{summary.total}</span>
         </button>
       </div>
@@ -378,24 +675,23 @@ export default function AdminStorePaymentProfilesPage() {
               <div className="aspp-empty-queue-icon">
                 <ShieldCheck size={28} />
               </div>
-              <h3>Antrean Bersih: Tidak Ada Pengajuan Tertunda</h3>
-              <p>
-                Seluruh pengajuan nomor rekening bank dan QRIS toko telah diverifikasi. Pengajuan baru atau pembaruan rekening dari penjual akan otomatis muncul di sini untuk ditinjau.
-              </p>
+              <h3>{d.emptyQueueTitle}</h3>
+              <p>{d.emptyQueueDesc}</p>
               <button
                 type="button"
                 className="aspp-btn aspp-btn--secondary"
                 style={{ marginTop: 16 }}
                 onClick={() => setActiveTab("directory")}
               >
-                Buka Direktori Toko
+                {d.openDirectory}
               </button>
             </div>
           ) : (
             queueItems.map((entry) => {
               const req = entry.pendingRequest;
               const storeId = entry.store?.id;
-              const isBusy = reviewMutation.isPending && Number(reviewMutation.variables?.storeId) === Number(storeId);
+              const isBusy =
+                reviewMutation.isPending && Number(reviewMutation.variables?.storeId) === Number(storeId);
 
               return (
                 <article key={storeId} className="aspp-queue-card">
@@ -405,14 +701,16 @@ export default function AdminStorePaymentProfilesPage() {
                         {String(entry.store?.name || "T")[0].toUpperCase()}
                       </div>
                       <div className="aspp-queue-store-title">
-                        <h4>{text(entry.store?.name, "Toko Tanpa Nama")}</h4>
-                        <p>Pemilik: {text(entry.owner?.name || entry.owner?.email)}</p>
+                        <h4>{text(entry.store?.name, "Toko")}</h4>
+                        <p>
+                          {d.ownerLabel}: {text(entry.owner?.name || entry.owner?.email)}
+                        </p>
                       </div>
                     </div>
 
                     <div className="aspp-actions-group">
                       <span className="aspp-badge aspp-badge--pending">
-                        <Clock3 size={12} /> Menunggu Verifikasi
+                        <Clock3 size={12} /> {d.statusPending}
                       </span>
                     </div>
                   </div>
@@ -420,28 +718,40 @@ export default function AdminStorePaymentProfilesPage() {
                   {/* Submission Details Grid */}
                   <div className="aspp-queue-grid">
                     <div className="aspp-queue-col">
-                      <span className="aspp-queue-col-title">Rekening Bank Payout Diajukan</span>
+                      <span className="aspp-queue-col-title">{d.pendingAccountSection}</span>
                       <div className="aspp-queue-detail-row">
-                        <span>Nama Bank:</span>
+                        <span>{d.bankName}:</span>
                         <strong>{text(req?.bankName)}</strong>
                       </div>
                       <div className="aspp-queue-detail-row">
-                        <span>Nomor Rekening:</span>
-                        <strong className="aspp-account-num">{text(req?.accountNumber)}</strong>
+                        <span>{d.accountNumber}:</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <strong className="aspp-account-num">{text(req?.accountNumber)}</strong>
+                          {req?.accountNumber && (
+                            <button
+                              type="button"
+                              className="aspp-copy-btn"
+                              onClick={() => handleCopyAccount(req.accountNumber)}
+                              title={d.copyAccount}
+                            >
+                              {copiedAccount === req.accountNumber ? <Check size={11} /> : <Copy size={11} />}
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <div className="aspp-queue-detail-row">
-                        <span>Nama Pemilik:</span>
+                        <span>{d.accountHolder}:</span>
                         <strong>{text(req?.accountHolderName)}</strong>
                       </div>
                     </div>
 
                     <div className="aspp-queue-col">
-                      <span className="aspp-queue-col-title">Instrumen QRIS Toko</span>
+                      <span className="aspp-queue-col-title">{d.qrisSection}</span>
                       {req?.qrisImageUrl ? (
                         <div
                           className="aspp-queue-qris-box"
                           onClick={() => setLightboxImageUrl(req.qrisImageUrl)}
-                          title="Klik untuk perbesar QRIS"
+                          title={d.qrisClickToEnlarge}
                         >
                           <img
                             src={req.qrisImageUrl}
@@ -449,22 +759,22 @@ export default function AdminStorePaymentProfilesPage() {
                             className="aspp-queue-qris-thumb"
                           />
                           <div>
-                            <strong style={{ display: "block", fontSize: 13 }}>QRIS Terlampir</strong>
-                            <span style={{ fontSize: 11, color: "var(--aspp-info)" }}>
-                              Klik untuk melihat resolusi penuh
+                            <strong style={{ display: "block", fontSize: 13 }}>{d.qrisAttached}</strong>
+                            <span style={{ fontSize: 11, color: "var(--aspp-primary)" }}>
+                              {d.qrisClickToEnlarge}
                             </span>
                           </div>
                         </div>
                       ) : (
                         <span style={{ fontSize: 13, color: "var(--aspp-muted)" }}>
-                          Tidak melampirkan file QRIS
+                          {d.noQrisAttached}
                         </span>
                       )}
                     </div>
 
                     {req?.sellerNote && (
                       <div className="aspp-queue-col" style={{ gridColumn: "1 / -1" }}>
-                        <span className="aspp-queue-col-title">Catatan Penjual:</span>
+                        <span className="aspp-queue-col-title">{d.sellerNote}:</span>
                         <div className="aspp-note-box aspp-note-box--info">{req.sellerNote}</div>
                       </div>
                     )}
@@ -477,7 +787,7 @@ export default function AdminStorePaymentProfilesPage() {
                       className="aspp-btn aspp-btn--secondary"
                       onClick={() => setSelectedStoreForReview(entry)}
                     >
-                      <Eye size={14} /> Lihat Detail Lengkap
+                      <Eye size={14} /> {d.reviewBtn}
                     </button>
 
                     <button
@@ -489,7 +799,7 @@ export default function AdminStorePaymentProfilesPage() {
                         setReviewDraft({ action: "REJECTED", note: "" });
                       }}
                     >
-                      Tolak
+                      {d.rejectSubmission}
                     </button>
 
                     <button
@@ -501,7 +811,7 @@ export default function AdminStorePaymentProfilesPage() {
                         setReviewDraft({ action: "REVISION", note: "" });
                       }}
                     >
-                      Minta Revisi
+                      {d.requestRevision}
                     </button>
 
                     <button
@@ -511,7 +821,7 @@ export default function AdminStorePaymentProfilesPage() {
                       onClick={() => handleReviewAction(storeId, "APPROVE")}
                     >
                       <CheckCircle2 size={14} />
-                      {isBusy ? "Menyetujui..." : "Setujui Rekening"}
+                      {isBusy ? d.approving : d.approveAccount}
                     </button>
                   </div>
                 </article>
@@ -535,7 +845,7 @@ export default function AdminStorePaymentProfilesPage() {
                   setSearch(e.target.value);
                   setPage(1);
                 }}
-                placeholder="Cari nama toko, pemilik, email, bank, nomor rekening..."
+                placeholder={d.searchPlaceholder}
                 className="aspp-search-input"
               />
               {search && (
@@ -546,6 +856,7 @@ export default function AdminStorePaymentProfilesPage() {
                     setPage(1);
                   }}
                   className="aspp-search-clear"
+                  aria-label="Clear search"
                 >
                   <X size={14} />
                 </button>
@@ -560,12 +871,23 @@ export default function AdminStorePaymentProfilesPage() {
                   setPage(1);
                 }}
                 className="aspp-select"
+                aria-label="Filter status"
               >
-                <option value="all">Semua Status ({summary.total})</option>
-                <option value="active">Aktif / Siap Payout ({summary.active})</option>
-                <option value="pending">Menunggu Review ({summary.pending})</option>
-                <option value="revision">Perlu Revisi ({summary.followUp})</option>
-                <option value="incomplete">Belum Lengkap ({summary.setup})</option>
+                <option value="all">
+                  {d.allStatuses} ({summary.total})
+                </option>
+                <option value="active">
+                  {d.statusActive} ({summary.active})
+                </option>
+                <option value="pending">
+                  {d.statusPending} ({summary.pending})
+                </option>
+                <option value="revision">
+                  {d.statusRevision} ({summary.followUp})
+                </option>
+                <option value="incomplete">
+                  {d.statusIncomplete} ({summary.setup})
+                </option>
               </select>
 
               <select
@@ -574,45 +896,44 @@ export default function AdminStorePaymentProfilesPage() {
                   setPageSize(Number(e.target.value));
                   setPage(1);
                 }}
-                className="aspp-select"
+                className="aspp-select aspp-select--compact"
+                aria-label="Page size"
               >
-                <option value={10}>10 per hal</option>
-                <option value={25}>25 per hal</option>
-                <option value={50}>50 per hal</option>
+                <option value={10}>10 {d.perPage}</option>
+                <option value={25}>25 {d.perPage}</option>
+                <option value={50}>50 {d.perPage}</option>
               </select>
             </div>
           </div>
 
-          {/* Table Card */}
+          {/* Table Card (100% Full-Width Fit, No Horizontal Scroll on Desktop) */}
           <div className="aspp-table-card">
             <div className="aspp-table-responsive">
               <table className="aspp-table">
                 <thead>
                   <tr>
-                    <th className="aspp-col-store">Toko & Pemilik</th>
-                    <th className="aspp-col-payout">Rekening Bank Payout</th>
-                    <th className="aspp-col-qris">QRIS</th>
-                    <th className="aspp-col-readiness">Kesiapan</th>
-                    <th className="aspp-col-status">Status Verifikasi</th>
-                    <th className="aspp-col-actions" style={{ textAlign: "right" }}>Aksi</th>
+                    <th className="aspp-col-store">{d.colStore}</th>
+                    <th className="aspp-col-payout">{d.colPayout}</th>
+                    <th className="aspp-col-qris">{d.colQris}</th>
+                    <th className="aspp-col-readiness">{d.colReadiness}</th>
+                    <th className="aspp-col-status">{d.colStatus}</th>
+                    <th className="aspp-col-actions">{d.colActions}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {paginatedItems.length === 0 ? (
                     <tr>
-                      <td colSpan={6} style={{ textAlign: "center", padding: "40px 20px" }}>
-                        <Store size={36} className="text-slate-500 mb-2" style={{ margin: "0 auto 8px auto" }} />
-                        <h4 style={{ margin: 0, color: "var(--aspp-text)" }}>Tidak Ada Toko yang Cocok</h4>
-                        <p style={{ margin: "4px 0 0 0", color: "var(--aspp-muted)", fontSize: 13 }}>
-                          Coba sesuaikan kata kunci pencarian atau reset filter status.
-                        </p>
+                      <td colSpan={6} className="aspp-empty-td">
+                        <Store size={36} className="aspp-empty-icon" />
+                        <h4>{d.noStoresTitle}</h4>
+                        <p>{d.noStoresDesc}</p>
                       </td>
                     </tr>
                   ) : (
                     paginatedItems.map((entry) => {
                       const profile = entry.paymentProfile;
                       const pending = entry.pendingRequest;
-                      const lane = getLane(entry);
+                      const lane = getLane(entry, d);
                       const readinessPct = percent(entry.workspaceReadiness?.completionPercent);
                       const qrisUrl = profile?.qrisImageUrl || pending?.qrisImageUrl;
                       const bankName = profile?.bankName || pending?.bankName;
@@ -623,54 +944,70 @@ export default function AdminStorePaymentProfilesPage() {
 
                       return (
                         <tr key={entry.store?.id}>
-                          {/* Store & Owner */}
+                          {/* Column 1: Store & Owner */}
                           <td className="aspp-col-store">
                             <div className="aspp-store-cell">
                               <div className="aspp-store-avatar">
                                 {String(entry.store?.name || "T")[0].toUpperCase()}
                               </div>
                               <div className="aspp-owner-cell">
-                                <span className="aspp-store-name" title={text(entry.store?.name)}>
-                                  {text(entry.store?.name, "Toko Tanpa Nama")}
+                                <div className="aspp-store-name-line">
+                                  <span className="aspp-store-name" title={text(entry.store?.name)}>
+                                    {text(entry.store?.name, "Toko")}
+                                  </span>
                                   <span
                                     className={`aspp-badge aspp-badge--store-${
                                       isStoreActive ? "active" : "inactive"
                                     }`}
                                   >
-                                    {isStoreActive ? "AKTIF" : "NONAKTIF"}
+                                    {isStoreActive ? d.storeActive : d.storeInactive}
                                   </span>
-                                </span>
-                                <span className="aspp-owner-email" title={`${text(entry.owner?.name)} • ${text(entry.owner?.email)}`}>
+                                </div>
+                                <span
+                                  className="aspp-owner-email"
+                                  title={`${text(entry.owner?.name)} • ${text(entry.owner?.email)}`}
+                                >
                                   {text(entry.owner?.name)} • {text(entry.owner?.email)}
                                 </span>
                               </div>
                             </div>
                           </td>
 
-                          {/* Bank Payout & Account (Unified) */}
+                          {/* Column 2: Bank Payout & Account (Unified) */}
                           <td className="aspp-col-payout">
                             {accNum ? (
                               <div className="aspp-payout-cell">
                                 <div className="aspp-payout-row">
                                   {bankName && (
-                                    <span className="aspp-bank-badge">
+                                    <span className="aspp-bank-badge" title={bankName}>
                                       <Building2 size={11} /> {bankName}
                                     </span>
                                   )}
-                                  <span className="aspp-account-num">{accNum}</span>
+                                  <span className="aspp-account-num" title={accNum}>
+                                    {accNum}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className="aspp-copy-btn"
+                                    onClick={() => handleCopyAccount(accNum)}
+                                    title={d.copyAccount}
+                                  >
+                                    {copiedAccount === accNum ? <Check size={11} /> : <Copy size={11} />}
+                                  </button>
                                 </div>
-                                <span className="aspp-holder-name" title={`a.n. ${text(accHolder)}`}>
+                                <span
+                                  className="aspp-holder-name"
+                                  title={`a.n. ${text(accHolder)}`}
+                                >
                                   a.n. {text(accHolder)}
                                 </span>
                               </div>
                             ) : (
-                              <span style={{ color: "var(--aspp-muted)", fontSize: 12 }}>
-                                Belum diatur
-                              </span>
+                              <span className="aspp-not-configured">{d.notConfigured}</span>
                             )}
                           </td>
 
-                          {/* QRIS */}
+                          {/* Column 3: QRIS */}
                           <td className="aspp-col-qris">
                             {qrisUrl ? (
                               <img
@@ -678,18 +1015,18 @@ export default function AdminStorePaymentProfilesPage() {
                                 alt="QRIS Toko"
                                 className="aspp-qris-thumb-mini"
                                 onClick={() => setLightboxImageUrl(qrisUrl)}
-                                title="Klik untuk memperbesar QRIS"
+                                title={d.qrisClickToEnlarge}
                               />
                             ) : (
                               <span className="aspp-qris-empty">—</span>
                             )}
                           </td>
 
-                          {/* Readiness Bar */}
+                          {/* Column 4: Readiness */}
                           <td className="aspp-col-readiness">
-                            <div className="aspp-readiness-box" title={`Kesiapan Toko: ${readinessPct}%`}>
+                            <div className="aspp-readiness-box" title={`Kesiapan: ${readinessPct}%`}>
                               <div className="aspp-readiness-label">
-                                <span>Siap</span>
+                                <span>{d.ready}</span>
                                 <strong>{readinessPct}%</strong>
                               </div>
                               <div className="aspp-progress-bar">
@@ -709,7 +1046,7 @@ export default function AdminStorePaymentProfilesPage() {
                             </div>
                           </td>
 
-                          {/* Status */}
+                          {/* Column 5: Status */}
                           <td className="aspp-col-status">
                             <span className={`aspp-badge aspp-badge--${lane.tone}`}>
                               {lane.key === "active" && <CheckCircle2 size={12} />}
@@ -720,8 +1057,8 @@ export default function AdminStorePaymentProfilesPage() {
                             </span>
                           </td>
 
-                          {/* Actions */}
-                          <td className="aspp-col-actions" style={{ textAlign: "right" }}>
+                          {/* Column 6: Actions */}
+                          <td className="aspp-col-actions">
                             <div className="aspp-actions-group">
                               <button
                                 type="button"
@@ -730,16 +1067,17 @@ export default function AdminStorePaymentProfilesPage() {
                                   setSelectedStoreForReview(entry);
                                   setReviewDraft({ action: null, note: "" });
                                 }}
+                                title={d.viewDetailTooltip}
                               >
                                 <Eye size={12} />
-                                Review
+                                {d.reviewBtn}
                               </button>
 
                               <button
                                 type="button"
                                 className="aspp-btn-icon"
                                 onClick={() => setSelectedStoreForIdentity(entry)}
-                                title="Edit Nama & Status Toko"
+                                title={d.editStoreBtn}
                               >
                                 <Edit3 size={13} />
                               </button>
@@ -753,13 +1091,145 @@ export default function AdminStorePaymentProfilesPage() {
               </table>
             </div>
 
+            {/* Mobile / Tablet Responsive Cards View (Shown on screens < 768px) */}
+            <div className="aspp-cards-mobile-view">
+              {paginatedItems.map((entry) => {
+                const profile = entry.paymentProfile;
+                const pending = entry.pendingRequest;
+                const lane = getLane(entry, d);
+                const readinessPct = percent(entry.workspaceReadiness?.completionPercent);
+                const qrisUrl = profile?.qrisImageUrl || pending?.qrisImageUrl;
+                const bankName = profile?.bankName || pending?.bankName;
+                const accNum = profile?.accountNumber || pending?.accountNumber;
+                const accHolder = profile?.accountHolderName || pending?.accountHolderName;
+                const isStoreActive = String(entry.store?.status || "").toUpperCase() === "ACTIVE";
+
+                return (
+                  <div key={entry.store?.id} className="aspp-mobile-card">
+                    <div className="aspp-mobile-card-top">
+                      <div className="aspp-store-cell">
+                        <div className="aspp-store-avatar">
+                          {String(entry.store?.name || "T")[0].toUpperCase()}
+                        </div>
+                        <div className="aspp-owner-cell">
+                          <div className="aspp-store-name-line">
+                            <span className="aspp-store-name">{text(entry.store?.name, "Toko")}</span>
+                            <span
+                              className={`aspp-badge aspp-badge--store-${
+                                isStoreActive ? "active" : "inactive"
+                              }`}
+                            >
+                              {isStoreActive ? d.storeActive : d.storeInactive}
+                            </span>
+                          </div>
+                          <span className="aspp-owner-email">
+                            {text(entry.owner?.name)} • {text(entry.owner?.email)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <span className={`aspp-badge aspp-badge--${lane.tone}`}>{lane.label}</span>
+                    </div>
+
+                    <div className="aspp-mobile-card-body">
+                      <div className="aspp-mobile-card-row">
+                        <span className="aspp-mobile-row-label">{d.colPayout}:</span>
+                        {accNum ? (
+                          <div className="aspp-payout-cell">
+                            <div className="aspp-payout-row">
+                              {bankName && (
+                                <span className="aspp-bank-badge">
+                                  <Building2 size={11} /> {bankName}
+                                </span>
+                              )}
+                              <span className="aspp-account-num">{accNum}</span>
+                              <button
+                                type="button"
+                                className="aspp-copy-btn"
+                                onClick={() => handleCopyAccount(accNum)}
+                                title={d.copyAccount}
+                              >
+                                {copiedAccount === accNum ? <Check size={11} /> : <Copy size={11} />}
+                              </button>
+                            </div>
+                            <span className="aspp-holder-name">a.n. {text(accHolder)}</span>
+                          </div>
+                        ) : (
+                          <span className="aspp-not-configured">{d.notConfigured}</span>
+                        )}
+                      </div>
+
+                      {qrisUrl && (
+                        <div className="aspp-mobile-card-row">
+                          <span className="aspp-mobile-row-label">QRIS:</span>
+                          <img
+                            src={qrisUrl}
+                            alt="QRIS"
+                            className="aspp-qris-thumb-mini"
+                            onClick={() => setLightboxImageUrl(qrisUrl)}
+                          />
+                        </div>
+                      )}
+
+                      <div className="aspp-mobile-card-row">
+                        <span className="aspp-mobile-row-label">{d.colReadiness}:</span>
+                        <div className="aspp-readiness-box" style={{ width: 110 }}>
+                          <div className="aspp-readiness-label">
+                            <span>{d.ready}</span>
+                            <strong>{readinessPct}%</strong>
+                          </div>
+                          <div className="aspp-progress-bar">
+                            <div
+                              className="aspp-progress-fill"
+                              style={{
+                                width: `${readinessPct}%`,
+                                background:
+                                  readinessPct === 100
+                                    ? "var(--aspp-success)"
+                                    : readinessPct >= 50
+                                    ? "var(--aspp-orange)"
+                                    : "var(--aspp-primary)",
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="aspp-mobile-card-footer">
+                      <button
+                        type="button"
+                        className="aspp-btn aspp-btn--secondary aspp-btn--sm"
+                        onClick={() => setSelectedStoreForIdentity(entry)}
+                      >
+                        <Edit3 size={13} /> {d.editStoreBtn}
+                      </button>
+
+                      <button
+                        type="button"
+                        className="aspp-btn aspp-btn--primary aspp-btn--sm"
+                        onClick={() => {
+                          setSelectedStoreForReview(entry);
+                          setReviewDraft({ action: null, note: "" });
+                        }}
+                      >
+                        <Eye size={13} /> {d.reviewBtn}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
             {/* Pagination */}
             {filteredDirectoryItems.length > 0 && (
               <div className="aspp-pagination">
                 <span className="aspp-pagination-info">
-                  Menampilkan {(page - 1) * pageSize + 1} -{" "}
-                  {Math.min(page * pageSize, filteredDirectoryItems.length)} dari{" "}
-                  {filteredDirectoryItems.length} toko
+                  {d.showingPagination(
+                    (page - 1) * pageSize + 1,
+                    Math.min(page * pageSize, filteredDirectoryItems.length),
+                    filteredDirectoryItems.length
+                  )}
                 </span>
 
                 <div className="aspp-pagination-btns">
@@ -769,11 +1239,11 @@ export default function AdminStorePaymentProfilesPage() {
                     disabled={page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                   >
-                    <ChevronLeft size={14} /> Sebelumnya
+                    <ChevronLeft size={14} /> {d.prev}
                   </button>
 
                   <span className="aspp-page-current">
-                    Hal {page} / {totalPages}
+                    {d.pageOf(page, totalPages)}
                   </span>
 
                   <button
@@ -782,7 +1252,7 @@ export default function AdminStorePaymentProfilesPage() {
                     disabled={page >= totalPages}
                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   >
-                    Selanjutnya <ChevronRight size={14} />
+                    {d.next} <ChevronRight size={14} />
                   </button>
                 </div>
               </div>
@@ -791,91 +1261,186 @@ export default function AdminStorePaymentProfilesPage() {
         </div>
       )}
 
-      {/* DETAIL & REVIEW MODAL */}
+      {/* DETAIL & REVIEW MODAL (Professional Layout, Side-by-Side Comparison & Public Store Link) */}
       {selectedStoreForReview && (
         <div className="aspp-modal-overlay" onClick={() => setSelectedStoreForReview(null)}>
           <div className="aspp-modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="aspp-modal-head">
               <div className="aspp-modal-title">
-                <h3>{text(selectedStoreForReview.store?.name, "Detail Pembayaran Toko")}</h3>
-                <p>
-                  Pemilik: {text(selectedStoreForReview.owner?.name)} ({text(selectedStoreForReview.owner?.email)})
-                </p>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <div className="aspp-store-avatar">
+                    {String(selectedStoreForReview.store?.name || "T")[0].toUpperCase()}
+                  </div>
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <h3>{text(selectedStoreForReview.store?.name, "Detail Toko")}</h3>
+                      <span
+                        className={`aspp-badge aspp-badge--store-${
+                          String(selectedStoreForReview.store?.status || "").toUpperCase() === "ACTIVE"
+                            ? "active"
+                            : "inactive"
+                        }`}
+                      >
+                        {String(selectedStoreForReview.store?.status || "").toUpperCase() === "ACTIVE"
+                          ? d.storeActive
+                          : d.storeInactive}
+                      </span>
+                    </div>
+                    <div className="aspp-modal-subline">
+                      <span>
+                        {d.ownerLabel}: {text(selectedStoreForReview.owner?.name)}
+                      </span>
+                      {selectedStoreForReview.owner?.email && (
+                        <a
+                          href={`mailto:${selectedStoreForReview.owner.email}`}
+                          className="aspp-owner-link"
+                          title="Kirim email ke pemilik toko"
+                        >
+                          <Mail size={12} /> {selectedStoreForReview.owner.email}
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Direct Link to Buyer Storefront (Client-Seller-Admin Bridge) */}
+                {selectedStoreForReview.store?.slug && (
+                  <a
+                    href={`/store/${selectedStoreForReview.store.slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="aspp-client-store-btn"
+                    title={d.visitStore}
+                  >
+                    <ExternalLink size={13} />
+                    {d.visitStore}
+                  </a>
+                )}
               </div>
               <button
                 type="button"
                 className="aspp-modal-close"
                 onClick={() => setSelectedStoreForReview(null)}
+                aria-label={d.close}
               >
                 <X size={20} />
               </button>
             </div>
 
             <div className="aspp-modal-body">
-              {/* Section 1: Active Snapshot */}
+              {/* Section 1: Active Verified Account */}
               <div className="aspp-section-card">
-                <span className="aspp-section-title">
-                  <CreditCard size={14} /> Rekening Payout Terverifikasi (Aktif)
-                </span>
+                <div className="aspp-section-header">
+                  <span className="aspp-section-title">
+                    <CreditCard size={15} /> {d.activeAccountSection}
+                  </span>
+                  {selectedStoreForReview.paymentProfile?.isActive && (
+                    <span className="aspp-badge aspp-badge--active">
+                      <CheckCircle2 size={12} /> {d.storeActive}
+                    </span>
+                  )}
+                </div>
 
                 {selectedStoreForReview.paymentProfile ? (
                   <div className="aspp-kv-grid">
                     <div className="aspp-kv-item">
-                      <span>Bank Payout:</span>
+                      <span>{d.bankName}:</span>
                       <strong>{text(selectedStoreForReview.paymentProfile.bankName)}</strong>
                     </div>
                     <div className="aspp-kv-item">
-                      <span>Nomor Rekening:</span>
-                      <strong className="aspp-account-num">
-                        {text(selectedStoreForReview.paymentProfile.accountNumber)}
-                      </strong>
+                      <span>{d.accountNumber}:</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <strong className="aspp-account-num">
+                          {text(selectedStoreForReview.paymentProfile.accountNumber)}
+                        </strong>
+                        {selectedStoreForReview.paymentProfile.accountNumber && (
+                          <button
+                            type="button"
+                            className="aspp-copy-btn"
+                            onClick={() =>
+                              handleCopyAccount(selectedStoreForReview.paymentProfile.accountNumber)
+                            }
+                            title={d.copyAccount}
+                          >
+                            {copiedAccount === selectedStoreForReview.paymentProfile.accountNumber ? (
+                              <Check size={11} />
+                            ) : (
+                              <Copy size={11} />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="aspp-kv-item">
-                      <span>Nama Pemilik Rekening:</span>
+                      <span>{d.accountHolder}:</span>
                       <strong>{text(selectedStoreForReview.paymentProfile.accountHolderName)}</strong>
                     </div>
                     <div className="aspp-kv-item">
-                      <span>Status Snapshot:</span>
-                      <strong style={{ color: "var(--aspp-success)" }}>
-                        {selectedStoreForReview.paymentProfile.isActive ? "AKTIF" : "NONAKTIF"}
+                      <span>{d.snapshotStatus}:</span>
+                      <strong
+                        style={{
+                          color: selectedStoreForReview.paymentProfile.isActive
+                            ? "var(--aspp-success)"
+                            : "var(--aspp-danger)",
+                        }}
+                      >
+                        {selectedStoreForReview.paymentProfile.isActive ? d.storeActive : d.storeInactive}
                       </strong>
                     </div>
                   </div>
                 ) : (
-                  <div className="aspp-note-box aspp-note-box--warning">
-                    Toko ini belum memiliki rekening payout yang aktif atau terverifikasi.
-                  </div>
+                  <div className="aspp-note-box aspp-note-box--warning">{d.noActiveAccount}</div>
                 )}
               </div>
 
-              {/* Section 2: Pending Request if any */}
+              {/* Section 2: Proposed New Account Submission if any */}
               {selectedStoreForReview.pendingRequest && (
-                <div
-                  className="aspp-section-card"
-                  style={{ borderColor: "rgba(245, 158, 11, 0.4)", background: "rgba(245, 158, 11, 0.05)" }}
-                >
-                  <span className="aspp-section-title" style={{ color: "var(--aspp-warning)" }}>
-                    <Clock3 size={14} /> Pengajuan Perubahan Rekening Baru
-                  </span>
+                <div className="aspp-section-card aspp-section-card--pending">
+                  <div className="aspp-section-header">
+                    <span className="aspp-section-title" style={{ color: "var(--aspp-orange)" }}>
+                      <Clock3 size={15} /> {d.pendingAccountSection}
+                    </span>
+                    <span className="aspp-badge aspp-badge--pending">
+                      <Clock3 size={12} /> {getRequestStatus(selectedStoreForReview)}
+                    </span>
+                  </div>
 
                   <div className="aspp-kv-grid">
                     <div className="aspp-kv-item">
-                      <span>Bank Diajukan:</span>
+                      <span>{d.bankName}:</span>
                       <strong>{text(selectedStoreForReview.pendingRequest.bankName)}</strong>
                     </div>
                     <div className="aspp-kv-item">
-                      <span>Nomor Rekening Diajukan:</span>
-                      <strong className="aspp-account-num">
-                        {text(selectedStoreForReview.pendingRequest.accountNumber)}
-                      </strong>
+                      <span>{d.accountNumber}:</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <strong className="aspp-account-num">
+                          {text(selectedStoreForReview.pendingRequest.accountNumber)}
+                        </strong>
+                        {selectedStoreForReview.pendingRequest.accountNumber && (
+                          <button
+                            type="button"
+                            className="aspp-copy-btn"
+                            onClick={() =>
+                              handleCopyAccount(selectedStoreForReview.pendingRequest.accountNumber)
+                            }
+                            title={d.copyAccount}
+                          >
+                            {copiedAccount === selectedStoreForReview.pendingRequest.accountNumber ? (
+                              <Check size={11} />
+                            ) : (
+                              <Copy size={11} />
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="aspp-kv-item">
-                      <span>Nama Pemilik:</span>
+                      <span>{d.accountHolder}:</span>
                       <strong>{text(selectedStoreForReview.pendingRequest.accountHolderName)}</strong>
                     </div>
                     <div className="aspp-kv-item">
                       <span>Status Pengajuan:</span>
-                      <strong style={{ color: "var(--aspp-warning)" }}>
+                      <strong style={{ color: "var(--aspp-orange)" }}>
                         {getRequestStatus(selectedStoreForReview)}
                       </strong>
                     </div>
@@ -883,9 +1448,18 @@ export default function AdminStorePaymentProfilesPage() {
 
                   {selectedStoreForReview.pendingRequest.sellerNote && (
                     <div style={{ marginTop: 8 }}>
-                      <span style={{ fontSize: 12, color: "var(--aspp-muted)" }}>Catatan Penjual:</span>
+                      <span className="aspp-field-sublabel">{d.sellerNote}:</span>
                       <div className="aspp-note-box aspp-note-box--info" style={{ marginTop: 4 }}>
                         {selectedStoreForReview.pendingRequest.sellerNote}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedStoreForReview.pendingRequest.adminReviewNote && (
+                    <div style={{ marginTop: 8 }}>
+                      <span className="aspp-field-sublabel">{d.adminReviewNote}:</span>
+                      <div className="aspp-note-box aspp-note-box--warning" style={{ marginTop: 4 }}>
+                        {selectedStoreForReview.pendingRequest.adminReviewNote}
                       </div>
                     </div>
                   )}
@@ -895,26 +1469,19 @@ export default function AdminStorePaymentProfilesPage() {
               {/* Section 3: QRIS Preview */}
               <div className="aspp-section-card">
                 <span className="aspp-section-title">
-                  <QrCode size={14} /> Instrumen Pembayaran QRIS
+                  <QrCode size={15} /> {d.qrisSection}
                 </span>
 
                 {selectedStoreForReview.paymentProfile?.qrisImageUrl ||
                 selectedStoreForReview.pendingRequest?.qrisImageUrl ? (
-                  <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                  <div className="aspp-modal-qris-container">
                     <img
                       src={
                         selectedStoreForReview.pendingRequest?.qrisImageUrl ||
                         selectedStoreForReview.paymentProfile?.qrisImageUrl
                       }
                       alt="QRIS Toko"
-                      style={{
-                        width: 90,
-                        height: 90,
-                        objectFit: "cover",
-                        borderRadius: 8,
-                        border: "1px solid var(--aspp-border)",
-                        cursor: "pointer",
-                      }}
+                      className="aspp-modal-qris-img"
                       onClick={() =>
                         setLightboxImageUrl(
                           selectedStoreForReview.pendingRequest?.qrisImageUrl ||
@@ -923,14 +1490,13 @@ export default function AdminStorePaymentProfilesPage() {
                       }
                     />
                     <div>
-                      <strong style={{ display: "block", fontSize: 14 }}>QRIS Terpasang</strong>
-                      <p style={{ margin: "4px 0", fontSize: 12, color: "var(--aspp-muted)" }}>
-                        Klik gambar di samping untuk melihat barcode dalam ukuran penuh.
+                      <strong style={{ display: "block", fontSize: 14 }}>{d.qrisAttached}</strong>
+                      <p style={{ margin: "4px 0 10px 0", fontSize: 12, color: "var(--aspp-muted)" }}>
+                        {d.qrisClickToEnlarge}
                       </p>
                       <button
                         type="button"
-                        className="aspp-btn aspp-btn--secondary"
-                        style={{ padding: "4px 10px", fontSize: 12 }}
+                        className="aspp-btn aspp-btn--secondary aspp-btn--sm"
                         onClick={() =>
                           setLightboxImageUrl(
                             selectedStoreForReview.pendingRequest?.qrisImageUrl ||
@@ -938,13 +1504,13 @@ export default function AdminStorePaymentProfilesPage() {
                           )
                         }
                       >
-                        <Eye size={12} /> Buka Gambar QRIS
+                        <Eye size={12} /> {d.openQrisImage}
                       </button>
                     </div>
                   </div>
                 ) : (
                   <div style={{ color: "var(--aspp-muted)", fontSize: 13 }}>
-                    Penjual belum mengunggah barcode QRIS untuk toko ini.
+                    {d.noQrisAttached}
                   </div>
                 )}
               </div>
@@ -952,11 +1518,12 @@ export default function AdminStorePaymentProfilesPage() {
               {/* Section 4: Seller Readiness Breakdown */}
               <div className="aspp-section-card">
                 <span className="aspp-section-title">
-                  <UserCheck size={14} /> Indikator Kesiapan Toko ({percent(selectedStoreForReview.workspaceReadiness?.completionPercent)}%)
+                  <UserCheck size={15} /> {d.readinessSection} (
+                  {percent(selectedStoreForReview.workspaceReadiness?.completionPercent)}%)
                 </span>
 
                 <div className="aspp-kv-grid">
-                  {getReadinessItems(selectedStoreForReview).map((item) => (
+                  {getReadinessItems(selectedStoreForReview, d, currentLang).map((item) => (
                     <div key={item.label} className="aspp-kv-item">
                       <span>{item.label}:</span>
                       <strong>{item.value}</strong>
@@ -965,17 +1532,16 @@ export default function AdminStorePaymentProfilesPage() {
                 </div>
               </div>
 
-              {/* Section 5: Review Action Inputs if Action Triggered */}
+              {/* Section 5: Review Action Note Box if Triggered */}
               {reviewDraft.action && (
-                <div className="aspp-section-card" style={{ borderColor: "var(--aspp-primary)" }}>
+                <div className="aspp-section-card aspp-section-card--action-active">
                   <span className="aspp-section-title" style={{ color: "var(--aspp-primary)" }}>
-                    <FileText size={14} /> Berikan Catatan{" "}
-                    {reviewDraft.action === "REVISION" ? "Permintaan Revisi" : "Penolakan"}
+                    <FileText size={15} /> {d.writeNoteFor(reviewDraft.action)}
                   </span>
 
                   <textarea
                     className="aspp-textarea"
-                    placeholder={`Tuliskan alasan dan instruksi perbaikan yang jelas untuk penjual...`}
+                    placeholder={d.notePlaceholder}
                     value={reviewDraft.note}
                     onChange={(e) => setReviewDraft((prev) => ({ ...prev, note: e.target.value }))}
                   />
@@ -986,7 +1552,7 @@ export default function AdminStorePaymentProfilesPage() {
                       className="aspp-btn aspp-btn--secondary"
                       onClick={() => setReviewDraft({ action: null, note: "" })}
                     >
-                      Batal
+                      {d.cancel}
                     </button>
                     <button
                       type="button"
@@ -1003,10 +1569,10 @@ export default function AdminStorePaymentProfilesPage() {
                       }
                     >
                       {reviewMutation.isPending
-                        ? "Mengirim..."
+                        ? d.sending
                         : reviewDraft.action === "REVISION"
-                        ? "Kirim Permintaan Revisi"
-                        : "Konfirmasi Tolak"}
+                        ? d.sendRevisionRequest
+                        : d.confirmReject}
                     </button>
                   </div>
                 </div>
@@ -1020,7 +1586,7 @@ export default function AdminStorePaymentProfilesPage() {
                 className="aspp-btn aspp-btn--secondary"
                 onClick={() => setSelectedStoreForReview(null)}
               >
-                Tutup
+                {d.close}
               </button>
 
               {getRequestStatus(selectedStoreForReview) === "SUBMITTED" && !reviewDraft.action && (
@@ -1030,14 +1596,14 @@ export default function AdminStorePaymentProfilesPage() {
                     className="aspp-btn aspp-btn--danger-outline"
                     onClick={() => setReviewDraft({ action: "REJECTED", note: "" })}
                   >
-                    Tolak Pengajuan
+                    {d.rejectSubmission}
                   </button>
                   <button
                     type="button"
                     className="aspp-btn aspp-btn--secondary"
                     onClick={() => setReviewDraft({ action: "REVISION", note: "" })}
                   >
-                    Minta Revisi
+                    {d.requestRevision}
                   </button>
                   <button
                     type="button"
@@ -1047,7 +1613,7 @@ export default function AdminStorePaymentProfilesPage() {
                       handleReviewAction(selectedStoreForReview.store?.id, "APPROVE")
                     }
                   >
-                    <CheckCircle2 size={14} /> Setujui Rekening
+                    <CheckCircle2 size={14} /> {d.approveAccount}
                   </button>
                 </>
               )}
@@ -1071,8 +1637,8 @@ export default function AdminStorePaymentProfilesPage() {
                     }
                   >
                     {selectedStoreForReview.paymentProfile.isActive
-                      ? "Nonaktifkan Rekening"
-                      : "Aktifkan Rekening"}
+                      ? d.deactivateAccount
+                      : d.activateAccount}
                   </button>
                 )}
             </div>
@@ -1084,6 +1650,7 @@ export default function AdminStorePaymentProfilesPage() {
       {selectedStoreForIdentity && (
         <EditStoreIdentityModal
           entry={selectedStoreForIdentity}
+          d={d}
           onClose={() => setSelectedStoreForIdentity(null)}
           onSave={(payload) =>
             identityMutation.mutate({
@@ -1107,10 +1674,11 @@ export default function AdminStorePaymentProfilesPage() {
               className="aspp-modal-close"
               style={{
                 position: "absolute",
-                top: -40,
+                top: -42,
                 right: 0,
-                background: "rgba(255,255,255,0.2)",
+                background: "rgba(0,0,0,0.5)",
                 color: "#ffffff",
+                border: "1px solid rgba(255,255,255,0.3)",
               }}
               onClick={() => setLightboxImageUrl(null)}
             >
@@ -1124,7 +1692,7 @@ export default function AdminStorePaymentProfilesPage() {
   );
 }
 
-function EditStoreIdentityModal({ entry, onClose, onSave, isSaving }) {
+function EditStoreIdentityModal({ entry, d, onClose, onSave, isSaving }) {
   const [name, setName] = useState(entry.store?.name || "");
   const [status, setStatus] = useState(
     String(entry.store?.status || "ACTIVE").toUpperCase() === "INACTIVE" ? "INACTIVE" : "ACTIVE"
@@ -1133,7 +1701,7 @@ function EditStoreIdentityModal({ entry, onClose, onSave, isSaving }) {
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim()) {
-      toast.error("Nama toko wajib diisi");
+      toast.error(d.nameRequired);
       return;
     }
     onSave({ name: name.trim(), status });
@@ -1144,8 +1712,10 @@ function EditStoreIdentityModal({ entry, onClose, onSave, isSaving }) {
       <div className="aspp-modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
         <div className="aspp-modal-head">
           <div className="aspp-modal-title">
-            <h3>Edit Identitas Toko</h3>
-            <p>ID Toko: #{entry.store?.id}</p>
+            <h3>{d.editModalTitle}</h3>
+            <p>
+              {d.storeIdLabel}: #{entry.store?.id}
+            </p>
           </div>
           <button type="button" className="aspp-modal-close" onClick={onClose}>
             <X size={20} />
@@ -1156,13 +1726,13 @@ function EditStoreIdentityModal({ entry, onClose, onSave, isSaving }) {
           <div className="aspp-modal-body">
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <label style={{ fontSize: 13, fontWeight: 700, color: "var(--aspp-text)" }}>
-                Nama Toko *
+                {d.storeNameLabel} *
               </label>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Masukkan nama toko"
+                placeholder={d.storeNamePlaceholder}
                 className="aspp-search-input"
                 style={{ padding: "9px 12px" }}
               />
@@ -1170,7 +1740,7 @@ function EditStoreIdentityModal({ entry, onClose, onSave, isSaving }) {
 
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <label style={{ fontSize: 13, fontWeight: 700, color: "var(--aspp-text)" }}>
-                Status Toko *
+                {d.storeStatusLabel} *
               </label>
               <select
                 value={status}
@@ -1178,18 +1748,18 @@ function EditStoreIdentityModal({ entry, onClose, onSave, isSaving }) {
                 className="aspp-select"
                 style={{ width: "100%", padding: "9px 12px" }}
               >
-                <option value="ACTIVE">ACTIVE (Toko Buka / Beroperasi)</option>
-                <option value="INACTIVE">INACTIVE (Toko Tutup / Nonaktif)</option>
+                <option value="ACTIVE">{d.statusActiveDesc}</option>
+                <option value="INACTIVE">{d.statusInactiveDesc}</option>
               </select>
             </div>
           </div>
 
           <div className="aspp-modal-footer">
             <button type="button" className="aspp-btn aspp-btn--secondary" onClick={onClose}>
-              Batal
+              {d.cancel}
             </button>
             <button type="submit" className="aspp-btn aspp-btn--primary" disabled={isSaving}>
-              {isSaving ? "Menyimpan..." : "Simpan Perubahan"}
+              {isSaving ? d.saving : d.saveChanges}
             </button>
           </div>
         </form>
