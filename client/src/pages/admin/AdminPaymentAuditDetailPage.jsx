@@ -2,8 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { toast } from "react-hot-toast";
 import {
+  Check,
   CheckCircle2,
+  Copy,
+  CreditCard,
   ExternalLink,
   MessageCircle,
   Package,
@@ -22,7 +26,6 @@ import {
   getSplitOperationalFinality,
   getSplitOperationalPayment,
   getSplitOperationalShipment,
-  getSplitOperationalStatusSummary,
 } from "../../utils/splitOperationalTruth.ts";
 import "./AdminPaymentAuditPage.css";
 
@@ -39,9 +42,9 @@ const DETAIL_COPY = {
     singleStore: "Toko Tunggal",
     multiStore: "Multi-Toko",
     legacyMode: "Order Legacy",
-    parentSummaryTitle: "Ringkasan Pesanan Induk",
+    parentSummaryTitle: "Ringkasan Finansial Pesanan",
     buyerLabel: "Informasi Pembeli",
-    totalsLabel: "Rincian Tagihan",
+    totalsLabel: "Rincian Biaya",
     itemsCount: "Jumlah Item",
     subtotal: "Subtotal Produk",
     shipping: "Ongkos Kirim",
@@ -59,40 +62,37 @@ const DETAIL_COPY = {
     callbackState: "Webhook Callback",
     hostedUrl: "Halaman Gateway",
     openGateway: "Buka Halaman Duitku ↗",
-    createdAt: "Dibuat",
-    updatedAt: "Diperbarui",
-    legacyNotice:
-      "Pesanan ini dibuat sebelum sistem split-payment aktif. Audit membaca data induk legacy.",
+    createdAt: "Waktu Dibuat",
+    updatedAt: "Terakhir Diperbarui",
+    legacyNotice: "Pesanan legacy sebelum split-payment aktif.",
     storeSplitTotal: "Total Tagihan Toko",
     chatBuyerWa: "Chat WA Pembeli",
     chatSellerWa: "Chat WA Penjual",
     itemsTitle: "Produk dalam Pesanan",
-    paymentProfile: "Profil Pembayaran Toko",
+    paymentProfile: "Profil Rekening Toko",
     shipmentOverview: "Status Pengiriman Toko",
     escrowRailTitle: "Escrow Platform TP Preneurs (Duitku)",
     escrowRailDesc:
-      "Dana diverifikasi otomatis melalui gateway platform; penjual memproses pesanan setelah status Lunas.",
+      "Verifikasi via gateway platform; penjual memproses pesanan setelah pembayaran lunas.",
     noPaymentProfile: "Tidak ada profil rekening manual.",
     noPaymentRecords: "Belum ada catatan pembayaran pada suborder ini.",
-    noPaymentClosed: "Suborder sudah berstatus tutup permanen tanpa pembayaran aktif.",
-    escrowGateNote:
-      "Gerbang Operasional Seller: Pengiriman dikunci sistem sampai pembayaran suborder berstatus Lunas (PAID).",
-    escrowClearNote: "Pembayaran telah terkonfirmasi — hak pengiriman Seller terbuka.",
+    noPaymentClosed: "Suborder berstatus tutup permanen tanpa pembayaran aktif.",
+    escrowGateNote: "Pengiriman dikunci hingga pembayaran lunas.",
+    escrowClearNote: "Pembayaran terkonfirmasi — hak pengiriman seller terbuka.",
     paymentCardTitle: "Tagihan Pembayaran",
     channelField: "Kanal",
     typeField: "Tipe",
     amountField: "Nominal",
     paidAtField: "Dibayar Pada",
     expiresField: "Kedaluwarsa",
-    proofField: "Bukti Manual",
+    proofField: "Bukti Transfer",
     yesLabel: "Ada",
-    noLabel: "Tidak Diperlukan / Belum Ada",
+    noLabel: "Belum Ada",
     gatewayAutoTitle: "Verifikasi Otomatis Gateway",
     gatewayPaidBadge: "Webhook Terverifikasi (Lunas)",
     gatewayClosedBadge: "Sesi Berakhir / Dibatalkan",
     gatewayPendingBadge: "Menunggu Callback Gateway",
-    gatewayAutoDesc:
-      "Validasi berjalan otomatis via Webhook Gateway sehingga Pembeli tidak perlu mengunggah bukti manual.",
+    gatewayAutoDesc: "Validasi berjalan otomatis via Webhook Gateway.",
     latestProof: "Bukti Transfer Manual",
     senderLabel: "Pengirim",
     walletLabel: "Bank / E-Wallet",
@@ -103,13 +103,19 @@ const DETAIL_COPY = {
     reviewedByLabel: "Diverifikasi Oleh",
     openProofPdf: "Buka Dokumen Bukti (PDF) ↗",
     openProofImg: "Lihat Foto Bukti Penuh ↗",
-    noProofManual: "Belum ada bukti transfer yang diunggah Pembeli.",
-    timelineTitle: "Riwayat Status Pembayaran",
+    noProofManual: "Belum ada bukti transfer yang diunggah.",
+    timelineTitle: "Riwayat Perubahan Status",
     eventsSuffix: "aktivitas",
     techDetailToggle: "Lihat detail audit teknis",
-    noLogs: "Belum ada riwayat perubahan status.",
+    noLogs: "Belum ada riwayat aktivitas.",
     railGateway: "Duitku (Payment Gateway)",
     railManual: "QRIS / Transfer Toko",
+    copyOrder: "Salin No. Pesanan",
+    copiedOrder: "Nomor pesanan berhasil disalin!",
+    visitStore: "Lihat Toko",
+    providerLabel: "Provider",
+    accountLabel: "Rekening",
+    merchantLabel: "Merchant",
     statusMap: {
       PAID: "Lunas",
       UNPAID: "Belum Dibayar",
@@ -143,12 +149,12 @@ const DETAIL_COPY = {
     singleStore: "Single Store",
     multiStore: "Multi-Store",
     legacyMode: "Legacy Order",
-    parentSummaryTitle: "Parent Order Summary",
+    parentSummaryTitle: "Order Financial Summary",
     buyerLabel: "Buyer Information",
     totalsLabel: "Amount Breakdown",
-    itemsCount: "Items",
+    itemsCount: "Item Count",
     subtotal: "Subtotal",
-    shipping: "Shipping",
+    shipping: "Shipping Fee",
     serviceFee: "Service Fee",
     grandTotal: "Grand Total",
     paidSplits: "Paid Splits",
@@ -163,40 +169,37 @@ const DETAIL_COPY = {
     callbackState: "Webhook Callback",
     hostedUrl: "Gateway URL",
     openGateway: "Open Duitku Page ↗",
-    createdAt: "Created",
-    updatedAt: "Updated",
-    legacyNotice:
-      "This order predates split-payment flow. Audit reflects legacy parent order data.",
+    createdAt: "Created At",
+    updatedAt: "Last Updated",
+    legacyNotice: "Legacy order predating split-payment flow.",
     storeSplitTotal: "Store Split Total",
     chatBuyerWa: "WhatsApp Buyer",
     chatSellerWa: "WhatsApp Seller",
-    itemsTitle: "Store Items",
-    paymentProfile: "Store Payment Profile",
-    shipmentOverview: "Store Delivery Status",
+    itemsTitle: "Items in Order",
+    paymentProfile: "Store Bank Profile",
+    shipmentOverview: "Store Fulfillment Status",
     escrowRailTitle: "TP Preneurs Platform Escrow (Duitku)",
     escrowRailDesc:
-      "Validated automatically via platform gateway; seller fulfills the split once marked Paid.",
-    noPaymentProfile: "No manual store payment profile attached.",
-    noPaymentRecords: "No payment records attached to this store split yet.",
-    noPaymentClosed: "This store split is closed permanently with no active payment.",
-    escrowGateNote:
-      "Seller Operational Gate: Fulfillment remains locked until suborder payment reaches PAID.",
-    escrowClearNote: "Payment confirmed — seller fulfillment gate is unlocked.",
+      "Verified via platform gateway; seller processes the order after payment reaches Paid.",
+    noPaymentProfile: "No manual bank profile attached.",
+    noPaymentRecords: "No payment records attached to this split.",
+    noPaymentClosed: "Suborder is permanently closed without active payment.",
+    escrowGateNote: "Fulfillment locked until payment is marked Paid.",
+    escrowClearNote: "Payment confirmed — seller fulfillment gate unlocked.",
     paymentCardTitle: "Payment Record",
     channelField: "Channel",
     typeField: "Type",
     amountField: "Amount",
     paidAtField: "Paid At",
     expiresField: "Expires",
-    proofField: "Manual Proof",
-    yesLabel: "Submitted",
-    noLabel: "Not Required / None",
+    proofField: "Transfer Proof",
+    yesLabel: "Available",
+    noLabel: "None",
     gatewayAutoTitle: "Automated Gateway Verification",
     gatewayPaidBadge: "Webhook Verified (Paid)",
     gatewayClosedBadge: "Session Expired / Cancelled",
     gatewayPendingBadge: "Awaiting Gateway Callback",
-    gatewayAutoDesc:
-      "Validated automatically via Gateway Webhook; manual transfer proof upload is not required.",
+    gatewayAutoDesc: "Validated automatically via Gateway Webhook.",
     latestProof: "Manual Transfer Proof",
     senderLabel: "Sender",
     walletLabel: "Bank / Wallet",
@@ -208,12 +211,18 @@ const DETAIL_COPY = {
     openProofPdf: "Open Proof PDF ↗",
     openProofImg: "Open Full Image ↗",
     noProofManual: "No transfer proof uploaded yet.",
-    timelineTitle: "Payment Status Timeline",
+    timelineTitle: "Status Activity Timeline",
     eventsSuffix: "events",
     techDetailToggle: "View technical metadata",
-    noLogs: "No payment activity logs yet.",
+    noLogs: "No activity logs recorded yet.",
     railGateway: "Duitku (Payment Gateway)",
-    railManual: "Store QRIS / Manual Transfer",
+    railManual: "Store QRIS / Transfer",
+    copyOrder: "Copy Order ID",
+    copiedOrder: "Order ID copied to clipboard!",
+    visitStore: "Visit Store",
+    providerLabel: "Provider",
+    accountLabel: "Account",
+    merchantLabel: "Merchant",
     statusMap: {
       PAID: "Paid",
       UNPAID: "Unpaid",
@@ -336,6 +345,7 @@ export default function AdminPaymentAuditDetailPage() {
   const { i18n } = useTranslation("admin");
   const [langTick, setLangTick] = useState(0);
   const [reconcileNotice, setReconcileNotice] = useState(null);
+  const [copiedOrderId, setCopiedOrderId] = useState(false);
 
   useEffect(() => {
     const sync = () => setLangTick((prev) => prev + 1);
@@ -373,20 +383,39 @@ export default function AdminPaymentAuditDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["admin-order"], exact: false });
       queryClient.invalidateQueries({ queryKey: ["admin-orders"], exact: false });
       setReconcileNotice({ type: "success", message: dict.syncSuccess });
+      toast.success(dict.syncSuccess);
     },
     onError: (err) => {
-      setReconcileNotice({
-        type: "error",
-        message: err?.response?.data?.message || err?.message || dict.syncFail,
-      });
+      const msg = err?.response?.data?.message || err?.message || dict.syncFail;
+      setReconcileNotice({ type: "error", message: msg });
+      toast.error(msg);
     },
   });
+
+  const handleCopyOrder = (textToCopy) => {
+    if (!textToCopy) return;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(textToCopy);
+    } else {
+      const el = document.createElement("textarea");
+      el.value = textToCopy;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+    }
+    setCopiedOrderId(true);
+    toast.success(dict.copiedOrder);
+    setTimeout(() => setCopiedOrderId(false), 2000);
+  };
 
   if (!isValidLookup) {
     return (
       <div className="pad2026-page">
         <div className="pad2026-card">
-          <p className="font-semibold">Identifier order tidak valid: &quot;{orderId}&quot;</p>
+          <p className="font-semibold">
+            {isId ? "Identifier order tidak valid: " : "Invalid order identifier: "} &quot;{orderId}&quot;
+          </p>
           <div className="mt-4">
             <Link to="/admin/online-store/payment-audit" className="pad2026-btn-outline">
               {dict.backToList}
@@ -400,7 +429,10 @@ export default function AdminPaymentAuditDetailPage() {
   if (auditQuery.isLoading) {
     return (
       <div className="pad2026-page">
-        <div className="pad2026-card text-sm pad2026-muted">Loading...</div>
+        <div className="pad2026-card text-sm pad2026-muted flex items-center gap-2">
+          <RefreshCw size={16} className="animate-spin text-[#034c85]" />
+          <span>{isId ? "Memuat data audit pembayaran..." : "Loading payment audit data..."}</span>
+        </div>
       </div>
     );
   }
@@ -409,10 +441,10 @@ export default function AdminPaymentAuditDetailPage() {
     return (
       <div className="pad2026-page">
         <div className="pad2026-card">
-          <p className="font-semibold">
+          <p className="font-semibold text-red-500">
             {auditQuery.error?.response?.data?.message ||
               auditQuery.error?.message ||
-              "Data audit tidak ditemukan."}
+              (isId ? "Data audit tidak ditemukan." : "Payment audit data not found.")}
           </p>
           <div className="mt-4">
             <Link to="/admin/online-store/payment-audit" className="pad2026-btn-outline">
@@ -431,10 +463,10 @@ export default function AdminPaymentAuditDetailPage() {
   const displayOrderNo = parent.compactOrderNo || parent.orderNumber || `#${parent.orderId}`;
   const adminOrderHref = `/admin/orders/${encodeURIComponent(displayOrderNo)}`;
   const buyerPhone = parent.customerPhone || parent.buyer?.phone || null;
-  const buyerWaHref = normalizeWaHref(
-    buyerPhone,
-    `Halo ${parent.customerName || "Pelanggan"}, terkait pembayaran pesanan ${displayOrderNo} di TP Preneurs:`
-  );
+  const buyerWaMessage = isId
+    ? `Halo ${parent.customerName || "Pelanggan"}, terkait status pembayaran pesanan ${displayOrderNo} di TP Preneurs:`
+    : `Hello ${parent.customerName || "Customer"}, regarding your order payment status ${displayOrderNo} on TP Preneurs:`;
+  const buyerWaHref = normalizeWaHref(buyerPhone, buyerWaMessage);
   const isParentGateway = String(parentCollection.rail || "").toUpperCase().includes("DUITKU");
   const modeLabel =
     parent.checkoutMode === "MULTI_STORE"
@@ -445,8 +477,8 @@ export default function AdminPaymentAuditDetailPage() {
 
   return (
     <div className="pad2026-page">
-      {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* Top Action Bar (TP Navy & TP Orange Buttons) */}
+      <div className="pad2026-top-bar">
         <Link to="/admin/online-store/payment-audit" className="pad2026-btn-outline">
           {dict.backToList}
         </Link>
@@ -458,7 +490,7 @@ export default function AdminPaymentAuditDetailPage() {
               reconcileMutation.mutate();
             }}
             disabled={reconcileMutation.isPending}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#034c85] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#023b68] disabled:opacity-60 cursor-pointer"
+            className="pad2026-btn-sync"
           >
             <RefreshCw
               size={14}
@@ -467,10 +499,7 @@ export default function AdminPaymentAuditDetailPage() {
             />
             <span>{reconcileMutation.isPending ? dict.syncingBtn : dict.syncBtn}</span>
           </button>
-          <Link
-            to={adminOrderHref}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#fe6f05] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#e56200]"
-          >
+          <Link to={adminOrderHref} className="pad2026-btn-order">
             <span>
               {dict.openOrder} {displayOrderNo}
             </span>
@@ -492,10 +521,20 @@ export default function AdminPaymentAuditDetailPage() {
       ) : null}
 
       {/* Hero Header Card */}
-      <section className="pad2026-card flex flex-wrap items-start justify-between gap-4">
+      <section className="pad2026-card pad2026-hero-card">
         <div>
           <span className="pad2026-eyebrow">{dict.pageEyebrow}</span>
-          <h1 className="pad2026-title">{displayOrderNo}</h1>
+          <div className="pad2026-order-title-line">
+            <h1 className="pad2026-title">{displayOrderNo}</h1>
+            <button
+              type="button"
+              className="paa-copy-btn"
+              onClick={() => handleCopyOrder(displayOrderNo)}
+              title={dict.copyOrder}
+            >
+              {copiedOrderId ? <Check size={13} /> : <Copy size={13} />}
+            </button>
+          </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className="pad2026-pill is-info">{modeLabel}</span>
             <span className="text-sm font-medium pad2026-muted">
@@ -518,125 +557,77 @@ export default function AdminPaymentAuditDetailPage() {
         </div>
       </section>
 
-      {/* Top Balanced 2-Column Summary */}
-      <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
+      {/* Master 2-Column Balanced Grid */}
+      <div className="grid gap-4 xl:grid-cols-2">
+        {/* Left Column: Financial Breakdown & Payment Context */}
         <section className="pad2026-card flex flex-col justify-between gap-4">
           <div>
             <h2 className="pad2026-section-title">{dict.parentSummaryTitle}</h2>
-            <div className="mt-4 grid gap-4 md:grid-cols-2">
-              <div className="space-y-1.5 text-sm">
-                <p className="pad2026-eyebrow">{dict.buyerLabel}</p>
-                <p className="font-bold">{parent.customerName}</p>
-                {parent.buyer?.email ? <p className="pad2026-muted">{parent.buyer.email}</p> : null}
-                {buyerPhone ? <p className="pad2026-muted">{buyerPhone}</p> : null}
-                {parent.customerAddress ? (
-                  <p className="text-xs leading-relaxed pad2026-muted">{parent.customerAddress}</p>
-                ) : null}
-                {buyerWaHref ? (
-                  <div className="pt-1.5">
-                    <a
-                      href={buyerWaHref}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="pad2026-wa-btn"
-                    >
-                      <MessageCircle size={13} aria-hidden="true" />
-                      {dict.chatBuyerWa}
-                    </a>
-                  </div>
-                ) : null}
+            <div className="mt-3.5 space-y-2 text-sm">
+              <div className="flex justify-between gap-2">
+                <span className="pad2026-muted">{dict.itemsCount}</span>
+                <strong>{parent.summary.totalItems}</strong>
               </div>
-
-              <div className="space-y-1.5 text-sm">
-                <p className="pad2026-eyebrow">{dict.totalsLabel}</p>
-                <div className="flex justify-between gap-2">
-                  <span className="pad2026-muted">{dict.itemsCount}</span>
-                  <strong>{parent.summary.totalItems}</strong>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="pad2026-muted">{dict.subtotal}</span>
-                  <span>{formatCurrency(parent.summary.subtotalAmount)}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="pad2026-muted">{dict.shipping}</span>
-                  <span>{formatCurrency(parent.summary.shippingAmount)}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="pad2026-muted">{dict.serviceFee}</span>
-                  <span>{formatCurrency(parent.summary.serviceFeeAmount)}</span>
-                </div>
-                <div
-                  className="flex justify-between gap-2 border-t pt-2 font-bold"
-                  style={{ borderColor: "var(--pad-border)" }}
-                >
-                  <span>{dict.grandTotal}</span>
-                  <span style={{ color: "var(--pad-orange)" }}>
-                    {formatCurrency(parent.summary.grandTotal)}
-                  </span>
-                </div>
+              <div className="flex justify-between gap-2">
+                <span className="pad2026-muted">{dict.subtotal}</span>
+                <span>{formatCurrency(parent.summary.subtotalAmount)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="pad2026-muted">{dict.shipping}</span>
+                <span>{formatCurrency(parent.summary.shippingAmount)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="pad2026-muted">{dict.serviceFee}</span>
+                <span>{formatCurrency(parent.summary.serviceFeeAmount)}</span>
+              </div>
+              <div
+                className="flex justify-between gap-2 border-t pt-2 font-bold"
+                style={{ borderColor: "var(--pad-border)" }}
+              >
+                <span>{dict.grandTotal}</span>
+                <span style={{ color: "var(--pad-orange)", fontSize: "1.1rem", fontWeight: 900 }}>
+                  {formatCurrency(parent.summary.grandTotal)}
+                </span>
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="pad2026-subcard" style={{ padding: "10px 12px" }}>
-              <p className="pad2026-eyebrow">{dict.paidSplits}</p>
-              <p className="mt-1 text-lg font-extrabold">{operationalCounts.paidSuborders}</p>
-            </div>
-            <div className="pad2026-subcard" style={{ padding: "10px 12px" }}>
-              <p className="pad2026-eyebrow">{dict.underReview}</p>
-              <p className="mt-1 text-lg font-extrabold">{operationalCounts.pendingSuborders}</p>
-            </div>
-            <div className="pad2026-subcard" style={{ padding: "10px 12px" }}>
-              <p className="pad2026-eyebrow">{dict.notConfirmed}</p>
-              <p className="mt-1 text-lg font-extrabold">{operationalCounts.unpaidSuborders}</p>
-            </div>
-            <div className="pad2026-subcard" style={{ padding: "10px 12px" }}>
-              <p className="pad2026-eyebrow">{dict.rejectedProofs}</p>
-              <p className="mt-1 text-lg font-extrabold">{detail.counts.rejectedPayments}</p>
-            </div>
-          </div>
-        </section>
-
-        <section className="pad2026-card space-y-3">
-          <h2 className="pad2026-section-title">{dict.auditContextTitle}</h2>
-          <div className="grid gap-2 text-sm">
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="pad2026-muted">{dict.channelLabel}</span>
-              <strong>{isParentGateway ? dict.railGateway : dict.railManual}</strong>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="pad2026-muted">{dict.paymentMethod}</span>
-              <span className="font-semibold">{parent.paymentMethod || "-"}</span>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="pad2026-muted">{dict.sessionStatus}</span>
-              <span className="font-semibold">
-                {mapStatusText(parentCollection.claimState, dict)}
-              </span>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="pad2026-muted">{dict.callbackState}</span>
-              <span className="font-semibold">
-                {mapStatusText(parentCollection.callbackState, dict)}
-              </span>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="pad2026-muted">{dict.createdAt}</span>
-              <span>{formatDateTime(parent.createdAt, isId)}</span>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              <span className="pad2026-muted">{dict.updatedAt}</span>
-              <span>{formatDateTime(parent.updatedAt, isId)}</span>
+          {/* Gateway & Audit Context (Integrated within Financial Card) */}
+          <div className="border-t pt-3.5" style={{ borderColor: "var(--pad-border)" }}>
+            <h3 className="pad2026-eyebrow mb-2">{dict.auditContextTitle}</h3>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <span className="pad2026-muted block">{dict.channelLabel}:</span>
+                <strong className="block">{isParentGateway ? dict.railGateway : dict.railManual}</strong>
+              </div>
+              <div>
+                <span className="pad2026-muted block">{dict.paymentMethod}:</span>
+                <span className="font-semibold block">{parent.paymentMethod || "-"}</span>
+              </div>
+              <div>
+                <span className="pad2026-muted block">{dict.sessionStatus}:</span>
+                <span className="font-semibold block">{mapStatusText(parentCollection.claimState, dict)}</span>
+              </div>
+              <div>
+                <span className="pad2026-muted block">{dict.callbackState}:</span>
+                <span className="font-semibold block">{mapStatusText(parentCollection.callbackState, dict)}</span>
+              </div>
+              <div>
+                <span className="pad2026-muted block">{dict.createdAt}:</span>
+                <span>{formatDateTime(parent.createdAt, isId)}</span>
+              </div>
+              <div>
+                <span className="pad2026-muted block">{dict.updatedAt}:</span>
+                <span>{formatDateTime(parent.updatedAt, isId)}</span>
+              </div>
             </div>
             {parentCollection.paymentUrl ? (
-              <div className="flex flex-wrap justify-between gap-2 pt-1">
-                <span className="pad2026-muted">{dict.hostedUrl}</span>
+              <div className="mt-2.5 pt-2 border-t" style={{ borderColor: "var(--pad-border)" }}>
                 <a
                   href={parentCollection.paymentUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="font-bold underline"
+                  className="font-bold underline text-xs inline-flex items-center gap-1"
                   style={{ color: "var(--pad-orange)" }}
                 >
                   {dict.openGateway}
@@ -644,14 +635,62 @@ export default function AdminPaymentAuditDetailPage() {
               </div>
             ) : null}
           </div>
+        </section>
 
-          {detail.split.checkoutMode === "LEGACY" ? (
-            <div className="pad2026-gate-alert">{dict.legacyNotice}</div>
-          ) : null}
+        {/* Right Column: Buyer Info & Operational Counts */}
+        <section className="pad2026-card flex flex-col justify-between gap-4">
+          <div>
+            <h2 className="pad2026-section-title">{dict.buyerLabel}</h2>
+            <div className="mt-3 space-y-1.5 text-sm">
+              <p className="font-bold text-base">{parent.customerName}</p>
+              {parent.buyer?.email ? <p className="pad2026-muted">{parent.buyer.email}</p> : null}
+              {buyerPhone ? <p className="pad2026-muted">{buyerPhone}</p> : null}
+              {parent.customerAddress ? (
+                <p className="text-xs leading-relaxed pad2026-muted pt-1">{parent.customerAddress}</p>
+              ) : null}
+              {buyerWaHref ? (
+                <div className="pt-2">
+                  <a href={buyerWaHref} target="_blank" rel="noreferrer" className="pad2026-wa-btn">
+                    <MessageCircle size={14} aria-hidden="true" />
+                    {dict.chatBuyerWa}
+                  </a>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          {/* 4 Concise Operational Metric Cards */}
+          <div>
+            <p className="pad2026-eyebrow mb-2">Metrik Pemisahan Pesanan (Splits)</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="pad2026-subcard text-center" style={{ padding: "8px 10px" }}>
+                <p className="pad2026-eyebrow">{dict.paidSplits}</p>
+                <p className="mt-0.5 text-base font-extrabold text-[#059669]">
+                  {operationalCounts.paidSuborders}
+                </p>
+              </div>
+              <div className="pad2026-subcard text-center" style={{ padding: "8px 10px" }}>
+                <p className="pad2026-eyebrow">{dict.underReview}</p>
+                <p className="mt-0.5 text-base font-extrabold text-[#d97706]">
+                  {operationalCounts.pendingSuborders}
+                </p>
+              </div>
+              <div className="pad2026-subcard text-center" style={{ padding: "8px 10px" }}>
+                <p className="pad2026-eyebrow">{dict.notConfirmed}</p>
+                <p className="mt-0.5 text-base font-extrabold">{operationalCounts.unpaidSuborders}</p>
+              </div>
+              <div className="pad2026-subcard text-center" style={{ padding: "8px 10px" }}>
+                <p className="pad2026-eyebrow">{dict.rejectedProofs}</p>
+                <p className="mt-0.5 text-base font-extrabold text-[#ef4444]">
+                  {detail.counts.rejectedPayments}
+                </p>
+              </div>
+            </div>
+          </div>
         </section>
       </div>
 
-      {/* Store Split Operational Cards */}
+      {/* Store Split Suborders Section */}
       <div className="space-y-4">
         {detail.suborders.map((suborder) => {
           const payment = getSplitOperationalPayment(suborder);
@@ -663,12 +702,12 @@ export default function AdminPaymentAuditDetailPage() {
             .toUpperCase()
             .includes("DUITKU");
           const sellerPhone = suborder.store?.whatsapp || suborder.store?.phone || null;
-          const sellerWaHref = normalizeWaHref(
-            sellerPhone,
-            `Halo ${suborder.store?.name || "Seller"}, terkait status pembayaran suborder ${
-              suborder.compactSuborderNo || suborder.suborderNumber
-            } (${displayOrderNo}) di TP Preneurs:`
-          );
+          const suborderNo = suborder.compactSuborderNo || suborder.suborderNumber;
+          const sellerWaMessage = isId
+            ? `Halo ${suborder.store?.name || "Seller"}, terkait status pembayaran pesanan ${suborderNo} (${displayOrderNo}) di TP Preneurs:`
+            : `Hello ${suborder.store?.name || "Seller"}, regarding suborder payment status ${suborderNo} (${displayOrderNo}) on TP Preneurs:`;
+          const sellerWaHref = normalizeWaHref(sellerPhone, sellerWaMessage);
+          const storeSlug = suborder.store?.slug;
 
           return (
             <section key={suborder.suborderId} className="pad2026-card space-y-4">
@@ -676,9 +715,7 @@ export default function AdminPaymentAuditDetailPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-lg font-extrabold">
-                      {suborder.compactSuborderNo || suborder.suborderNumber}
-                    </h2>
+                    <h2 className="text-lg font-extrabold">{suborderNo}</h2>
                     <span className={`pad2026-pill ${toneToClass(payment.statusMeta?.tone)}`}>
                       {mapStatusText(payment.status, dict)}
                     </span>
@@ -695,6 +732,17 @@ export default function AdminPaymentAuditDetailPage() {
                       <Store size={14} aria-hidden="true" />
                       {suborder.store.name}
                     </span>
+                    {storeSlug ? (
+                      <a
+                        href={`/store/${storeSlug}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="pad2026-link-store"
+                        title={dict.visitStore}
+                      >
+                        <ExternalLink size={12} /> {dict.visitStore}
+                      </a>
+                    ) : null}
                     <span>•</span>
                     <span>
                       {suborder.paidAt
@@ -702,12 +750,7 @@ export default function AdminPaymentAuditDetailPage() {
                         : mapStatusText(payment.status, dict)}
                     </span>
                     {sellerWaHref ? (
-                      <a
-                        href={sellerWaHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="pad2026-wa-btn"
-                      >
+                      <a href={sellerWaHref} target="_blank" rel="noreferrer" className="pad2026-wa-btn">
                         <MessageCircle size={12} aria-hidden="true" />
                         {dict.chatSellerWa}
                       </a>
@@ -715,7 +758,7 @@ export default function AdminPaymentAuditDetailPage() {
                   </div>
                 </div>
 
-                <div className="pad2026-subcard text-right" style={{ padding: "10px 14px" }}>
+                <div className="pad2026-subcard text-right" style={{ padding: "8px 14px" }}>
                   <p className="pad2026-eyebrow">{dict.storeSplitTotal}</p>
                   <p className="mt-0.5 text-lg font-black" style={{ color: "var(--pad-orange)" }}>
                     {formatCurrency(suborder.totalAmount)}
@@ -723,20 +766,25 @@ export default function AdminPaymentAuditDetailPage() {
                 </div>
               </div>
 
+              {/* Single Operational Banner */}
               {bridge.shipmentBlocked ? (
                 <div className="pad2026-gate-alert">{dict.escrowGateNote}</div>
-              ) : null}
+              ) : (
+                <div className="pad2026-gate-alert pad2026-gate-alert--success">
+                  {dict.escrowClearNote}
+                </div>
+              )}
 
-              {/* Balanced 2-Column Content */}
+              {/* 2-Column Content */}
               <div className="grid gap-4 lg:grid-cols-2">
-                {/* Left Column: Items + Store Payment Profile + Shipment Overview */}
-                <div className="space-y-4">
+                {/* Column A: Items & Store Payment Profile */}
+                <div className="space-y-3.5">
                   <div className="pad2026-subcard">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 mb-2">
                       <Package size={15} className="pad2026-muted" aria-hidden="true" />
                       <p className="pad2026-eyebrow">{dict.itemsTitle}</p>
                     </div>
-                    <div className="mt-3 space-y-2">
+                    <div className="space-y-2">
                       {suborder.items.map((item) => (
                         <div
                           key={`${suborder.suborderId}-${item.id || item.productId}`}
@@ -758,49 +806,38 @@ export default function AdminPaymentAuditDetailPage() {
                   </div>
 
                   <div className="pad2026-subcard">
-                    <p className="pad2026-eyebrow">{dict.paymentProfile}</p>
+                    <div className="flex items-center gap-2 mb-2">
+                      <CreditCard size={15} className="pad2026-muted" aria-hidden="true" />
+                      <p className="pad2026-eyebrow">{dict.paymentProfile}</p>
+                    </div>
                     {suborder.paymentProfile ? (
-                      <div className="mt-2.5 grid gap-1.5 text-sm">
+                      <div className="grid gap-1.5 text-sm">
                         <div className="flex justify-between gap-2">
-                          <span className="pad2026-muted">Provider</span>
+                          <span className="pad2026-muted">{dict.providerLabel}</span>
                           <strong>{suborder.paymentProfile.providerCode}</strong>
                         </div>
                         <div className="flex justify-between gap-2">
-                          <span className="pad2026-muted">Account</span>
+                          <span className="pad2026-muted">{dict.accountLabel}</span>
                           <span>{suborder.paymentProfile.accountName}</span>
                         </div>
                         <div className="flex justify-between gap-2">
-                          <span className="pad2026-muted">Merchant</span>
+                          <span className="pad2026-muted">{dict.merchantLabel}</span>
                           <span>{suborder.paymentProfile.merchantName}</span>
                         </div>
                       </div>
                     ) : isSuborderGateway ? (
-                      <div className="mt-2 space-y-1 text-sm">
+                      <div className="space-y-1 text-sm">
                         <p className="font-bold">{dict.escrowRailTitle}</p>
-                        <p className="text-xs leading-relaxed pad2026-muted">
-                          {dict.escrowRailDesc}
-                        </p>
+                        <p className="text-xs leading-relaxed pad2026-muted">{dict.escrowRailDesc}</p>
                       </div>
                     ) : (
-                      <p className="mt-2 text-sm pad2026-muted">{dict.noPaymentProfile}</p>
+                      <p className="text-sm pad2026-muted">{dict.noPaymentProfile}</p>
                     )}
-                  </div>
-
-                  <div className="pad2026-subcard">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="pad2026-eyebrow">{dict.shipmentOverview}</p>
-                      <span className={`pad2026-pill ${toneToClass(shipment.statusMeta?.tone)}`}>
-                        {mapStatusText(shipment.status, dict)}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-xs leading-relaxed pad2026-muted">
-                      {bridge.shipmentBlocked ? dict.escrowGateNote : dict.escrowClearNote}
-                    </p>
                   </div>
                 </div>
 
-                {/* Right Column: Payment Record(s) + Proof/Gateway + Concise Timeline */}
-                <div className="space-y-4">
+                {/* Column B: Payment Records, Proofs / Gateway & Timeline */}
+                <div className="space-y-3.5">
                   {suborder.payments.length === 0 ? (
                     <div className="pad2026-subcard text-sm pad2026-muted">
                       {finality.isFinalNegative ? dict.noPaymentClosed : dict.noPaymentRecords}
@@ -814,40 +851,36 @@ export default function AdminPaymentAuditDetailPage() {
                     const logs = Array.isArray(paymentRecord.logs) ? paymentRecord.logs : [];
 
                     return (
-                      <div key={paymentRecord.id} className="pad2026-subcard space-y-3.5">
+                      <div key={paymentRecord.id} className="pad2026-subcard space-y-3">
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <p className="pad2026-eyebrow">
                               {dict.paymentCardTitle} #{paymentRecord.id}
                             </p>
-                            <p className="pad2026-mono mt-0.5">
-                              {paymentRecord.internalReference}
-                            </p>
+                            <p className="pad2026-mono mt-0.5">{paymentRecord.internalReference}</p>
                           </div>
-                          <span
-                            className={`pad2026-pill ${toneToClass(
-                              paymentRecord.statusMeta?.tone
-                            )}`}
-                          >
+                          <span className={`pad2026-pill ${toneToClass(paymentRecord.statusMeta?.tone)}`}>
                             {mapStatusText(paymentRecord.status, dict)}
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
                           <div>
-                            <span className="text-xs pad2026-muted">{dict.channelField}: </span>
+                            <span className="pad2026-muted">{dict.channelField}: </span>
                             <strong>{paymentRecord.paymentChannel}</strong>
                           </div>
                           <div>
-                            <span className="text-xs pad2026-muted">{dict.amountField}: </span>
-                            <strong>{formatCurrency(paymentRecord.amount)}</strong>
+                            <span className="pad2026-muted">{dict.amountField}: </span>
+                            <strong style={{ color: "var(--pad-orange)" }}>
+                              {formatCurrency(paymentRecord.amount)}
+                            </strong>
                           </div>
                           <div>
-                            <span className="text-xs pad2026-muted">{dict.paidAtField}: </span>
+                            <span className="pad2026-muted">{dict.paidAtField}: </span>
                             <span>{formatDateTime(paymentRecord.paidAt, isId)}</span>
                           </div>
                           <div>
-                            <span className="text-xs pad2026-muted">{dict.expiresField}: </span>
+                            <span className="pad2026-muted">{dict.expiresField}: </span>
                             <span>{formatDateTime(paymentRecord.expiresAt, isId)}</span>
                           </div>
                         </div>
@@ -928,9 +961,9 @@ export default function AdminPaymentAuditDetailPage() {
                             })() : null}
                           </div>
                         ) : isRecordGateway ? (
-                          <div className="pad2026-gateway-box space-y-1.5">
+                          <div className="pad2026-gateway-box space-y-1">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-sm font-bold">
+                              <p className="text-xs font-bold">
                                 {dict.gatewayAutoTitle} ({paymentRecord.paymentType || "DUITKU_POP"})
                               </p>
                               <span
@@ -962,19 +995,19 @@ export default function AdminPaymentAuditDetailPage() {
                         )}
 
                         {/* Compact Timeline */}
-                        <div className="pad2026-inner-box space-y-2.5">
+                        <div className="pad2026-inner-box space-y-2">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-bold">{dict.timelineTitle}</p>
-                            <span className="text-xs pad2026-muted">
+                            <p className="text-xs font-bold uppercase tracking-wide pad2026-muted">
+                              {dict.timelineTitle}
+                            </p>
+                            <span className="text-[11px] pad2026-muted">
                               {logs.length} {dict.eventsSuffix}
                             </span>
                           </div>
                           {logs.length > 0 ? (
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                               {logs.map((log) => {
-                                const oldTxt = log.oldStatus
-                                  ? mapStatusText(log.oldStatus, dict)
-                                  : null;
+                                const oldTxt = log.oldStatus ? mapStatusText(log.oldStatus, dict) : null;
                                 const newTxt = mapStatusText(log.newStatus, dict);
                                 const transition = oldTxt ? `${oldTxt} → ${newTxt}` : newTxt;
                                 const { summary, technical } = splitAuditNote(log.note);
@@ -982,20 +1015,20 @@ export default function AdminPaymentAuditDetailPage() {
                                   <div
                                     key={`${paymentRecord.id}-log-${log.id}`}
                                     className="pad2026-subcard"
-                                    style={{ padding: "10px 12px" }}
+                                    style={{ padding: "8px 10px" }}
                                   >
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <p className="text-sm font-bold">{transition}</p>
-                                      <span className="text-xs pad2026-muted">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                      <p className="font-bold">{transition}</p>
+                                      <span className="pad2026-muted">
                                         {formatDateTime(log.createdAt, isId)}
                                       </span>
                                     </div>
-                                    <p className="mt-0.5 text-[11px] font-bold uppercase tracking-wide pad2026-muted">
+                                    <p className="mt-0.5 text-[10.5px] font-bold uppercase tracking-wide pad2026-muted">
                                       {log.actorType}
                                       {log.actorName ? ` • ${log.actorName}` : ""}
                                     </p>
                                     {summary ? (
-                                      <p className="mt-1 text-xs pad2026-muted">{summary}</p>
+                                      <p className="mt-0.5 text-xs pad2026-muted">{summary}</p>
                                     ) : null}
                                     {technical ? (
                                       <details className="pad2026-details-toggle">
@@ -1022,11 +1055,11 @@ export default function AdminPaymentAuditDetailPage() {
       </div>
 
       {/* Footer Navigation */}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
         <Link to="/admin/online-store/payment-audit" className="pad2026-btn-outline">
           {dict.backToList}
         </Link>
-        <Link to={adminOrderHref} className="pad2026-btn-outline">
+        <Link to={adminOrderHref} className="pad2026-btn-order">
           {dict.openOrder} {displayOrderNo} &rarr;
         </Link>
       </div>

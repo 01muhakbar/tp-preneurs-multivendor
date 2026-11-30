@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { toast } from "react-hot-toast";
 import {
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -63,6 +66,8 @@ const COPY = {
     multiStore: "Multi-Toko",
     btnAudit: "Audit",
     btnOpenOrderTitle: "Buka Detail Pesanan",
+    copyOrder: "Salin No. Pesanan",
+    copiedOrder: "Nomor pesanan berhasil disalin!",
     emptyTitle: "Tidak ada data audit pembayaran",
     emptySubtitle: "Coba ubah filter atau kata kunci pencarian.",
     resetFilters: "Reset Filter",
@@ -130,12 +135,14 @@ const COPY = {
     colOrderBuyer: "Order & Buyer",
     colStoreMode: "Store & Mode",
     colPaymentChannel: "Amount & Channel",
-    colStatusAudit: "Payment & Verification",
-    colAction: "Action",
+    colStatusAudit: "Status & Verification",
+    colAction: "Actions",
     singleStore: "Single Store",
     multiStore: "Multi-Store",
     btnAudit: "Audit",
     btnOpenOrderTitle: "Open Order Detail",
+    copyOrder: "Copy Order ID",
+    copiedOrder: "Order ID copied to clipboard!",
     emptyTitle: "No payment audit rows found",
     emptySubtitle: "Try adjusting your filters or search keyword.",
     resetFilters: "Reset Filters",
@@ -316,17 +323,6 @@ function getProofReviewStatus(entry) {
   return isGatewayRail(entry) ? "AWAITING_GATEWAY" : "NO_PROOF";
 }
 
-function getRisk(entry) {
-  if (entry?.risk) return String(entry.risk).toLowerCase();
-  const parent = getParentPayment(entry).status;
-  const split = getSplitStatus(entry);
-  if (entry?.hasMismatch || split === "MISMATCH") return "mismatch";
-  if (isBlockedLike(parent) || isBlockedLike(split)) return "blocked";
-  if (CLOSED_LIKE.has(split) && !isPaidLike(parent)) return "clear";
-  if (!isPaidLike(parent) || !isPaidLike(split)) return "urgent";
-  return "clear";
-}
-
 function Badge({ children, tone = "neutral" }) {
   return <span className={`paa-badge paa-badge--${tone}`}>{children}</span>;
 }
@@ -375,6 +371,7 @@ export default function AdminPaymentAuditPage() {
   const { i18n } = useTranslation("admin");
   const [langTick, setLangTick] = useState(0);
   const [searchInput, setSearchInput] = useState(searchParams.get("search") || "");
+  const [copiedOrder, setCopiedOrder] = useState(null);
 
   useEffect(() => {
     const sync = () => setLangTick((prev) => prev + 1);
@@ -460,6 +457,23 @@ export default function AdminPaymentAuditPage() {
     );
   };
 
+  const handleCopyOrder = (orderNum) => {
+    if (!orderNum) return;
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(orderNum);
+    } else {
+      const el = document.createElement("textarea");
+      el.value = orderNum;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+    }
+    setCopiedOrder(orderNum);
+    toast.success(dict.copiedOrder);
+    setTimeout(() => setCopiedOrder(null), 2000);
+  };
+
   const items = Array.isArray(auditQuery.data?.items) ? auditQuery.data.items : [];
   const storeOptions = Array.isArray(auditQuery.data?.storeOptions)
     ? auditQuery.data.storeOptions
@@ -495,21 +509,37 @@ export default function AdminPaymentAuditPage() {
 
   const handleExportCsv = () => {
     if (!items.length) return;
-    const headers = [
-      "Order Number",
-      "Invoice Reference",
-      "Created At",
-      "Buyer Name",
-      "Buyer Email",
-      "Buyer Phone",
-      "Stores",
-      "Checkout Mode",
-      "Parent Reference",
-      "Amount",
-      "Split Status",
-      "Proof Review",
-      "Channel",
-    ];
+    const headers = isId
+      ? [
+          "Nomor Pesanan",
+          "Referensi Invoice",
+          "Waktu Dibuat",
+          "Nama Pembeli",
+          "Email Pembeli",
+          "No HP Pembeli",
+          "Toko",
+          "Mode Checkout",
+          "Referensi Induk",
+          "Nominal",
+          "Status Split",
+          "Status Verifikasi",
+          "Kanal Pembayaran",
+        ]
+      : [
+          "Order Number",
+          "Invoice Reference",
+          "Created At",
+          "Buyer Name",
+          "Buyer Email",
+          "Buyer Phone",
+          "Stores",
+          "Checkout Mode",
+          "Parent Reference",
+          "Amount",
+          "Split Status",
+          "Proof Review",
+          "Channel",
+        ];
     const rows = items.map((entry) => {
       const buyer = getBuyer(entry);
       const parent = getParentPayment(entry);
@@ -678,7 +708,11 @@ export default function AdminPaymentAuditPage() {
                 onClick={() => updateParams({ risk: tab.value })}
               >
                 {tab.label}
-                {tab.count > 0 ? <span>{tab.count}</span> : null}
+                {tab.count > 0 ? (
+                  <span className={params.risk === tab.value ? "is-active-badge" : ""}>
+                    {tab.count}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -759,6 +793,7 @@ export default function AdminPaymentAuditPage() {
         </button>
       </section>
 
+      {/* Desktop & Mobile Table Card */}
       <section className="paa-table-card">
         {auditQuery.isLoading ? <SkeletonRows /> : null}
         {auditQuery.isError ? (
@@ -787,133 +822,255 @@ export default function AdminPaymentAuditPage() {
           </div>
         ) : null}
         {!auditQuery.isLoading && !auditQuery.isError && items.length > 0 ? (
-          <div className="paa-table-wrap">
-            <table className="paa-table">
-              <thead>
-                <tr>
-                  <th>{dict.colOrderBuyer}</th>
-                  <th>{dict.colStoreMode}</th>
-                  <th>{dict.colPaymentChannel}</th>
-                  <th>{dict.colStatusAudit}</th>
-                  <th>{dict.colAction}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((entry) => {
-                  const orderNumber = getOrderNumber(entry);
-                  const orderId = getOrderId(entry);
-                  const buyer = getBuyer(entry);
-                  const parent = getParentPayment(entry);
-                  const collection = getCollection(entry);
-                  const split = getSplitStatus(entry);
-                  const proof = getProofReviewStatus(entry);
-                  const stores = Array.isArray(entry?.stores) ? entry.stores : [];
-                  const visibleStores = stores.slice(0, 2);
-                  const isMultiStore = entry?.checkoutMode === "MULTI_STORE";
-                  const gatewayRail = isGatewayRail(entry);
+          <>
+            {/* Desktop Table View (100% Fit Full-Width, No Horizontal Scroll) */}
+            <div className="paa-table-wrap">
+              <table className="paa-table">
+                <thead>
+                  <tr>
+                    <th className="paa-col-order">{dict.colOrderBuyer}</th>
+                    <th className="paa-col-store">{dict.colStoreMode}</th>
+                    <th className="paa-col-channel">{dict.colPaymentChannel}</th>
+                    <th className="paa-col-status">{dict.colStatusAudit}</th>
+                    <th className="paa-col-action">{dict.colAction}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((entry) => {
+                    const orderNumber = getOrderNumber(entry);
+                    const orderId = getOrderId(entry);
+                    const buyer = getBuyer(entry);
+                    const parent = getParentPayment(entry);
+                    const collection = getCollection(entry);
+                    const split = getSplitStatus(entry);
+                    const proof = getProofReviewStatus(entry);
+                    const stores = Array.isArray(entry?.stores) ? entry.stores : [];
+                    const visibleStores = stores.slice(0, 2);
+                    const isMultiStore = entry?.checkoutMode === "MULTI_STORE";
+                    const gatewayRail = isGatewayRail(entry);
 
-                  return (
-                    <tr key={orderId}>
-                      <td>
-                        <div className="paa-cell-stack">
-                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                            <strong
-                              className="paa-cell-title"
-                              title={entry?.invoiceNo || orderNumber}
-                            >
-                              {orderNumber}
-                            </strong>
-                            <span className="paa-cell-sub">
-                              • {formatShortTime(entry?.createdAt, isId)}
-                            </span>
-                          </div>
-                          <div className="paa-buyer">
-                            <span>{initials(buyer.name)}</span>
-                            <div>
-                              <strong>{buyer.name}</strong>
-                              <small>{buyer.email || buyer.phone || "-"}</small>
+                    return (
+                      <tr key={orderId}>
+                        {/* Column 1: Order & Buyer */}
+                        <td className="paa-col-order">
+                          <div className="paa-cell-stack">
+                            <div className="paa-order-number-row">
+                              <strong
+                                className="paa-cell-title"
+                                title={entry?.invoiceNo || orderNumber}
+                              >
+                                {orderNumber}
+                              </strong>
+                              <button
+                                type="button"
+                                className="paa-copy-btn"
+                                onClick={() => handleCopyOrder(orderNumber)}
+                                title={dict.copyOrder}
+                              >
+                                {copiedOrder === orderNumber ? (
+                                  <Check size={11} />
+                                ) : (
+                                  <Copy size={11} />
+                                )}
+                              </button>
+                              <span className="paa-cell-sub">
+                                • {formatShortTime(entry?.createdAt, isId)}
+                              </span>
+                            </div>
+                            <div className="paa-buyer">
+                              <span>{initials(buyer.name)}</span>
+                              <div>
+                                <strong title={buyer.name}>{buyer.name}</strong>
+                                <small title={buyer.email || buyer.phone || "-"}>
+                                  {buyer.email || buyer.phone || "-"}
+                                </small>
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      <td>
-                        <div className="paa-cell-stack">
-                          <div className="paa-store-list">
-                            {visibleStores.length > 0 ? (
-                              visibleStores.map((store) => (
-                                <span
-                                  key={`${orderId}-${store.id}`}
-                                  className="paa-store-pill"
-                                >
-                                  <Store size={13} aria-hidden="true" />
-                                  {store.name}
-                                </span>
-                              ))
-                            ) : (
-                              <span className="paa-cell-sub">-</span>
-                            )}
-                            {stores.length > 2 ? (
-                              <span className="paa-store-pill">+{stores.length - 2}</span>
-                            ) : null}
+                        {/* Column 2: Store & Mode */}
+                        <td className="paa-col-store">
+                          <div className="paa-cell-stack">
+                            <div className="paa-store-list">
+                              {visibleStores.length > 0 ? (
+                                visibleStores.map((store) => (
+                                  <span
+                                    key={`${orderId}-${store.id}`}
+                                    className="paa-store-pill"
+                                    title={store.name}
+                                  >
+                                    <Store size={13} aria-hidden="true" />
+                                    <span>{store.name}</span>
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="paa-cell-sub">-</span>
+                              )}
+                              {stores.length > 2 ? (
+                                <span className="paa-store-pill">+{stores.length - 2}</span>
+                              ) : null}
+                            </div>
+                            <span className="paa-cell-sub">
+                              {isMultiStore ? dict.multiStore : dict.singleStore}
+                            </span>
                           </div>
-                          <span className="paa-cell-sub">
+                        </td>
+
+                        {/* Column 3: Amount & Channel */}
+                        <td className="paa-col-channel">
+                          <div className="paa-cell-stack">
+                            <strong className="paa-cell-title" style={{ color: "var(--paa-text)" }}>
+                              {formatCurrency(parent.amount)}
+                            </strong>
+                            <span className="paa-cell-sub">
+                              {gatewayRail ? dict.railGateway : dict.railManual}
+                            </span>
+                            <span className="paa-cell-mono" title={parent.reference}>
+                              {parent.reference}
+                              {collection.callbackState === "BOUND" ? ` • ${dict.callbackBound}` : ""}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Column 4: Status & Verification */}
+                        <td className="paa-col-status">
+                          <div className="paa-status-stack">
+                            <Badge tone={getStatusTone(split)}>
+                              {getStatusLabel(split, dict)}
+                            </Badge>
+                            <Badge tone={getStatusTone(proof)}>
+                              {getStatusLabel(proof, dict)}
+                            </Badge>
+                          </div>
+                        </td>
+
+                        {/* Column 5: Action */}
+                        <td className="paa-col-action">
+                          <div className="paa-action-group">
+                            <Link
+                              className="paa-action-btn"
+                              to={`/admin/online-store/payment-audit/${encodeURIComponent(orderNumber)}`}
+                            >
+                              <Eye size={13} aria-hidden="true" />
+                              {dict.btnAudit}
+                            </Link>
+                            <Link
+                              className="paa-action"
+                              to={`/admin/orders/${encodeURIComponent(orderNumber)}`}
+                              title={dict.btnOpenOrderTitle}
+                              aria-label={`${dict.btnOpenOrderTitle} ${orderNumber}`}
+                            >
+                              <ExternalLink size={14} aria-hidden="true" />
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Adaptive Cards View (Shown on screens < 768px) */}
+            <div className="paa-cards-mobile-view">
+              {items.map((entry) => {
+                const orderNumber = getOrderNumber(entry);
+                const orderId = getOrderId(entry);
+                const buyer = getBuyer(entry);
+                const parent = getParentPayment(entry);
+                const split = getSplitStatus(entry);
+                const proof = getProofReviewStatus(entry);
+                const stores = Array.isArray(entry?.stores) ? entry.stores : [];
+                const isMultiStore = entry?.checkoutMode === "MULTI_STORE";
+                const gatewayRail = isGatewayRail(entry);
+
+                return (
+                  <div key={orderId} className="paa-mobile-card">
+                    <div className="paa-mobile-card-head">
+                      <div className="paa-order-number-row">
+                        <strong>{orderNumber}</strong>
+                        <button
+                          type="button"
+                          className="paa-copy-btn"
+                          onClick={() => handleCopyOrder(orderNumber)}
+                          title={dict.copyOrder}
+                        >
+                          {copiedOrder === orderNumber ? <Check size={11} /> : <Copy size={11} />}
+                        </button>
+                        <span className="paa-cell-sub">
+                          • {formatShortTime(entry?.createdAt, isId)}
+                        </span>
+                      </div>
+                      <Badge tone={getStatusTone(split)}>
+                        {getStatusLabel(split, dict)}
+                      </Badge>
+                    </div>
+
+                    <div className="paa-mobile-card-body">
+                      <div className="paa-mobile-row">
+                        <span className="paa-mobile-lbl">{dict.colOrderBuyer}:</span>
+                        <div className="text-right">
+                          <strong className="block text-sm">{buyer.name}</strong>
+                          <small className="paa-cell-sub block">{buyer.email || buyer.phone || "-"}</small>
+                        </div>
+                      </div>
+
+                      <div className="paa-mobile-row">
+                        <span className="paa-mobile-lbl">{dict.colStoreMode}:</span>
+                        <div className="flex flex-wrap justify-end gap-1">
+                          {stores.slice(0, 2).map((s) => (
+                            <span key={s.id} className="paa-store-pill" style={{ padding: "2px 8px", fontSize: "0.75rem" }}>
+                              {s.name}
+                            </span>
+                          ))}
+                          <span className="paa-cell-sub block text-right">
                             {isMultiStore ? dict.multiStore : dict.singleStore}
                           </span>
                         </div>
-                      </td>
+                      </div>
 
-                      <td>
-                        <div className="paa-cell-stack">
-                          <strong className="paa-cell-title">
+                      <div className="paa-mobile-row">
+                        <span className="paa-mobile-lbl">{dict.colPaymentChannel}:</span>
+                        <div className="text-right">
+                          <strong className="block" style={{ color: "var(--paa-orange, #fe6f05)" }}>
                             {formatCurrency(parent.amount)}
                           </strong>
-                          <span className="paa-cell-sub">
+                          <span className="paa-cell-sub block">
                             {gatewayRail ? dict.railGateway : dict.railManual}
                           </span>
-                          <span className="paa-cell-mono">
-                            {parent.reference}
-                            {collection.callbackState === "BOUND" ? ` • ${dict.callbackBound}` : ""}
-                          </span>
                         </div>
-                      </td>
+                      </div>
 
-                      <td>
-                        <div className="paa-status-stack">
-                          <Badge tone={getStatusTone(split)}>
-                            {getStatusLabel(split, dict)}
-                          </Badge>
-                          <Badge tone={getStatusTone(proof)}>
-                            {getStatusLabel(proof, dict)}
-                          </Badge>
-                        </div>
-                      </td>
+                      <div className="paa-mobile-row">
+                        <span className="paa-mobile-lbl">{dict.colStatusAudit}:</span>
+                        <Badge tone={getStatusTone(proof)}>
+                          {getStatusLabel(proof, dict)}
+                        </Badge>
+                      </div>
+                    </div>
 
-                      <td>
-                        <div className="paa-action-group">
-                          <Link
-                            className="paa-action-btn"
-                            to={`/admin/online-store/payment-audit/${encodeURIComponent(orderNumber)}`}
-                          >
-                            <Eye size={15} aria-hidden="true" />
-                            {dict.btnAudit}
-                          </Link>
-                          <Link
-                            className="paa-action"
-                            to={`/admin/orders/${encodeURIComponent(orderNumber)}`}
-                            title={dict.btnOpenOrderTitle}
-                            aria-label={`${dict.btnOpenOrderTitle} ${orderNumber}`}
-                          >
-                            <ExternalLink size={15} aria-hidden="true" />
-                          </Link>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                    <div className="paa-mobile-card-actions">
+                      <Link
+                        className="paa-action-btn flex-1 justify-center"
+                        to={`/admin/online-store/payment-audit/${encodeURIComponent(orderNumber)}`}
+                      >
+                        <Eye size={14} aria-hidden="true" />
+                        {dict.btnAudit}
+                      </Link>
+                      <Link
+                        className="paa-action"
+                        to={`/admin/orders/${encodeURIComponent(orderNumber)}`}
+                        title={dict.btnOpenOrderTitle}
+                      >
+                        <ExternalLink size={15} aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
         ) : null}
       </section>
 
