@@ -27,7 +27,7 @@ import {
   ReturnActionModalShell,
 } from "../../components/Orders/ReturnDisputeSection.jsx";
 import { formatCurrency } from "../../utils/format.js";
-import "./AdminPaymentAuditPage.css";
+import "./AdminDisputeCenterPage.css";
 import "../../components/Orders/return-dispute-2026.css";
 
 function Badge({ children, tone = "neutral" }) {
@@ -274,7 +274,7 @@ export default function AdminDisputeCenterPage() {
   const end = Math.min(pagination.total || items.length, pagination.page * pagination.limit);
 
   return (
-    <div className="admin-payment-audit-page">
+    <div className="admin-dispute-center-page admin-payment-audit-page">
       {/* 1. Hero Header Banner */}
       <section className="paa-hero">
         <div>
