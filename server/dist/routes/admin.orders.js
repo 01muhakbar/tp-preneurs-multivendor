@@ -1560,15 +1560,23 @@ router.get("/disputes/queue", requireStaffOrAdmin, async (req, res) => {
         else if (tab === "completed") {
             statusCondition = { [Op.in]: ["REFUNDED", "PARTIAL_REFUNDED", "RETURN_REJECTED"] };
         }
+        const whereCondition = {
+            returnStatus: statusCondition,
+        };
+        if (search) {
+            whereCondition[Op.or] = [
+                { suborderNumber: { [Op.like]: `%${search}%` } },
+                { returnReason: { [Op.like]: `%${search}%` } },
+                { returnNotes: { [Op.like]: `%${search}%` } },
+            ];
+        }
         const { count, rows } = await Suborder.findAndCountAll({
-            where: {
-                returnStatus: statusCondition,
-            },
+            where: whereCondition,
             include: [
                 {
                     model: Order,
                     as: "order",
-                    attributes: ["id", "invoiceNo", "customerName", "customerEmail", "customerPhone", "createdAt"],
+                    attributes: ["id", "invoiceNo", "customerName", "customerPhone", "createdAt"],
                     include: [
                         {
                             model: User,
@@ -1592,9 +1600,8 @@ router.get("/disputes/queue", requireStaffOrAdmin, async (req, res) => {
                 },
             ],
             order: [
-                // Urutkan sengketa aktif & deadline SLA terdekat dulu
                 [
-                    sequelize.literal("CASE WHEN return_status IN ('RETURN_DISPUTED', 'NEED_MORE_INFO') THEN 1 WHEN return_status IN ('RETURN_REQUESTED', 'WAITING_RETURN_SHIPPING', 'RETURN_IN_TRANSIT', 'SELLER_OFFERED_PARTIAL') THEN 2 ELSE 3 END"),
+                    sequelize.literal("CASE WHEN `Suborder`.`return_status` IN ('RETURN_DISPUTED', 'NEED_MORE_INFO') THEN 1 WHEN `Suborder`.`return_status` IN ('RETURN_REQUESTED', 'WAITING_RETURN_SHIPPING', 'RETURN_IN_TRANSIT', 'SELLER_OFFERED_PARTIAL') THEN 2 ELSE 3 END"),
                     "ASC",
                 ],
                 ["returnSlaDeadline", "ASC"],
@@ -1602,6 +1609,7 @@ router.get("/disputes/queue", requireStaffOrAdmin, async (req, res) => {
             ],
             limit,
             offset,
+            distinct: true,
         });
         const now = new Date();
         const items = rows.map((sub) => {
@@ -1617,7 +1625,7 @@ router.get("/disputes/queue", requireStaffOrAdmin, async (req, res) => {
                 orderId: sub.orderId,
                 invoiceNo: order?.invoiceNo || `ORDER #${sub.orderId}`,
                 customerName: order?.customer?.name || order?.customerName || "Pembeli",
-                customerEmail: order?.customer?.email || order?.customerEmail || null,
+                customerEmail: order?.customer?.email || null,
                 customerPhone: order?.customerPhone || null,
                 storeName: store?.name || `Toko #${sub.storeId}`,
                 storeSlug: store?.slug || null,
@@ -1658,7 +1666,7 @@ router.get("/disputes/queue", requireStaffOrAdmin, async (req, res) => {
             where: {
                 returnStatus: { [Op.notIn]: ["NONE", ""] },
             },
-            group: ["returnStatus"],
+            group: [sequelize.col("Suborder.return_status")],
             raw: true,
         });
         const summary = {
@@ -1685,12 +1693,27 @@ router.get("/disputes/queue", requireStaffOrAdmin, async (req, res) => {
         }
         return res.json({
             success: true,
-            data: items,
+            data: {
+                items,
+                pagination: {
+                    total: count,
+                    page,
+                    limit,
+                    pages: Math.ceil(count / limit) || 1,
+                },
+                counts: {
+                    dispute: summary.activeDisputes + summary.needMoreInfo,
+                    requested: summary.awaitingSeller,
+                    shipping: summary.waitingShipping,
+                    completed: summary.completed,
+                    total: count,
+                },
+            },
             meta: {
                 total: count,
                 page,
                 limit,
-                totalPages: Math.ceil(count / limit),
+                totalPages: Math.ceil(count / limit) || 1,
                 summary,
             },
         });
@@ -1700,6 +1723,7 @@ router.get("/disputes/queue", requireStaffOrAdmin, async (req, res) => {
         return res.status(500).json({
             success: false,
             message: "Gagal memuat antrean sengketa pengembalian.",
+            detail: error instanceof Error ? error.message : String(error),
         });
     }
 });

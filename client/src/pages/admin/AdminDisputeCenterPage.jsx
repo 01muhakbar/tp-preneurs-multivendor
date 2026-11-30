@@ -114,16 +114,48 @@ export default function AdminDisputeCenterPage() {
     keepPreviousData: true,
   });
 
-  const queueData = data?.data || {};
-  const items = queueData.items || [];
-  const pagination = queueData.pagination || { total: 0, page: 1, limit: 15, pages: 1 };
-  const counts = queueData.counts || {
-    dispute: 0,
-    requested: 0,
-    shipping: 0,
-    completed: 0,
-    total: 0,
-  };
+  const rawData = data?.data;
+  const rawMeta = data?.meta;
+
+  const items = useMemo(() => {
+    if (Array.isArray(rawData)) return rawData;
+    if (Array.isArray(rawData?.items)) return rawData.items;
+    return [];
+  }, [rawData]);
+
+  const pagination = useMemo(() => {
+    if (rawData?.pagination) return rawData.pagination;
+    if (rawMeta) {
+      return {
+        total: rawMeta.total ?? 0,
+        page: rawMeta.page ?? 1,
+        limit: rawMeta.limit ?? 15,
+        pages: rawMeta.totalPages ?? 1,
+      };
+    }
+    return { total: 0, page: 1, limit: 15, pages: 1 };
+  }, [rawData, rawMeta]);
+
+  const counts = useMemo(() => {
+    if (rawData?.counts) return rawData.counts;
+    if (rawMeta?.summary) {
+      const s = rawMeta.summary;
+      return {
+        dispute: (s.activeDisputes || 0) + (s.needMoreInfo || 0),
+        requested: s.awaitingSeller || 0,
+        shipping: s.waitingShipping || 0,
+        completed: s.completed || 0,
+        total: rawMeta.total || 0,
+      };
+    }
+    return {
+      dispute: 0,
+      requested: 0,
+      shipping: 0,
+      completed: 0,
+      total: 0,
+    };
+  }, [rawData, rawMeta]);
 
   const handleTabChange = (tabKey) => {
     const nextParams = new URLSearchParams(searchParams);
