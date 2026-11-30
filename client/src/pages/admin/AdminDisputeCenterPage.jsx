@@ -23,12 +23,139 @@ import {
 } from "lucide-react";
 import { fetchAdminDisputesQueue, decideAdminReturnDispute } from "../../api/adminOrders.ts";
 import {
-  SlaCountdownBadge,
   ReturnActionModalShell,
 } from "../../components/Orders/ReturnDisputeSection.jsx";
 import { formatCurrency } from "../../utils/format.js";
 import "./AdminDisputeCenterPage.css";
 import "../../components/Orders/return-dispute-2026.css";
+
+const RETURN_STATUS_CONFIG = {
+  NEED_MORE_INFO: {
+    labelId: "Butuh Bukti Tambahan",
+    labelEn: "Need More Info",
+    tone: "blue",
+  },
+  RETURN_DISPUTED: {
+    labelId: "Dalam Mediasi Admin",
+    labelEn: "In Admin Mediation",
+    tone: "red",
+  },
+  RETURN_REQUESTED: {
+    labelId: "Menunggu Respon Toko",
+    labelEn: "Awaiting Seller",
+    tone: "amber",
+  },
+  SELLER_OFFERED_PARTIAL: {
+    labelId: "Tawaran Refund Parsial",
+    labelEn: "Partial Refund Offered",
+    tone: "amber",
+  },
+  WAITING_RETURN_SHIPPING: {
+    labelId: "Menunggu Kirim Barang",
+    labelEn: "Waiting Return Shipping",
+    tone: "blue",
+  },
+  RETURN_IN_TRANSIT: {
+    labelId: "Barang Dalam Pengiriman",
+    labelEn: "Return In Transit",
+    tone: "blue",
+  },
+  REFUNDED: {
+    labelId: "Selesai (Dana Kembali)",
+    labelEn: "Refunded to Buyer",
+    tone: "green",
+  },
+  PARTIAL_REFUNDED: {
+    labelId: "Selesai (Refund Sebagian)",
+    labelEn: "Partial Refunded",
+    tone: "green",
+  },
+  RETURN_APPROVED: {
+    labelId: "Disetujui Toko",
+    labelEn: "Approved by Store",
+    tone: "green",
+  },
+  RETURN_REJECTED: {
+    labelId: "Pengajuan Ditolak",
+    labelEn: "Rejected & Closed",
+    tone: "slate",
+  },
+};
+
+function formatSuborderPill(suborderNo) {
+  if (!suborderNo) return "-";
+  if (suborderNo.length > 22 && suborderNo.includes("-")) {
+    const parts = suborderNo.split("-");
+    const prefix = parts[0] || "SUB";
+    const suffix = parts[parts.length - 1] || "";
+    const hash = parts.slice(1, -1).join("-");
+    if (hash.length > 8) {
+      return `${prefix}-${hash.slice(0, 6)}...-${suffix}`;
+    }
+  }
+  return suborderNo;
+}
+
+function DisputeSlaChip({ deadline, stage, isIndo = true }) {
+  const [timeLeft, setTimeLeft] = useState(null);
+
+  useEffect(() => {
+    if (!deadline) {
+      setTimeLeft(null);
+      return;
+    }
+    const calcTime = () => {
+      const target = new Date(deadline).getTime();
+      const now = Date.now();
+      const diff = target - now;
+      if (diff <= 0) {
+        setTimeLeft({
+          expired: true,
+          text: isIndo ? "SLA Berakhir" : "SLA Expired",
+        });
+        return;
+      }
+      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+      const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+      const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+      const seconds = Math.floor((diff % (1000 * 60)) / 1000);
+      const parts = [];
+      if (days > 0) parts.push(`${days}h`);
+      parts.push(`${hours}j`);
+      parts.push(`${minutes}m`);
+      parts.push(`${seconds}d`);
+      setTimeLeft({ expired: false, text: parts.join(" ") });
+    };
+    calcTime();
+    const interval = setInterval(calcTime, 1000);
+    return () => clearInterval(interval);
+  }, [deadline, isIndo]);
+
+  if (!deadline || !timeLeft) return null;
+
+  const stageShort = {
+    SELLER_RESPONSE: isIndo ? "SLA Respon Toko" : "Seller SLA",
+    BUYER_SHIPPING: isIndo ? "SLA Kirim Balik" : "Shipping SLA",
+    BUYER_OFFER_REVIEW: isIndo ? "SLA Review Tawaran" : "Offer SLA",
+    SELLER_INSPECTION: isIndo ? "SLA Cek Fisik" : "Inspection SLA",
+    ADMIN_DISPUTE: isIndo ? "SLA Mediasi Admin" : "Admin SLA",
+    BUYER_MORE_INFO: isIndo ? "SLA Bukti Pembeli" : "Buyer Info",
+    SELLER_MORE_INFO: isIndo ? "SLA Bukti Toko" : "Seller Info",
+  };
+  const label = stageShort[stage] || (isIndo ? "SLA Sistem" : "System SLA");
+
+  return (
+    <div className={`paa-sla-chip ${timeLeft.expired ? "is-overdue" : ""}`}>
+      <div className="paa-sla-chip__header">
+        <Clock size={11} aria-hidden="true" />
+        <span>{label}</span>
+      </div>
+      <div className="paa-sla-chip__timer">
+        <span>{timeLeft.text}</span>
+      </div>
+    </div>
+  );
+}
 
 function Badge({ children, tone = "neutral" }) {
   return <span className={`paa-badge paa-badge--${tone}`}>{children}</span>;
@@ -382,7 +509,7 @@ export default function AdminDisputeCenterPage() {
 
       {/* 4. Filter & Search Bar */}
       <section className="paa-filters">
-        <label style={{ gridColumn: "span 2" }}>
+        <div className="paa-filter-search-group">
           <span>{isIndo ? "Cari Pesanan / Pembeli / Toko" : "Search Order / Buyer / Store"}</span>
           <div className="paa-search-field">
             <Search size={17} aria-hidden="true" />
@@ -399,23 +526,23 @@ export default function AdminDisputeCenterPage() {
               }
             />
           </div>
-        </label>
-        <button
-          type="button"
-          className="paa-reset-button"
-          onClick={handleSearchSubmit}
-          style={{ height: 42, alignSelf: "flex-end" }}
-        >
-          {isIndo ? "Terapkan Filter" : "Filter"}
-        </button>
-        <button
-          type="button"
-          className="paa-reset-button"
-          onClick={handleResetSearch}
-          style={{ height: 42, alignSelf: "flex-end" }}
-        >
-          {isIndo ? "Reset" : "Reset"}
-        </button>
+        </div>
+        <div className="paa-filter-btn-group">
+          <button
+            type="button"
+            className="paa-filter-apply-btn"
+            onClick={handleSearchSubmit}
+          >
+            {isIndo ? "Terapkan Filter" : "Filter"}
+          </button>
+          <button
+            type="button"
+            className="paa-filter-reset-btn"
+            onClick={handleResetSearch}
+          >
+            {isIndo ? "Reset" : "Reset"}
+          </button>
+        </div>
       </section>
 
       {/* 5. Data Table Card */}
@@ -459,12 +586,12 @@ export default function AdminDisputeCenterPage() {
             <table className="paa-table">
               <thead>
                 <tr>
-                  <th>{isIndo ? "Pesanan & Pembeli" : "Order & Buyer"}</th>
-                  <th>{isIndo ? "Toko / Vendor" : "Store"}</th>
-                  <th>{isIndo ? "Solusi & Nominal" : "Solution & Amount"}</th>
-                  <th>{isIndo ? "Status Retur & SLA" : "Status & SLA"}</th>
-                  <th>{isIndo ? "Bukti Terlampir" : "Evidence"}</th>
-                  <th style={{ textAlign: "right" }}>{isIndo ? "Aksi" : "Action"}</th>
+                  <th className="paa-col-order">{isIndo ? "Pesanan & Pembeli" : "Order & Buyer"}</th>
+                  <th className="paa-col-store">{isIndo ? "Toko / Vendor" : "Store / Vendor"}</th>
+                  <th className="paa-col-solution">{isIndo ? "Solusi & Nominal" : "Solution & Amount"}</th>
+                  <th className="paa-col-status">{isIndo ? "Status Retur & SLA" : "Status & SLA"}</th>
+                  <th className="paa-col-evidence">{isIndo ? "Bukti Terlampir" : "Evidence"}</th>
+                  <th className="paa-col-actions" style={{ textAlign: "right" }}>{isIndo ? "Aksi" : "Action"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -486,52 +613,64 @@ export default function AdminDisputeCenterPage() {
                     ? item.returnSellerEvidence
                     : [];
 
+                  const statusConfig = RETURN_STATUS_CONFIG[statusUpper] || {
+                    labelId: statusUpper || "Tidak Diketahui",
+                    labelEn: statusUpper || "Unknown",
+                    tone: "slate",
+                  };
+                  const displayStatus = isIndo ? statusConfig.labelId : statusConfig.labelEn;
+
                   return (
                     <tr key={item.suborderId}>
                       {/* Order & Buyer */}
-                      <td>
-                        <div className="paa-cell-stack">
+                      <td className="paa-col-order">
+                        <div className="paa-order-cell">
                           <Link
                             to={`/admin/orders/${item.invoiceNo}`}
-                            className="paa-cell-title"
-                            style={{ color: "var(--paa-primary)", textDecoration: "none" }}
+                            className="paa-invoice-link"
+                            title={isIndo ? `Buka rincian invoice ${item.invoiceNo}` : `View order ${item.invoiceNo}`}
                           >
                             {item.invoiceNo}
                           </Link>
                           <div className="paa-buyer">
-                            <span>
+                            <span className="paa-buyer-avatar" aria-hidden="true">
                               {String(item.customerName || "U")
                                 .slice(0, 2)
                                 .toUpperCase()}
                             </span>
-                            <div>
-                              <strong>{item.customerName}</strong>
-                              <small>{item.customerPhone || item.customerEmail || "-"}</small>
+                            <div className="paa-buyer-info">
+                              <strong className="paa-buyer-name" title={item.customerName}>
+                                {item.customerName || "-"}
+                              </strong>
+                              <span className="paa-buyer-contact" title={item.customerPhone || item.customerEmail || "-"}>
+                                {item.customerPhone || item.customerEmail || "-"}
+                              </span>
                             </div>
                           </div>
                         </div>
                       </td>
 
                       {/* Store */}
-                      <td>
-                        <div className="paa-cell-stack">
-                          <strong className="paa-cell-title">{item.storeName || "Toko"}</strong>
-                          <span className="paa-cell-sub">{item.suborderNumber}</span>
+                      <td className="paa-col-store">
+                        <div className="paa-store-cell">
+                          <strong className="paa-store-name" title={item.storeName}>
+                            {item.storeName || "Toko"}
+                          </strong>
+                          <span className="paa-suborder-pill" title={item.suborderNumber}>
+                            {formatSuborderPill(item.suborderNumber)}
+                          </span>
                         </div>
                       </td>
 
                       {/* Solution & Amount */}
-                      <td>
-                        <div className="paa-cell-stack">
+                      <td className="paa-col-solution">
+                        <div className="paa-solution-cell">
                           <span
-                            style={{
-                              fontSize: "0.78rem",
-                              fontWeight: 700,
-                              color:
-                                item.returnSolutionType === "REFUND_ONLY"
-                                  ? "var(--paa-primary)"
-                                  : "#fe6f05",
-                            }}
+                            className={`paa-solution-pill ${
+                              item.returnSolutionType === "REFUND_ONLY"
+                                ? "paa-solution-pill--refund"
+                                : "paa-solution-pill--return"
+                            }`}
                           >
                             {item.returnSolutionType === "REFUND_ONLY"
                               ? isIndo
@@ -541,10 +680,10 @@ export default function AdminDisputeCenterPage() {
                               ? "Barang & Dana"
                               : "Return & Refund"}
                           </span>
-                          <strong style={{ fontSize: "0.95rem", color: "var(--paa-primary)" }}>
+                          <strong className="paa-amount-main">
                             {formatCurrency(item.returnRequestedAmount || item.totalAmount || 0)}
                           </strong>
-                          <span className="paa-cell-sub">
+                          <span className="paa-amount-sub">
                             {isIndo ? "Total: " : "Total: "}
                             {formatCurrency(item.totalAmount || 0)}
                           </span>
@@ -552,28 +691,14 @@ export default function AdminDisputeCenterPage() {
                       </td>
 
                       {/* Status & SLA Badge */}
-                      <td>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <span
-                            className={`tp-dispute-badge ${
-                              statusUpper === "RETURN_DISPUTED"
-                                ? "tp-dispute-badge--red"
-                                : statusUpper === "RETURN_REQUESTED" ||
-                                  statusUpper === "SELLER_OFFERED_PARTIAL"
-                                ? "tp-dispute-badge--yellow"
-                                : statusUpper === "NEED_MORE_INFO"
-                                ? "tp-dispute-badge--blue"
-                                : statusUpper === "REFUNDED" ||
-                                  statusUpper === "PARTIAL_REFUNDED"
-                                ? "tp-dispute-badge--green"
-                                : "tp-dispute-badge--slate"
-                            }`}
-                          >
-                            {statusUpper}
+                      <td className="paa-col-status">
+                        <div className="paa-status-cell">
+                          <span className={`paa-status-badge paa-status-badge--${statusConfig.tone}`}>
+                            {displayStatus}
                           </span>
 
                           {item.returnSlaDeadline && canArbitrate && (
-                            <SlaCountdownBadge
+                            <DisputeSlaChip
                               deadline={item.returnSlaDeadline}
                               stage={item.returnSlaStage}
                               isIndo={isIndo}
@@ -583,11 +708,12 @@ export default function AdminDisputeCenterPage() {
                       </td>
 
                       {/* Evidence Previews */}
-                      <td>
-                        <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                      <td className="paa-col-evidence">
+                        <div className="paa-evidence-cell">
                           {buyerEv.length > 0 && (
                             <button
                               type="button"
+                              className="paa-evidence-btn"
                               onClick={() =>
                                 setPreviewEvidence({
                                   type: "BUYER",
@@ -597,29 +723,17 @@ export default function AdminDisputeCenterPage() {
                                     : "Buyer Unboxing Proof",
                                 })
                               }
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
-                                padding: "4px 8px",
-                                borderRadius: "6px",
-                                border: "1px solid var(--paa-border)",
-                                background: "var(--paa-card-soft)",
-                                color: "var(--paa-text)",
-                                fontSize: "0.76rem",
-                                fontWeight: 600,
-                                cursor: "pointer",
-                              }}
                               title={isIndo ? "Lihat foto unboxing pembeli" : "View buyer proof"}
                             >
                               <Eye size={12} />
-                              <span>{buyerEv.length} Unboxing</span>
+                              <span>{buyerEv.length} {isIndo ? "Unboxing" : "Proof"}</span>
                             </button>
                           )}
 
                           {sellerEv.length > 0 && (
                             <button
                               type="button"
+                              className="paa-evidence-btn paa-evidence-btn--orange"
                               onClick={() =>
                                 setPreviewEvidence({
                                   type: "SELLER",
@@ -629,23 +743,10 @@ export default function AdminDisputeCenterPage() {
                                     : "Store Packing Proof",
                                 })
                               }
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "4px",
-                                padding: "4px 8px",
-                                borderRadius: "6px",
-                                border: "1px solid #fed7aa",
-                                background: "rgba(254,111,5,0.08)",
-                                color: "#fe6f05",
-                                fontSize: "0.76rem",
-                                fontWeight: 600,
-                                cursor: "pointer",
-                              }}
                               title={isIndo ? "Lihat bukti packing toko" : "View store proof"}
                             >
                               <Eye size={12} />
-                              <span>{sellerEv.length} Toko</span>
+                              <span>{sellerEv.length} {isIndo ? "Toko" : "Store"}</span>
                             </button>
                           )}
 
@@ -656,34 +757,25 @@ export default function AdminDisputeCenterPage() {
                       </td>
 
                       {/* Action buttons */}
-                      <td style={{ textAlign: "right" }}>
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "6px",
-                            justifyContent: "flex-end",
-                          }}
-                        >
+                      <td className="paa-col-actions" style={{ textAlign: "right" }}>
+                        <div className="paa-actions-cell">
                           <Link
                             to={`/admin/orders/${item.invoiceNo}`}
-                            className="tp-dispute-btn tp-dispute-btn--navy-outline"
-                            style={{ padding: "5px 10px", fontSize: "0.78rem" }}
+                            className="paa-btn-detail"
                             title={isIndo ? "Buka Halaman Rincian Pesanan" : "Open Order Details"}
                           >
-                            <ExternalLink size={13} />
+                            <ExternalLink size={12} />
                             <span>{isIndo ? "Detail" : "Detail"}</span>
                           </Link>
 
                           {canArbitrate && (
                             <button
                               type="button"
-                              className="tp-dispute-btn tp-dispute-btn--orange"
-                              style={{ padding: "5px 10px", fontSize: "0.78rem" }}
+                              className="paa-btn-mediate"
                               onClick={() => handleOpenArbitration(item, "REFUND_BUYER")}
                               title={isIndo ? "Buka Putusan Mediasi Admin" : "Arbitrate Dispute"}
                             >
-                              <Scale size={13} />
+                              <Scale size={12} />
                               <span>{isIndo ? "Mediasi" : "Mediate"}</span>
                             </button>
                           )}
