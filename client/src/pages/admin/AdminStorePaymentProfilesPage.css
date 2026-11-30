@@ -1,33 +1,44 @@
 /* ==========================================================================
    Admin Store Payment & Payout Profiles 2026 Stylesheet
-   Modern, Clean, Responsive & Dark-Mode Optimized
+   Modern, Clean, 100% Full-Width Responsive (No Horizontal Scroll),
+   Light/Dark Mode Balanced with TP Navy (#034c85) & TP Orange (#fe6f05)
    ========================================================================== */
 
 .admin-store-payment-profiles-page {
-  --aspp-bg: var(--tp-bg, #0b1329);
-  --aspp-surface: var(--tp-surface, #131f3d);
-  --aspp-surface-soft: var(--tp-surface-soft, #1a2a50);
-  --aspp-surface-card: #142244;
-  --aspp-surface-hover: #1c2e59;
-  --aspp-border: var(--tp-border, rgba(255, 255, 255, 0.08));
-  --aspp-border-soft: rgba(255, 255, 255, 0.05);
-  --aspp-text: var(--tp-text, #f8fafc);
-  --aspp-muted: var(--tp-muted, #94a3b8);
-  --aspp-primary: var(--tp-primary, #0284c7);
-  --aspp-primary-hover: #0369a1;
-  --aspp-success: #10b981;
-  --aspp-warning: #f59e0b;
+  /* Default: Light Mode Theme */
+  --aspp-bg: var(--tp-bg, #f8fafc);
+  --aspp-surface: var(--tp-surface, #ffffff);
+  --aspp-surface-soft: var(--tp-surface-soft, #f1f5f9);
+  --aspp-surface-card: #ffffff;
+  --aspp-surface-header: #f8fafc;
+  --aspp-surface-hover: #f1f5f9;
+  --aspp-border: var(--tp-border, #e2e8f0);
+  --aspp-border-soft: rgba(0, 0, 0, 0.06);
+  --aspp-text: var(--tp-text, #0f172a);
+  --aspp-muted: var(--tp-muted, #64748b);
+
+  /* Brand Colors */
+  --aspp-primary: #034c85;        /* TP Navy */
+  --aspp-primary-hover: #023864;
+  --aspp-orange: #fe6f05;         /* TP Orange */
+  --aspp-orange-hover: #e05e00;
+
+  /* Semantic Accents */
+  --aspp-success: #059669;
+  --aspp-warning: #d97706;
   --aspp-danger: #ef4444;
-  --aspp-info: #38bdf8;
-  --aspp-purple: #a855f7;
+  --aspp-info: #0284c7;
+  --aspp-purple: #7c3aed;
+
+  /* Radii & Shadows */
   --aspp-radius-sm: 8px;
   --aspp-radius-md: 12px;
   --aspp-radius-lg: 16px;
-  --aspp-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.3);
+  --aspp-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.06);
 
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -43,17 +54,46 @@
 }
 
 /* --------------------------------------------------------------------------
+   Dark Mode Overrides
+   -------------------------------------------------------------------------- */
+html.dark .admin-store-payment-profiles-page,
+body.dark .admin-store-payment-profiles-page,
+[data-theme='dark'] .admin-store-payment-profiles-page,
+[data-admin-theme='dark'] .admin-store-payment-profiles-page,
+.admin-theme-dark .admin-store-payment-profiles-page {
+  --aspp-bg: var(--tp-bg, #0b1329);
+  --aspp-surface: var(--tp-surface, #0d1b2c);
+  --aspp-surface-soft: var(--tp-surface-soft, #13253a);
+  --aspp-surface-card: #13253a;
+  --aspp-surface-header: #101f33;
+  --aspp-surface-hover: #192e48;
+  --aspp-border: var(--tp-border, rgba(255, 255, 255, 0.09));
+  --aspp-border-soft: rgba(255, 255, 255, 0.05);
+  --aspp-text: var(--tp-text, #f8fafc);
+  --aspp-muted: var(--tp-muted, #94a3b8);
+  --aspp-primary: #38bdf8;
+  --aspp-primary-hover: #7dd3fc;
+  --aspp-orange: #fe6f05;
+  --aspp-success: #34d399;
+  --aspp-warning: #fbbf24;
+  --aspp-danger: #fb7185;
+  --aspp-info: #38bdf8;
+  --aspp-purple: #c084fc;
+  --aspp-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.45);
+}
+
+/* --------------------------------------------------------------------------
    Hero / Header
    -------------------------------------------------------------------------- */
 .aspp-header-card {
   background: var(--aspp-surface);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-lg);
-  padding: 24px;
+  padding: 22px 24px;
   box-shadow: var(--aspp-shadow);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .aspp-header-top {
@@ -68,32 +108,39 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
-  background: rgba(2, 132, 199, 0.15);
+  padding: 4px 10px;
+  background: rgba(3, 76, 133, 0.08);
   color: var(--aspp-primary);
-  border: 1px solid rgba(2, 132, 199, 0.3);
+  border: 1px solid rgba(3, 76, 133, 0.2);
   border-radius: 9999px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 0.5px;
   text-transform: uppercase;
   margin-bottom: 8px;
 }
 
+html.dark .aspp-eyebrow {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.28);
+  color: #38bdf8;
+}
+
 .aspp-title {
   margin: 0;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 800;
   color: var(--aspp-text);
   letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 .aspp-subtitle {
   margin: 6px 0 0 0;
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--aspp-muted);
   line-height: 1.5;
-  max-width: 650px;
+  max-width: 680px;
 }
 
 .aspp-header-actions {
@@ -111,7 +158,7 @@
   background: var(--aspp-surface-soft);
   border: 1px solid var(--aspp-border);
   border-radius: 9999px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--aspp-text);
 }
@@ -120,29 +167,30 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 16px;
+  padding: 7px 15px;
   background: var(--aspp-surface-soft);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-md);
   color: var(--aspp-text);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.15s ease;
 }
 
 .aspp-btn-refresh:hover {
   background: var(--aspp-surface-hover);
-  border-color: rgba(255, 255, 255, 0.15);
+  border-color: var(--aspp-primary);
+  color: var(--aspp-primary);
 }
 
 /* --------------------------------------------------------------------------
-   KPI Summary Grid
+   KPI Summary Grid (Light & Dark Mode Balanced)
    -------------------------------------------------------------------------- */
 .aspp-kpis-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .aspp-kpi-card {
@@ -153,47 +201,71 @@
   background: var(--aspp-surface-card);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-md);
-  transition: transform 0.15s ease, border-color 0.15s ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.aspp-kpi-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: transparent;
 }
 
 .aspp-kpi-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.15);
+  box-shadow: 0 8px 18px -4px rgba(0, 0, 0, 0.08);
 }
+
+.aspp-kpi-card--green::before { background: var(--aspp-success); }
+.aspp-kpi-card--amber::before { background: var(--aspp-orange); }
+.aspp-kpi-card--blue::before { background: var(--aspp-primary); }
+.aspp-kpi-card--purple::before { background: var(--aspp-muted); }
 
 .aspp-kpi-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   border-radius: var(--aspp-radius-md);
   flex-shrink: 0;
 }
 
 .aspp-kpi-card--green .aspp-kpi-icon {
-  background: rgba(16, 185, 129, 0.12);
+  background: rgba(5, 150, 105, 0.1);
   color: var(--aspp-success);
 }
 
 .aspp-kpi-card--amber .aspp-kpi-icon {
-  background: rgba(245, 158, 11, 0.12);
-  color: var(--aspp-warning);
+  background: rgba(254, 111, 5, 0.12);
+  color: var(--aspp-orange);
 }
 
 .aspp-kpi-card--blue .aspp-kpi-icon {
-  background: rgba(56, 189, 248, 0.12);
-  color: var(--aspp-info);
+  background: rgba(3, 76, 133, 0.1);
+  color: var(--aspp-primary);
+}
+
+html.dark .aspp-kpi-card--blue .aspp-kpi-icon {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
 }
 
 .aspp-kpi-card--purple .aspp-kpi-icon {
-  background: rgba(168, 85, 247, 0.12);
-  color: var(--aspp-purple);
+  background: rgba(100, 116, 139, 0.1);
+  color: var(--aspp-muted);
 }
 
 .aspp-kpi-content {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .aspp-kpi-val {
@@ -204,21 +276,27 @@
 }
 
 .aspp-kpi-lbl {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--aspp-text);
   margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .aspp-kpi-helper {
   font-size: 11px;
   color: var(--aspp-muted);
   margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .aspp-kpi-highlight {
-  border-color: rgba(245, 158, 11, 0.4);
-  box-shadow: 0 0 15px rgba(245, 158, 11, 0.1);
+  border-color: rgba(254, 111, 5, 0.45);
+  box-shadow: 0 0 16px rgba(254, 111, 5, 0.12);
 }
 
 /* --------------------------------------------------------------------------
@@ -229,22 +307,22 @@
   align-items: center;
   gap: 10px;
   border-bottom: 1px solid var(--aspp-border);
-  padding-bottom: 8px;
+  padding-bottom: 4px;
 }
 
 .aspp-tab-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 18px;
+  padding: 9px 18px;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--aspp-radius-md);
   color: var(--aspp-muted);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 0.15s ease;
 }
 
 .aspp-tab-btn:hover {
@@ -254,8 +332,15 @@
 
 .aspp-tab-btn.is-active {
   color: #ffffff;
-  background: var(--aspp-primary);
-  border-color: var(--aspp-primary);
+  background: #034c85;
+  border-color: #034c85;
+  box-shadow: 0 4px 12px rgba(3, 76, 133, 0.25);
+}
+
+html.dark .aspp-tab-btn.is-active {
+  background: #034c85;
+  border-color: #38bdf8;
+  color: #ffffff;
 }
 
 .aspp-tab-badge {
@@ -266,17 +351,22 @@
   border-radius: 9999px;
   font-size: 11px;
   font-weight: 800;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(0, 0, 0, 0.08);
   color: inherit;
+}
+
+html.dark .aspp-tab-badge {
+  background: rgba(255, 255, 255, 0.15);
 }
 
 .aspp-tab-btn.is-active .aspp-tab-badge {
   background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
 }
 
 .aspp-tab-badge--highlight {
-  background: var(--aspp-warning) !important;
-  color: #000000 !important;
+  background: #fe6f05 !important;
+  color: #ffffff !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -294,7 +384,7 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 48px 24px;
+  padding: 44px 24px;
   background: var(--aspp-surface);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-lg);
@@ -302,27 +392,27 @@
 }
 
 .aspp-empty-queue-icon {
-  width: 56px;
-  height: 56px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
-  background: rgba(16, 185, 129, 0.12);
+  background: rgba(5, 150, 105, 0.12);
   color: var(--aspp-success);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .aspp-empty-queue h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 800;
   color: var(--aspp-text);
 }
 
 .aspp-empty-queue p {
   margin: 8px 0 0 0;
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--aspp-muted);
   max-width: 480px;
   line-height: 1.5;
@@ -332,19 +422,19 @@
   background: var(--aspp-surface);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-lg);
-  padding: 20px 24px;
+  padding: 18px 22px;
   box-shadow: var(--aspp-shadow);
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  border-left: 4px solid var(--aspp-warning);
+  gap: 14px;
+  border-left: 4px solid var(--aspp-orange);
 }
 
 .aspp-queue-card-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
   flex-wrap: wrap;
 }
 
@@ -355,37 +445,45 @@
 }
 
 .aspp-store-avatar {
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--aspp-radius-md);
-  background: var(--aspp-surface-soft);
-  border: 1px solid var(--aspp-border);
+  background: rgba(3, 76, 133, 0.1);
+  border: 1px solid rgba(3, 76, 133, 0.2);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--aspp-primary);
+  color: #034c85;
   font-weight: 800;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+html.dark .aspp-store-avatar {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.25);
+  color: #38bdf8;
 }
 
 .aspp-queue-store-title h4 {
   margin: 0;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--aspp-text);
 }
 
 .aspp-queue-store-title p {
   margin: 2px 0 0 0;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--aspp-muted);
 }
 
 .aspp-queue-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 16px;
-  padding: 16px;
-  background: var(--aspp-surface-card);
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+  padding: 14px 16px;
+  background: var(--aspp-surface-soft);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-md);
 }
@@ -397,8 +495,8 @@
 }
 
 .aspp-queue-col-title {
-  font-size: 11.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 800;
   color: var(--aspp-muted);
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -409,7 +507,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .aspp-queue-detail-row span {
@@ -425,22 +523,22 @@
 .aspp-queue-qris-box {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   cursor: pointer;
-  padding: 8px;
-  background: var(--aspp-surface-soft);
+  padding: 8px 10px;
+  background: var(--aspp-surface);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-sm);
   transition: border-color 0.15s ease;
 }
 
 .aspp-queue-qris-box:hover {
-  border-color: var(--aspp-primary);
+  border-color: #034c85;
 }
 
 .aspp-queue-qris-thumb {
-  width: 50px;
-  height: 50px;
+  width: 44px;
+  height: 44px;
   object-fit: cover;
   border-radius: 4px;
 }
@@ -449,39 +547,40 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding-top: 8px;
-  border-top: 1px solid var(--aspp-border);
+  padding-top: 10px;
+  border-top: 1px solid var(--aspp-border-soft);
 }
 
 /* --------------------------------------------------------------------------
-   Directory Table Tab Styles
+   Directory Table Tab Styles (100% Fit Width, No Horizontal Scroll)
    -------------------------------------------------------------------------- */
 .aspp-directory-container {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  width: 100%;
 }
 
 .aspp-filter-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
   flex-wrap: wrap;
   background: var(--aspp-surface);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-md);
-  padding: 14px 18px;
+  padding: 12px 16px;
   box-shadow: var(--aspp-shadow);
 }
 
 .aspp-search-box {
   position: relative;
   flex: 1;
-  min-width: 250px;
-  max-width: 450px;
+  min-width: 240px;
+  max-width: 460px;
 }
 
 .aspp-search-icon {
@@ -495,7 +594,8 @@
 
 .aspp-search-input {
   width: 100%;
-  padding: 9px 36px 9px 36px;
+  height: 40px;
+  padding: 8px 36px;
   background: var(--aspp-surface-soft);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-md);
@@ -506,8 +606,8 @@
 }
 
 .aspp-search-input:focus {
-  border-color: var(--aspp-primary);
-  box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2);
+  border-color: #034c85;
+  box-shadow: 0 0 0 3px rgba(3, 76, 133, 0.15);
 }
 
 .aspp-search-clear {
@@ -532,23 +632,25 @@
 }
 
 .aspp-select {
-  padding: 8px 14px;
+  height: 40px;
+  padding: 0 14px;
   background: var(--aspp-surface-soft);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-md);
   color: var(--aspp-text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   outline: none;
   cursor: pointer;
 }
 
 .aspp-select:focus {
-  border-color: var(--aspp-primary);
+  border-color: #034c85;
 }
 
-/* Table Card */
+/* Table Card - 100% Fit Full Width */
 .aspp-table-card {
+  width: 100%;
   background: var(--aspp-surface);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-lg);
@@ -566,22 +668,23 @@
   border-collapse: collapse;
   text-align: left;
   font-size: 13px;
+  table-layout: auto;
 }
 
 .aspp-table th {
-  padding: 14px 18px;
-  background: var(--aspp-surface-card);
+  padding: 12px 14px;
+  background: var(--aspp-surface-header);
   color: var(--aspp-muted);
-  font-weight: 700;
-  font-size: 11.5px;
+  font-weight: 800;
+  font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.05em;
   border-bottom: 1px solid var(--aspp-border);
   white-space: nowrap;
 }
 
 .aspp-table td {
-  padding: 14px 18px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--aspp-border-soft);
   color: var(--aspp-text);
   vertical-align: middle;
@@ -595,138 +698,166 @@
   background: var(--aspp-surface-hover);
 }
 
+/* Column 1: Toko & Pemilik */
+.aspp-col-store {
+  width: 25%;
+}
+
 .aspp-store-cell {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-
-.aspp-store-name {
-  font-weight: 700;
-  color: var(--aspp-text);
-  font-size: 13.5px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .aspp-owner-cell {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
-.aspp-owner-name {
-  font-weight: 600;
+.aspp-store-name {
+  font-weight: 800;
   color: var(--aspp-text);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .aspp-owner-email {
   font-size: 11.5px;
   color: var(--aspp-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 210px;
+}
+
+/* Column 2: Rekening Bank Payout (Unified) */
+.aspp-col-payout {
+  width: 28%;
+}
+
+.aspp-payout-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.aspp-payout-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .aspp-bank-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
+  gap: 4px;
+  padding: 2px 7px;
   border-radius: 4px;
-  background: rgba(2, 132, 199, 0.15);
-  color: var(--aspp-info);
-  font-size: 11px;
+  background: rgba(3, 76, 133, 0.1);
+  color: #034c85;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.5px;
+  border: 1px solid rgba(3, 76, 133, 0.2);
+}
+
+html.dark .aspp-bank-badge {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.3);
 }
 
 .aspp-account-num {
-  font-family: monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-weight: 700;
   font-size: 12.5px;
   color: var(--aspp-text);
+  letter-spacing: 0.02em;
+}
+
+.aspp-holder-name {
+  font-size: 11.5px;
+  color: var(--aspp-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+/* Column 3: QRIS Toko */
+.aspp-col-qris {
+  width: 9%;
+  text-align: center;
 }
 
 .aspp-qris-thumb-mini {
-  width: 38px;
-  height: 38px;
-  border-radius: 4px;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
   border: 1px solid var(--aspp-border);
   object-fit: cover;
   cursor: pointer;
-  transition: transform 0.15s ease;
+  display: inline-block;
+  vertical-align: middle;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .aspp-qris-thumb-mini:hover {
-  transform: scale(1.1);
-  border-color: var(--aspp-primary);
+  transform: scale(1.15);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.15);
+  border-color: #034c85;
 }
 
-/* Status Badges */
-.aspp-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  font-size: 11.5px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.aspp-badge--active {
-  background: rgba(16, 185, 129, 0.15);
-  color: var(--aspp-success);
-  border: 1px solid rgba(16, 185, 129, 0.3);
-}
-
-.aspp-badge--pending {
-  background: rgba(245, 158, 11, 0.15);
-  color: var(--aspp-warning);
-  border: 1px solid rgba(245, 158, 11, 0.3);
-}
-
-.aspp-badge--revision {
-  background: rgba(56, 189, 248, 0.15);
-  color: var(--aspp-info);
-  border: 1px solid rgba(56, 189, 248, 0.3);
-}
-
-.aspp-badge--incomplete {
-  background: rgba(148, 163, 184, 0.12);
+.aspp-qris-empty {
+  font-size: 12px;
   color: var(--aspp-muted);
-  border: 1px solid rgba(148, 163, 184, 0.2);
 }
 
-.aspp-badge--store-active {
-  background: rgba(16, 185, 129, 0.15);
-  color: var(--aspp-success);
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 4px;
+/* Column 4: Kesiapan Toko */
+.aspp-col-readiness {
+  width: 12%;
 }
 
-.aspp-badge--store-inactive {
-  background: rgba(239, 68, 68, 0.15);
-  color: var(--aspp-danger);
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: 4px;
-}
-
-/* Readiness Progress Bar */
 .aspp-readiness-box {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 90px;
+  width: 84px;
+}
+
+.aspp-readiness-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+}
+
+.aspp-readiness-label span {
+  color: var(--aspp-muted);
+}
+
+.aspp-readiness-label strong {
+  color: var(--aspp-text);
+  font-weight: 800;
 }
 
 .aspp-progress-bar {
   width: 100%;
-  height: 6px;
+  height: 5px;
   background: var(--aspp-surface-soft);
   border-radius: 9999px;
   overflow: hidden;
+  border: 1px solid var(--aspp-border-soft);
 }
 
 .aspp-progress-fill {
@@ -735,10 +866,80 @@
   transition: width 0.3s ease;
 }
 
-/* Action Buttons */
-.aspp-actions-group {
-  display: flex;
+/* Column 5: Status Verifikasi */
+.aspp-col-status {
+  width: 14%;
+}
+
+.aspp-badge {
+  display: inline-flex;
   align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.aspp-badge--active {
+  background: rgba(5, 150, 105, 0.12);
+  color: var(--aspp-success);
+  border: 1px solid rgba(5, 150, 105, 0.28);
+}
+
+.aspp-badge--pending {
+  background: rgba(254, 111, 5, 0.12);
+  color: var(--aspp-orange);
+  border: 1px solid rgba(254, 111, 5, 0.3);
+}
+
+.aspp-badge--revision {
+  background: rgba(3, 76, 133, 0.1);
+  color: #034c85;
+  border: 1px solid rgba(3, 76, 133, 0.25);
+}
+
+html.dark .aspp-badge--revision {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.aspp-badge--incomplete {
+  background: var(--aspp-surface-soft);
+  color: var(--aspp-muted);
+  border: 1px solid var(--aspp-border);
+}
+
+.aspp-badge--store-active {
+  background: rgba(5, 150, 105, 0.12);
+  color: var(--aspp-success);
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.aspp-badge--store-inactive {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--aspp-danger);
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* Column 6: Aksi (Compact, Right Aligned) */
+.aspp-col-actions {
+  width: 12%;
+  text-align: right;
+}
+
+.aspp-actions-group {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 
@@ -746,12 +947,12 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 6px 12px;
-  background: rgba(2, 132, 199, 0.12);
-  border: 1px solid rgba(2, 132, 199, 0.3);
-  color: var(--aspp-info);
+  padding: 6px 11px;
+  background: #034c85;
+  border: 1px solid #034c85;
+  color: #ffffff;
   border-radius: var(--aspp-radius-md);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -759,46 +960,61 @@
 }
 
 .aspp-btn-review:hover {
-  background: var(--aspp-primary);
+  background: #023864;
+  border-color: #023864;
+  transform: translateY(-1px);
+}
+
+html.dark .aspp-btn-review {
+  background: #034c85;
+  border-color: #38bdf8;
   color: #ffffff;
-  border-color: var(--aspp-primary);
+}
+
+html.dark .aspp-btn-review:hover {
+  background: #023864;
+  border-color: #7dd3fc;
 }
 
 .aspp-btn-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   background: var(--aspp-surface-soft);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-md);
   color: var(--aspp-muted);
   cursor: pointer;
   transition: all 0.15s ease;
+  flex-shrink: 0;
 }
 
 .aspp-btn-icon:hover {
-  color: var(--aspp-text);
-  background: var(--aspp-surface-hover);
-  border-color: rgba(255, 255, 255, 0.2);
+  color: #fe6f05;
+  border-color: #fe6f05;
+  background: rgba(254, 111, 5, 0.08);
 }
 
-/* Pagination Footer */
+/* --------------------------------------------------------------------------
+   Pagination Footer (High Contrast in Both Light & Dark Mode)
+   -------------------------------------------------------------------------- */
 .aspp-pagination {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 14px 18px;
+  gap: 14px;
+  padding: 12px 18px;
   border-top: 1px solid var(--aspp-border);
-  background: var(--aspp-surface-card);
+  background: var(--aspp-surface-header);
   flex-wrap: wrap;
 }
 
 .aspp-pagination-info {
   font-size: 12.5px;
   color: var(--aspp-muted);
+  font-weight: 600;
 }
 
 .aspp-pagination-btns {
@@ -808,25 +1024,41 @@
 }
 
 .aspp-page-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 6px 12px;
-  background: var(--aspp-surface-soft);
+  background: var(--aspp-surface);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-sm);
   color: var(--aspp-text);
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .aspp-page-btn:hover:not(:disabled) {
   background: var(--aspp-surface-hover);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: #034c85;
+  color: #034c85;
+}
+
+html.dark .aspp-page-btn:hover:not(:disabled) {
+  border-color: #38bdf8;
+  color: #38bdf8;
 }
 
 .aspp-page-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+.aspp-page-current {
+  font-size: 12.5px;
+  font-weight: 800;
+  padding: 0 8px;
+  color: var(--aspp-text);
 }
 
 /* --------------------------------------------------------------------------
@@ -835,7 +1067,7 @@
 .aspp-modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.75);
+  background: rgba(15, 23, 42, 0.7);
   backdrop-filter: blur(4px);
   z-index: 1000;
   display: flex;
@@ -849,10 +1081,10 @@
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-lg);
   width: 100%;
-  max-width: 680px;
+  max-width: 660px;
   max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.4);
   display: flex;
   flex-direction: column;
 }
@@ -862,7 +1094,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 20px 24px;
+  padding: 18px 22px;
   border-bottom: 1px solid var(--aspp-border);
   position: sticky;
   top: 0;
@@ -872,14 +1104,14 @@
 
 .aspp-modal-title h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 800;
   color: var(--aspp-text);
 }
 
 .aspp-modal-title p {
   margin: 3px 0 0 0;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--aspp-muted);
 }
 
@@ -902,24 +1134,24 @@
 }
 
 .aspp-modal-body {
-  padding: 24px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .aspp-section-card {
   background: var(--aspp-surface-card);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-md);
-  padding: 16px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .aspp-section-title {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -931,8 +1163,8 @@
 
 .aspp-kv-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
 }
 
 .aspp-kv-item {
@@ -942,43 +1174,55 @@
 }
 
 .aspp-kv-item span {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--aspp-muted);
 }
 
 .aspp-kv-item strong {
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--aspp-text);
   font-weight: 700;
 }
 
 .aspp-note-box {
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-radius: var(--aspp-radius-md);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
 .aspp-note-box--warning {
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  color: #b45309;
+}
+
+html.dark .aspp-note-box--warning {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
   color: #fbbf24;
 }
 
 .aspp-note-box--info {
-  background: rgba(56, 189, 248, 0.1);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: rgba(3, 76, 133, 0.08);
+  border: 1px solid rgba(3, 76, 133, 0.25);
+  color: #034c85;
+}
+
+html.dark .aspp-note-box--info {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.3);
   color: #7dd3fc;
 }
 
 .aspp-modal-footer {
-  padding: 18px 24px;
+  padding: 16px 22px;
   border-top: 1px solid var(--aspp-border);
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
-  background: var(--aspp-surface-card);
+  gap: 8px;
+  background: var(--aspp-surface-header);
   position: sticky;
   bottom: 0;
 }
@@ -989,9 +1233,9 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 9px 18px;
+  padding: 8px 16px;
   border-radius: var(--aspp-radius-md);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
   border: 1px solid transparent;
@@ -1004,12 +1248,12 @@
 }
 
 .aspp-btn--primary {
-  background: var(--aspp-primary);
+  background: #034c85;
   color: #ffffff;
 }
 
 .aspp-btn--primary:hover:not(:disabled) {
-  background: var(--aspp-primary-hover);
+  background: #023864;
 }
 
 .aspp-btn--success {
@@ -1018,7 +1262,7 @@
 }
 
 .aspp-btn--success:hover:not(:disabled) {
-  filter: brightness(1.1);
+  filter: brightness(1.08);
 }
 
 .aspp-btn--danger {
@@ -1027,18 +1271,18 @@
 }
 
 .aspp-btn--danger:hover:not(:disabled) {
-  filter: brightness(1.1);
+  filter: brightness(1.08);
 }
 
 .aspp-btn--secondary {
-  background: var(--aspp-surface-soft);
+  background: var(--aspp-surface);
   border-color: var(--aspp-border);
   color: var(--aspp-text);
 }
 
 .aspp-btn--secondary:hover:not(:disabled) {
   background: var(--aspp-surface-hover);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: #034c85;
 }
 
 .aspp-btn--danger-outline {
@@ -1048,13 +1292,13 @@
 }
 
 .aspp-btn--danger-outline:hover:not(:disabled) {
-  background: rgba(239, 68, 68, 0.1);
+  background: rgba(239, 68, 68, 0.08);
 }
 
 /* Textarea Note */
 .aspp-textarea {
   width: 100%;
-  padding: 10px 14px;
+  padding: 10px 12px;
   background: var(--aspp-surface-soft);
   border: 1px solid var(--aspp-border);
   border-radius: var(--aspp-radius-md);
@@ -1066,7 +1310,7 @@
 }
 
 .aspp-textarea:focus {
-  border-color: var(--aspp-primary);
+  border-color: #034c85;
 }
 
 /* Lightbox preview */
@@ -1076,4 +1320,61 @@
   object-fit: contain;
   border-radius: var(--aspp-radius-md);
   box-shadow: 0 25px 50px rgba(0, 0, 0, 0.8);
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Breakpoints
+   -------------------------------------------------------------------------- */
+@media (max-width: 1080px) {
+  .aspp-kpis-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .aspp-header-card {
+    padding: 16px;
+  }
+
+  .aspp-kpis-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .aspp-filter-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .aspp-search-box {
+    max-width: 100%;
+  }
+
+  .aspp-filters-right {
+    justify-content: space-between;
+  }
+
+  .aspp-select {
+    flex: 1;
+  }
+
+  /* Mobile card view instead of cut-off table */
+  .aspp-table-responsive {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .aspp-table {
+    min-width: 680px; /* Provides smooth scroll on very narrow phones */
+  }
+
+  .aspp-pagination {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    text-align: center;
+  }
+
+  .aspp-pagination-btns {
+    justify-content: center;
+  }
 }

@@ -589,19 +589,18 @@ export default function AdminStorePaymentProfilesPage() {
               <table className="aspp-table">
                 <thead>
                   <tr>
-                    <th>Toko & Pemilik</th>
-                    <th>Bank Payout</th>
-                    <th>Nomor Rekening & Atas Nama</th>
-                    <th>QRIS Toko</th>
-                    <th>Kesiapan Toko</th>
-                    <th>Status Verifikasi</th>
-                    <th style={{ textAlign: "right" }}>Aksi</th>
+                    <th className="aspp-col-store">Toko & Pemilik</th>
+                    <th className="aspp-col-payout">Rekening Bank Payout</th>
+                    <th className="aspp-col-qris">QRIS</th>
+                    <th className="aspp-col-readiness">Kesiapan</th>
+                    <th className="aspp-col-status">Status Verifikasi</th>
+                    <th className="aspp-col-actions" style={{ textAlign: "right" }}>Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
                   {paginatedItems.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ textAlign: "center", padding: "40px 20px" }}>
+                      <td colSpan={6} style={{ textAlign: "center", padding: "40px 20px" }}>
                         <Store size={36} className="text-slate-500 mb-2" style={{ margin: "0 auto 8px auto" }} />
                         <h4 style={{ margin: 0, color: "var(--aspp-text)" }}>Tidak Ada Toko yang Cocok</h4>
                         <p style={{ margin: "4px 0 0 0", color: "var(--aspp-muted)", fontSize: 13 }}>
@@ -625,13 +624,13 @@ export default function AdminStorePaymentProfilesPage() {
                       return (
                         <tr key={entry.store?.id}>
                           {/* Store & Owner */}
-                          <td>
+                          <td className="aspp-col-store">
                             <div className="aspp-store-cell">
                               <div className="aspp-store-avatar">
                                 {String(entry.store?.name || "T")[0].toUpperCase()}
                               </div>
                               <div className="aspp-owner-cell">
-                                <span className="aspp-store-name">
+                                <span className="aspp-store-name" title={text(entry.store?.name)}>
                                   {text(entry.store?.name, "Toko Tanpa Nama")}
                                   <span
                                     className={`aspp-badge aspp-badge--store-${
@@ -641,30 +640,26 @@ export default function AdminStorePaymentProfilesPage() {
                                     {isStoreActive ? "AKTIF" : "NONAKTIF"}
                                   </span>
                                 </span>
-                                <span className="aspp-owner-email">
+                                <span className="aspp-owner-email" title={`${text(entry.owner?.name)} • ${text(entry.owner?.email)}`}>
                                   {text(entry.owner?.name)} • {text(entry.owner?.email)}
                                 </span>
                               </div>
                             </div>
                           </td>
 
-                          {/* Bank Payout */}
-                          <td>
-                            {bankName ? (
-                              <span className="aspp-bank-badge">
-                                <Building2 size={12} /> {bankName}
-                              </span>
-                            ) : (
-                              <span style={{ color: "var(--aspp-muted)", fontSize: 12 }}>-</span>
-                            )}
-                          </td>
-
-                          {/* Account & Holder */}
-                          <td>
+                          {/* Bank Payout & Account (Unified) */}
+                          <td className="aspp-col-payout">
                             {accNum ? (
-                              <div className="aspp-owner-cell">
-                                <span className="aspp-account-num">{accNum}</span>
-                                <span style={{ fontSize: 11.5, color: "var(--aspp-muted)" }}>
+                              <div className="aspp-payout-cell">
+                                <div className="aspp-payout-row">
+                                  {bankName && (
+                                    <span className="aspp-bank-badge">
+                                      <Building2 size={11} /> {bankName}
+                                    </span>
+                                  )}
+                                  <span className="aspp-account-num">{accNum}</span>
+                                </div>
+                                <span className="aspp-holder-name" title={`a.n. ${text(accHolder)}`}>
                                   a.n. {text(accHolder)}
                                 </span>
                               </div>
@@ -676,7 +671,7 @@ export default function AdminStorePaymentProfilesPage() {
                           </td>
 
                           {/* QRIS */}
-                          <td>
+                          <td className="aspp-col-qris">
                             {qrisUrl ? (
                               <img
                                 src={qrisUrl}
@@ -686,17 +681,15 @@ export default function AdminStorePaymentProfilesPage() {
                                 title="Klik untuk memperbesar QRIS"
                               />
                             ) : (
-                              <span style={{ color: "var(--aspp-muted)", fontSize: 12 }}>
-                                Belum Ada
-                              </span>
+                              <span className="aspp-qris-empty">—</span>
                             )}
                           </td>
 
                           {/* Readiness Bar */}
-                          <td>
+                          <td className="aspp-col-readiness">
                             <div className="aspp-readiness-box" title={`Kesiapan Toko: ${readinessPct}%`}>
-                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
-                                <span>Kesiapan</span>
+                              <div className="aspp-readiness-label">
+                                <span>Siap</span>
                                 <strong>{readinessPct}%</strong>
                               </div>
                               <div className="aspp-progress-bar">
@@ -708,8 +701,8 @@ export default function AdminStorePaymentProfilesPage() {
                                       readinessPct === 100
                                         ? "var(--aspp-success)"
                                         : readinessPct >= 50
-                                        ? "var(--aspp-warning)"
-                                        : "var(--aspp-info)",
+                                        ? "var(--aspp-orange)"
+                                        : "var(--aspp-primary)",
                                   }}
                                 />
                               </div>
@@ -717,7 +710,7 @@ export default function AdminStorePaymentProfilesPage() {
                           </td>
 
                           {/* Status */}
-                          <td>
+                          <td className="aspp-col-status">
                             <span className={`aspp-badge aspp-badge--${lane.tone}`}>
                               {lane.key === "active" && <CheckCircle2 size={12} />}
                               {lane.key === "pending" && <Clock3 size={12} />}
@@ -728,8 +721,8 @@ export default function AdminStorePaymentProfilesPage() {
                           </td>
 
                           {/* Actions */}
-                          <td style={{ textAlign: "right" }}>
-                            <div className="aspp-actions-group" style={{ justifyContent: "flex-end" }}>
+                          <td className="aspp-col-actions" style={{ textAlign: "right" }}>
+                            <div className="aspp-actions-group">
                               <button
                                 type="button"
                                 className="aspp-btn-review"
@@ -738,8 +731,8 @@ export default function AdminStorePaymentProfilesPage() {
                                   setReviewDraft({ action: null, note: "" });
                                 }}
                               >
-                                <Eye size={13} />
-                                Review / Detail
+                                <Eye size={12} />
+                                Review
                               </button>
 
                               <button
@@ -779,7 +772,7 @@ export default function AdminStorePaymentProfilesPage() {
                     <ChevronLeft size={14} /> Sebelumnya
                   </button>
 
-                  <span style={{ fontSize: 13, fontWeight: 700, padding: "0 8px" }}>
+                  <span className="aspp-page-current">
                     Hal {page} / {totalPages}
                   </span>
 
