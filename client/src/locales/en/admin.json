@@ -2152,6 +2152,196 @@
         "reasonRequired": "Please provide a reason for rejection first.",
         "failed": "Failed to save KYC review decision."
       }
+    },
+    "storeSettings": {
+      "eyebrow": "Online Store",
+      "title": "Store Settings",
+      "subtitle": "Manage checkout payment methods, social authentication, storefront analytics, and live chat.",
+      "dirtyBadge": "Unsaved changes",
+      "cleanBadge": "All changes saved",
+      "buttons": {
+        "update": "Save Changes",
+        "updating": "Saving...",
+        "reset": "Discard Changes",
+        "retry": "Retry",
+        "copy": "Copy URL",
+        "copied": "Copied!",
+        "yes": "Enabled",
+        "no": "Disabled",
+        "toggleSecret": "Toggle secret visibility"
+      },
+      "tabs": {
+        "all": "All Settings",
+        "payments": "Payments & Checkout",
+        "social": "Social Login",
+        "integrations": "Analytics & Chat"
+      },
+      "kpis": {
+        "checkoutTitle": "Checkout Methods",
+        "checkoutHelper": "{{count}} active & store-ready",
+        "checkoutNoneHelper": "No checkout method ready yet",
+        "paymentsTitle": "Payment Readiness",
+        "paymentsValue": "{{ready}} / {{enabled}}",
+        "paymentsHelper": "{{ready}} ready of {{enabled}} enabled",
+        "paymentsNoneHelper": "No payment method enabled",
+        "integrationsTitle": "Public Integrations",
+        "integrationsValue": "{{ready}} / {{total}}",
+        "integrationsHelper": "{{enabled}} enabled ({{ready}} live)",
+        "issuesTitle": "Config Warnings",
+        "issuesHelperNeedsAttention": "Needs credentials or format fix",
+        "issuesHelperClear": "No invalid or missing active config"
+      },
+      "validation": {
+        "title": "Validation & Readiness Warnings ({{count}})",
+        "stripeKeyInvalid": "Stripe Publishable Key format is invalid (must start with pk_test_ or pk_live_).",
+        "stripeSecretInvalid": "Stripe Secret Key format is invalid (must start with sk_test_ or sk_live_).",
+        "stripeWebhookInvalid": "Stripe Webhook Secret format is invalid (must start with whsec_).",
+        "razorpayKeyInvalid": "Razorpay Key ID format is invalid (must start with rzp_test_ or rzp_live_).",
+        "gaKeyInvalid": "Google Analytics ID format is invalid (e.g. G-XXXXXXXXXX, AW-..., or UA-...).",
+        "duitkuSandboxInvalid": "Duitku Sandbox Merchant Code and API Key must be alphanumeric.",
+        "duitkuProductionInvalid": "Duitku Production Merchant Code and API Key must be alphanumeric.",
+        "tawkInvalid": "Tawk.to Property ID and Widget ID must be alphanumeric (6–64 characters).",
+        "missingWhenEnabled": "{{provider}} is enabled, but required credentials are still missing.",
+        "fixBeforeSave": "Fix invalid field formats before saving."
+      },
+      "statuses": {
+        "ready": "Ready",
+        "readyLive": "Ready & Live",
+        "off": "Disabled",
+        "disabled": "Disabled",
+        "missing": "Missing Credentials",
+        "invalid": "Invalid Format",
+        "configuredOnly": "Saved (Awaiting UI)",
+        "activeCount": "{{count}} active"
+      },
+      "runtimeNotes": {
+        "liveCheckout": "Supported on the Buyer Checkout page.",
+        "liveIntegration": "Script is injected automatically on the Storefront.",
+        "stripeFlow": "Active for Stripe order payment flows; not shown in primary Checkout v2 selector yet.",
+        "codFlow": "Active in backend order API; current Checkout page prioritizes Duitku & Manual QRIS.",
+        "runtimeUnavailable": "Credentials can be saved securely, but storefront UI/runtime for this provider is not active yet.",
+        "socialDisabledPublic": "Social login providers (Google, GitHub, Facebook) currently store credentials only and are not exposed on public login pages yet."
+      },
+      "secretSavedMask": "Saved: {{mask}}",
+      "secretSavedHint": "Leave blank to keep the currently saved secret.",
+      "copyHelper": {
+        "duitkuCallbackLabel": "Duitku Callback URL (Paste in Duitku Dashboard)",
+        "stripeWebhookLabel": "Stripe Webhook URL (Paste in Stripe Developers -> Webhooks)",
+        "gaHint": "Supports Google Analytics 4 (G-XXXXXXXXXX) or Google Ads (AW-...). Injected automatically into Storefront when enabled.",
+        "tawkHint": "Copy Property ID & Widget ID from your Tawk.to embed URL: embed.tawk.to/{PropertyID}/{WidgetID}",
+        "tawkPreviewLabel": "Tawk.to Widget Script Preview"
+      },
+      "paymentsSection": {
+        "title": "Payment Methods",
+        "subtitle": "Configure active buyer checkout methods and gateway credentials.",
+        "availabilityLabel": "Active Checkout Availability",
+        "primaryGroupTitle": "Primary Store & Checkout Methods",
+        "gatewayGroupTitle": "External Payment Gateways"
+      },
+      "providers": {
+        "cod": {
+          "title": "Cash on Delivery (COD)",
+          "desc": "Customers pay in cash upon order delivery."
+        },
+        "manualTransfer": {
+          "title": "Manual Transfer (QRIS by Store)",
+          "desc": "Customers pay via each verified store's QRIS or manual bank profile."
+        },
+        "duitku": {
+          "title": "Duitku POP Gateway",
+          "desc": "Automated Virtual Account, E-Wallet (OVO/DANA), QRIS, and Retail outlets.",
+          "environmentLabel": "Environment",
+          "envSandbox": "Sandbox (Testing)",
+          "envProduction": "Production (Live)",
+          "sandboxMerchantLabel": "Sandbox Merchant Code",
+          "sandboxMerchantPlaceholder": "e.g. DS12345",
+          "sandboxApiKeyLabel": "Sandbox API Key",
+          "sandboxApiKeyPlaceholder": "Enter Duitku Sandbox API Key",
+          "productionMerchantLabel": "Production Merchant Code",
+          "productionMerchantPlaceholder": "Enter Production Merchant Code",
+          "productionApiKeyLabel": "Production API Key",
+          "productionApiKeyPlaceholder": "Enter Duitku Production API Key",
+          "savedKeyPlaceholder": "Saved API Key (enter to replace)"
+        },
+        "stripe": {
+          "title": "Stripe Checkout",
+          "desc": "International credit/debit card processing via Stripe.",
+          "keyLabel": "Stripe Publishable Key",
+          "keyPlaceholder": "pk_test_... or pk_live_...",
+          "secretLabel": "Stripe Secret Key",
+          "secretPlaceholder": "sk_test_... or sk_live_...",
+          "webhookLabel": "Stripe Webhook Secret",
+          "webhookPlaceholder": "whsec_...",
+          "savedPlaceholder": "Saved secret (enter to replace)"
+        },
+        "razorpay": {
+          "title": "Razorpay",
+          "desc": "Regional payment gateway (India / Multi-currency).",
+          "keyIdLabel": "Razorpay Key ID",
+          "keyIdPlaceholder": "rzp_test_... or rzp_live_...",
+          "secretLabel": "Razorpay Secret",
+          "secretPlaceholder": "Enter Razorpay Key Secret",
+          "savedPlaceholder": "Saved secret (enter to replace)"
+        }
+      },
+      "socialSection": {
+        "title": "Social Login (OAuth)",
+        "subtitle": "Configure third-party OAuth credentials for customer social sign-in.",
+        "google": {
+          "title": "Google OAuth",
+          "clientIdLabel": "Client ID",
+          "clientIdPlaceholder": "Enter Google Client ID",
+          "secretLabel": "Client Secret",
+          "secretPlaceholder": "Enter Google Client Secret"
+        },
+        "github": {
+          "title": "GitHub OAuth",
+          "clientIdLabel": "Client ID",
+          "clientIdPlaceholder": "Enter GitHub Client ID",
+          "secretLabel": "Client Secret",
+          "secretPlaceholder": "Enter GitHub Client Secret"
+        },
+        "facebook": {
+          "title": "Facebook Login",
+          "appIdLabel": "App ID",
+          "appIdPlaceholder": "Enter Facebook App ID",
+          "secretLabel": "App Secret",
+          "secretPlaceholder": "Enter Facebook App Secret"
+        },
+        "savedPlaceholder": "Saved secret (enter to replace)"
+      },
+      "integrationsSection": {
+        "title": "Analytics & Live Chat",
+        "subtitle": "Public storefront integrations loaded automatically on customer pages.",
+        "ga": {
+          "title": "Google Analytics",
+          "keyLabel": "Measurement / Tracking ID",
+          "keyPlaceholder": "e.g. G-XXXXXXXXXX"
+        },
+        "tawk": {
+          "title": "Tawk.to Live Chat",
+          "propertyIdLabel": "Property ID",
+          "propertyIdPlaceholder": "e.g. 64a1b2c3d4e5f6...",
+          "widgetIdLabel": "Widget ID",
+          "widgetIdPlaceholder": "e.g. 1h2i3j4k5"
+        }
+      },
+      "savebar": {
+        "hintDirty": "You have unsaved changes.",
+        "hintClean": "Settings are validated automatically on save."
+      },
+      "states": {
+        "loading": "Loading store settings...",
+        "errorTitle": "Unable to load store settings",
+        "errorFallback": "Failed to load store settings."
+      },
+      "toasts": {
+        "updated": "Store settings updated successfully.",
+        "updateFailed": "Failed to update store settings.",
+        "reset": "Changes discarded back to saved server settings.",
+        "copied": "URL copied to clipboard.",
+        "copyFailed": "Failed to copy URL."
+      }
     }
   }
 }

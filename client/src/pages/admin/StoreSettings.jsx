@@ -1,16 +1,24 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import {
   AlertTriangle,
   BarChart3,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   Eye,
   EyeOff,
+  Info,
+  Layers,
+  MessageSquare,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldAlert,
+  Users,
 } from "lucide-react";
 import {
   fetchAdminStoreSettings,
@@ -20,13 +28,16 @@ import "./StoreSettings.css";
 
 const STRIPE_PUBLISHABLE_KEY_REGEX = /^pk_(test|live)_[A-Za-z0-9]+$/;
 const STRIPE_SECRET_KEY_REGEX = /^sk_(test|live)_[A-Za-z0-9]+$/;
+const STRIPE_WEBHOOK_SECRET_REGEX = /^whsec_[A-Za-z0-9]+$/;
 const RAZORPAY_KEY_ID_REGEX = /^rzp_(test|live)_[A-Za-z0-9]+$/;
+const DUITKU_ALNUM_REGEX = /^[A-Za-z0-9]+$/;
 const GOOGLE_ANALYTICS_KEY_REGEX = /^(G|AW|UA)-[A-Z0-9-]+$/i;
+const TAWK_ID_REGEX = /^[A-Za-z0-9]{6,64}$/;
 
 const DEFAULT_FORM = {
   cashOnDelivery: true,
   manualTransferEnabled: true,
-  stripeEnabled: true,
+  stripeEnabled: false,
   stripeKey: "",
   stripeSecret: "",
   stripeWebhookSecret: "",
@@ -39,18 +50,18 @@ const DEFAULT_FORM = {
   duitkuSandboxApiKey: "",
   duitkuProductionMerchantCode: "",
   duitkuProductionApiKey: "",
-  googleLogin: true,
+  googleLogin: false,
   googleClientId: "",
   googleSecretKey: "",
-  githubLogin: true,
+  githubLogin: false,
   githubClientId: "",
   githubSecret: "",
-  facebookLogin: true,
+  facebookLogin: false,
   facebookAppId: "",
   facebookSecret: "",
-  googleAnalytics: true,
+  googleAnalytics: false,
   googleAnalyticKey: "",
-  tawkChat: true,
+  tawkChat: false,
   tawkPropertyId: "",
   tawkWidgetId: "",
 };
@@ -140,18 +151,26 @@ const normalizeStoreSettings = (raw) => {
     duitkuEnvironment: text(
       source.duitkuEnvironment ?? payments.duitkuEnvironment ?? duitku.environment,
       DEFAULT_FORM.duitkuEnvironment
-    ),
+    ).toLowerCase() === "production"
+      ? "production"
+      : "sandbox",
     duitkuSandboxMerchantCode: text(
-      source.duitkuSandboxMerchantCode ?? payments.duitkuSandboxMerchantCode ?? duitku.sandboxMerchantCode
+      source.duitkuSandboxMerchantCode ??
+        payments.duitkuSandboxMerchantCode ??
+        duitku.sandboxMerchantCode
     ),
     duitkuSandboxApiKey: text(
       source.duitkuSandboxApiKey || payments.duitkuSandboxApiKey || duitku.sandboxApiKey
     ),
     duitkuProductionMerchantCode: text(
-      source.duitkuProductionMerchantCode ?? payments.duitkuProductionMerchantCode ?? duitku.productionMerchantCode
+      source.duitkuProductionMerchantCode ??
+        payments.duitkuProductionMerchantCode ??
+        duitku.productionMerchantCode
     ),
     duitkuProductionApiKey: text(
-      source.duitkuProductionApiKey || payments.duitkuProductionApiKey || duitku.productionApiKey
+      source.duitkuProductionApiKey ||
+        payments.duitkuProductionApiKey ||
+        duitku.productionApiKey
     ),
     googleLogin: bool(
       source.googleLogin ?? social.googleEnabled ?? google.enabled,
@@ -164,7 +183,11 @@ const normalizeStoreSettings = (raw) => {
       DEFAULT_FORM.githubLogin
     ),
     githubClientId: text(
-      source.githubClientId ?? source.githubId ?? social.githubClientId ?? social.githubId ?? github.clientId
+      source.githubClientId ??
+        source.githubId ??
+        social.githubClientId ??
+        social.githubId ??
+        github.clientId
     ),
     githubSecret: text(source.githubSecret || social.githubSecret || github.secret),
     facebookLogin: bool(
@@ -172,10 +195,18 @@ const normalizeStoreSettings = (raw) => {
       DEFAULT_FORM.facebookLogin
     ),
     facebookAppId: text(
-      source.facebookAppId ?? source.facebookId ?? social.facebookAppId ?? social.facebookId ?? facebook.appId
+      source.facebookAppId ??
+        source.facebookId ??
+        social.facebookAppId ??
+        social.facebookId ??
+        facebook.appId
     ),
     facebookSecret: text(
-      source.facebookAppSecret || source.facebookSecret || social.facebookAppSecret || social.facebookSecret || facebook.secret
+      source.facebookAppSecret ||
+        source.facebookSecret ||
+        social.facebookAppSecret ||
+        social.facebookSecret ||
+        facebook.secret
     ),
     googleAnalytics: bool(
       source.googleAnalytics ?? analytics.googleAnalyticsEnabled ?? analyticsGoogle.enabled,
@@ -190,56 +221,14 @@ const normalizeStoreSettings = (raw) => {
   };
 };
 
+const getDiagNode = (diagnostics, path) =>
+  path.reduce((node, key) => node?.[key], diagnostics);
+
 const hasConfiguredSecret = (diagnostics, path) =>
-  path.reduce((node, key) => node?.[key], diagnostics)?.secretConfigured === true;
+  getDiagNode(diagnostics, path)?.secretConfigured === true;
 
-const buildValidationIssues = (form) => {
-  const issues = [];
-  if (form.stripeKey && !STRIPE_PUBLISHABLE_KEY_REGEX.test(form.stripeKey)) {
-    issues.push("Stripe key invalid");
-  }
-  if (form.stripeSecret && !STRIPE_SECRET_KEY_REGEX.test(form.stripeSecret)) {
-    issues.push("Stripe secret invalid");
-  }
-  if (form.razorpayKeyId && !RAZORPAY_KEY_ID_REGEX.test(form.razorpayKeyId)) {
-    issues.push("Razorpay key invalid");
-  }
-  if (
-    form.googleAnalyticKey &&
-    !GOOGLE_ANALYTICS_KEY_REGEX.test(form.googleAnalyticKey)
-  ) {
-    issues.push("Google Analytics ID invalid");
-  }
-  if (
-    form.duitkuEnvironment === "sandbox" &&
-    ((form.duitkuSandboxMerchantCode && !/^[A-Za-z0-9]+$/.test(form.duitkuSandboxMerchantCode)) ||
-      (form.duitkuSandboxApiKey && !/^[A-Za-z0-9]+$/.test(form.duitkuSandboxApiKey)))
-  ) {
-    issues.push("Duitku sandbox key invalid");
-  }
-  if (
-    form.duitkuEnvironment === "production" &&
-    ((form.duitkuProductionMerchantCode && !/^[A-Za-z0-9]+$/.test(form.duitkuProductionMerchantCode)) ||
-      (form.duitkuProductionApiKey && !/^[A-Za-z0-9]+$/.test(form.duitkuProductionApiKey)))
-  ) {
-    issues.push("Duitku production key invalid");
-  }
-  return issues;
-};
-
-const getProviderStatus = ({ enabled, missing, invalid = false }) => {
-  if (!enabled) return { label: "Off", tone: "neutral" };
-  if (invalid) return { label: "Invalid", tone: "danger" };
-  if (missing) return { label: "Missing", tone: "warning" };
-  return { label: "Ready", tone: "success" };
-};
-
-const getPaymentStatus = ({ enabled, missing, invalid = false }) => {
-  if (!enabled) return { label: "Disabled", tone: "neutral" };
-  if (invalid) return { label: "Invalid", tone: "danger" };
-  if (missing) return { label: "Missing", tone: "warning" };
-  return { label: "Ready", tone: "success" };
-};
+const getSecretMask = (diagnostics, path) =>
+  text(getDiagNode(diagnostics, path)?.secretMask, "");
 
 const buildUpdatePayload = (rawSettings, form) => {
   const source = isPlainObject(rawSettings) ? rawSettings : {};
@@ -406,7 +395,7 @@ function KpiCard({ icon: Icon, title, value, helper, tone }) {
       <div className="store-settings-kpi__icon">
         <Icon size={18} aria-hidden="true" />
       </div>
-      <div>
+      <div className="store-settings-kpi__body">
         <span>{title}</span>
         <strong>{value}</strong>
         <small>{helper}</small>
@@ -415,7 +404,7 @@ function KpiCard({ icon: Icon, title, value, helper, tone }) {
   );
 }
 
-function Toggle({ value, onChange, disabled = false }) {
+function Toggle({ value, onChange, disabled = false, yesLabel, noLabel }) {
   return (
     <div className="store-settings-toggle" role="group" aria-label="Toggle">
       <button
@@ -424,7 +413,7 @@ function Toggle({ value, onChange, disabled = false }) {
         className={value ? "is-active" : ""}
         onClick={() => onChange(true)}
       >
-        Yes
+        {yesLabel}
       </button>
       <button
         type="button"
@@ -432,7 +421,7 @@ function Toggle({ value, onChange, disabled = false }) {
         className={!value ? "is-active" : ""}
         onClick={() => onChange(false)}
       >
-        No
+        {noLabel}
       </button>
     </div>
   );
@@ -441,7 +430,9 @@ function Toggle({ value, onChange, disabled = false }) {
 function TextField({ label, value, onChange, placeholder, disabled = false }) {
   return (
     <label className="store-settings-field">
-      <span>{label}</span>
+      <span className="store-settings-field__head">
+        <span>{label}</span>
+      </span>
       <input
         type="text"
         value={value}
@@ -461,10 +452,19 @@ function SecretField({
   disabled = false,
   visible,
   onToggle,
+  savedMask,
+  savedMaskLabel,
+  hint,
+  toggleAriaLabel,
 }) {
   return (
-    <label className="store-settings-field">
-      <span>{label}</span>
+    <div className="store-settings-field">
+      <div className="store-settings-field__head">
+        <label>{label}</label>
+        {savedMask ? (
+          <span className="store-settings-secret-chip">{savedMaskLabel}</span>
+        ) : null}
+      </div>
       <div className="store-settings-secret">
         <input
           type={visible ? "text" : "password"}
@@ -473,11 +473,45 @@ function SecretField({
           disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
         />
-        <button type="button" onClick={onToggle} disabled={disabled} aria-label="Toggle visibility">
+        <button
+          type="button"
+          onClick={onToggle}
+          disabled={disabled}
+          aria-label={toggleAriaLabel}
+        >
           {visible ? <EyeOff size={16} /> : <Eye size={16} />}
         </button>
       </div>
-    </label>
+      {hint ? <small className="store-settings-field__hint">{hint}</small> : null}
+    </div>
+  );
+}
+
+function CopyEndpointBox({ label, url, copyLabel, copiedLabel, onCopied, onCopyFailed }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      onCopied?.();
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      onCopyFailed?.();
+    }
+  };
+
+  return (
+    <div className="store-settings-copybox">
+      <span className="store-settings-copybox__label">{label}</span>
+      <div className="store-settings-copybox__row">
+        <code>{url}</code>
+        <button type="button" onClick={handleCopy}>
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+          <span>{copied ? copiedLabel : copyLabel}</span>
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -496,27 +530,36 @@ function Panel({ title, subtitle, badge, children, className = "" }) {
   );
 }
 
-function LoadingState() {
+function RuntimeNote({ tone = "info", children }) {
+  return (
+    <div className={`store-settings-note store-settings-note--${tone}`}>
+      <Info size={14} aria-hidden="true" />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+function LoadingState({ label }) {
   return (
     <div className="store-settings-2026">
       <div className="store-settings-state">
         <span className="store-settings-spinner" />
-        <strong>Loading store settings</strong>
+        <strong>{label}</strong>
       </div>
     </div>
   );
 }
 
-function ErrorState({ message, onRetry }) {
+function ErrorState({ title, message, retryLabel, onRetry }) {
   return (
     <div className="store-settings-2026">
       <div className="store-settings-state store-settings-state--error">
         <ShieldAlert size={28} aria-hidden="true" />
-        <strong>Unable to load settings</strong>
+        <strong>{title}</strong>
         <p>{message}</p>
         <button type="button" onClick={onRetry}>
           <RefreshCw size={16} aria-hidden="true" />
-          Retry
+          {retryLabel}
         </button>
       </div>
     </div>
@@ -524,11 +567,13 @@ function ErrorState({ message, onRetry }) {
 }
 
 export default function StoreSettingsPage() {
+  const { t } = useTranslation("admin");
   const queryClient = useQueryClient();
   const [form, setForm] = useState(DEFAULT_FORM);
   const [serverForm, setServerForm] = useState(DEFAULT_FORM);
   const [rawSettings, setRawSettings] = useState({});
   const [visibleSecrets, setVisibleSecrets] = useState({});
+  const [activeTab, setActiveTab] = useState("all");
 
   const settingsQuery = useQuery({
     queryKey: ["admin-store-settings"],
@@ -549,7 +594,20 @@ export default function StoreSettingsPage() {
     [settingsQuery.data]
   );
 
-  const fatalIssues = useMemo(() => buildValidationIssues(form), [form]);
+  const isDirty = useMemo(
+    () => JSON.stringify(form) !== JSON.stringify(serverForm),
+    [form, serverForm]
+  );
+
+  const originUrl = useMemo(() => {
+    if (typeof window !== "undefined" && window.location?.origin) {
+      return window.location.origin;
+    }
+    return "https://tppreneurs.com";
+  }, []);
+
+  const duitkuCallbackUrl = `${originUrl}/api/payments/duitku/callback`;
+  const stripeWebhookUrl = `${originUrl}/api/store/stripe/webhook`;
 
   const setField = (field, value) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -567,21 +625,21 @@ export default function StoreSettingsPage() {
       setRawSettings(isPlainObject(raw) ? raw : {});
       setForm(normalized);
       setServerForm(normalized);
-      toast.success("Store settings updated");
+      setVisibleSecrets({});
+      toast.success(t("storeSettings.toasts.updated"));
       queryClient.invalidateQueries({ queryKey: ["admin-store-settings"] });
       queryClient.invalidateQueries({ queryKey: ["store-settings", "public"], exact: false });
     },
     onError: (error) => {
       toast.error(
-        error?.response?.data?.message || error?.message || "Failed to update store settings."
+        error?.response?.data?.message ||
+          error?.message ||
+          t("storeSettings.toasts.updateFailed")
       );
     },
   });
 
-  const stripeSecretConfigured = hasConfiguredSecret(diagnostics, [
-    "payments",
-    "stripe",
-  ]);
+  const stripeSecretConfigured = hasConfiguredSecret(diagnostics, ["payments", "stripe"]);
   const stripeWebhookConfigured = hasConfiguredSecret(diagnostics, [
     "payments",
     "stripeWebhook",
@@ -590,96 +648,317 @@ export default function StoreSettingsPage() {
     "payments",
     "razorpay",
   ]);
+  const duitkuSandboxMerchantConfigured =
+    diagnostics?.payments?.duitku?.sandboxMerchantCodeConfigured === true;
   const duitkuSandboxSecretConfigured =
     diagnostics?.payments?.duitku?.sandboxApiKeyConfigured === true;
+  const duitkuProductionMerchantConfigured =
+    diagnostics?.payments?.duitku?.productionMerchantCodeConfigured === true;
   const duitkuProductionSecretConfigured =
     diagnostics?.payments?.duitku?.productionApiKeyConfigured === true;
-  const googleSecretConfigured = hasConfiguredSecret(diagnostics, [
-    "socialLogin",
-    "google",
-  ]);
-  const githubSecretConfigured = hasConfiguredSecret(diagnostics, [
-    "socialLogin",
-    "github",
-  ]);
+
+  const googleSecretConfigured = hasConfiguredSecret(diagnostics, ["socialLogin", "google"]);
+  const githubSecretConfigured = hasConfiguredSecret(diagnostics, ["socialLogin", "github"]);
   const facebookSecretConfigured = hasConfiguredSecret(diagnostics, [
     "socialLogin",
     "facebook",
   ]);
 
-  const stripeStatus = getPaymentStatus({
+  const stripeSecretMask = getSecretMask(diagnostics, ["payments", "stripe"]);
+  const stripeWebhookMask = getSecretMask(diagnostics, ["payments", "stripeWebhook"]);
+  const razorpaySecretMask = getSecretMask(diagnostics, ["payments", "razorpay"]);
+  const duitkuSandboxMask = text(diagnostics?.payments?.duitku?.sandboxApiKeyMask, "");
+  const duitkuProductionMask = text(diagnostics?.payments?.duitku?.productionApiKeyMask, "");
+  const googleSecretMask = getSecretMask(diagnostics, ["socialLogin", "google"]);
+  const githubSecretMask = getSecretMask(diagnostics, ["socialLogin", "github"]);
+  const facebookSecretMask = getSecretMask(diagnostics, ["socialLogin", "facebook"]);
+
+  const razorpayRuntimeSupported =
+    diagnostics?.payments?.razorpay?.runtimeSupported === true;
+  const googleRuntimeSupported =
+    diagnostics?.socialLogin?.google?.runtimeSupported === true;
+  const githubRuntimeSupported =
+    diagnostics?.socialLogin?.github?.runtimeSupported === true;
+  const facebookRuntimeSupported =
+    diagnostics?.socialLogin?.facebook?.runtimeSupported === true;
+
+  const resolveStatusBadge = ({
+    enabled,
+    missing,
+    invalid = false,
+    runtimeSupported = true,
+  }) => {
+    if (!enabled) {
+      return { code: "DISABLED", label: t("storeSettings.statuses.disabled"), tone: "neutral" };
+    }
+    if (invalid) {
+      return { code: "INVALID", label: t("storeSettings.statuses.invalid"), tone: "danger" };
+    }
+    if (missing) {
+      return { code: "INCOMPLETE", label: t("storeSettings.statuses.missing"), tone: "warning" };
+    }
+    if (!runtimeSupported) {
+      return {
+        code: "CONFIGURED",
+        label: t("storeSettings.statuses.configuredOnly"),
+        tone: "info",
+      };
+    }
+    return { code: "READY", label: t("storeSettings.statuses.ready"), tone: "success" };
+  };
+
+  const stripeInvalid =
+    (Boolean(form.stripeKey) && !STRIPE_PUBLISHABLE_KEY_REGEX.test(form.stripeKey)) ||
+    (Boolean(form.stripeSecret) && !STRIPE_SECRET_KEY_REGEX.test(form.stripeSecret)) ||
+    (Boolean(form.stripeWebhookSecret) &&
+      !STRIPE_WEBHOOK_SECRET_REGEX.test(form.stripeWebhookSecret));
+
+  const stripeStatus = resolveStatusBadge({
     enabled: form.stripeEnabled,
-    invalid:
-      (form.stripeKey && !STRIPE_PUBLISHABLE_KEY_REGEX.test(form.stripeKey)) ||
-      (form.stripeSecret && !STRIPE_SECRET_KEY_REGEX.test(form.stripeSecret)),
+    invalid: stripeInvalid,
     missing:
       !form.stripeKey ||
       (!form.stripeSecret && !stripeSecretConfigured) ||
       (!form.stripeWebhookSecret && !stripeWebhookConfigured),
-  });
-  const razorpayStatus = getPaymentStatus({
-    enabled: form.razorpayEnabled,
-    invalid: form.razorpayKeyId && !RAZORPAY_KEY_ID_REGEX.test(form.razorpayKeyId),
-    missing:
-      !form.razorpayKeyId || (!form.razorpayKeySecret && !razorpaySecretConfigured),
-  });
-  const duitkuStatus = getPaymentStatus({
-    enabled: form.duitkuEnabled,
-    invalid:
-      (form.duitkuEnvironment === "sandbox" && ((form.duitkuSandboxMerchantCode && !/^[A-Za-z0-9]+$/.test(form.duitkuSandboxMerchantCode)) ||
-      (form.duitkuSandboxApiKey && !/^[A-Za-z0-9]+$/.test(form.duitkuSandboxApiKey)))) ||
-      (form.duitkuEnvironment === "production" && ((form.duitkuProductionMerchantCode && !/^[A-Za-z0-9]+$/.test(form.duitkuProductionMerchantCode)) ||
-      (form.duitkuProductionApiKey && !/^[A-Za-z0-9]+$/.test(form.duitkuProductionApiKey)))),
-    missing:
-      form.duitkuEnvironment === "sandbox" 
-        ? !form.duitkuSandboxMerchantCode || (!form.duitkuSandboxApiKey && !duitkuSandboxSecretConfigured)
-        : !form.duitkuProductionMerchantCode || (!form.duitkuProductionApiKey && !duitkuProductionSecretConfigured),
-  });
-  const googleStatus = getProviderStatus({
-    enabled: form.googleLogin,
-    missing: !form.googleClientId || (!form.googleSecretKey && !googleSecretConfigured),
-  });
-  const githubStatus = getProviderStatus({
-    enabled: form.githubLogin,
-    missing: !form.githubClientId || (!form.githubSecret && !githubSecretConfigured),
-  });
-  const facebookStatus = getProviderStatus({
-    enabled: form.facebookLogin,
-    missing: !form.facebookAppId || (!form.facebookSecret && !facebookSecretConfigured),
-  });
-  const analyticsStatus = getProviderStatus({
-    enabled: form.googleAnalytics,
-    invalid:
-      form.googleAnalyticKey &&
-      !GOOGLE_ANALYTICS_KEY_REGEX.test(form.googleAnalyticKey),
-    missing: !form.googleAnalyticKey,
-  });
-  const tawkStatus = getProviderStatus({
-    enabled: form.tawkChat,
-    missing: !form.tawkPropertyId || !form.tawkWidgetId,
+    runtimeSupported: true,
   });
 
+  const razorpayInvalid =
+    Boolean(form.razorpayKeyId) && !RAZORPAY_KEY_ID_REGEX.test(form.razorpayKeyId);
+
+  const razorpayStatus = resolveStatusBadge({
+    enabled: form.razorpayEnabled,
+    invalid: razorpayInvalid,
+    missing: !form.razorpayKeyId || (!form.razorpayKeySecret && !razorpaySecretConfigured),
+    runtimeSupported: razorpayRuntimeSupported,
+  });
+
+  const duitkuSandboxInvalid =
+    (Boolean(form.duitkuSandboxMerchantCode) &&
+      !DUITKU_ALNUM_REGEX.test(form.duitkuSandboxMerchantCode)) ||
+    (Boolean(form.duitkuSandboxApiKey) && !DUITKU_ALNUM_REGEX.test(form.duitkuSandboxApiKey));
+
+  const duitkuProductionInvalid =
+    (Boolean(form.duitkuProductionMerchantCode) &&
+      !DUITKU_ALNUM_REGEX.test(form.duitkuProductionMerchantCode)) ||
+    (Boolean(form.duitkuProductionApiKey) &&
+      !DUITKU_ALNUM_REGEX.test(form.duitkuProductionApiKey));
+
+  const duitkuMissing =
+    form.duitkuEnvironment === "sandbox"
+      ? (!form.duitkuSandboxMerchantCode && !duitkuSandboxMerchantConfigured) ||
+        (!form.duitkuSandboxApiKey && !duitkuSandboxSecretConfigured)
+      : (!form.duitkuProductionMerchantCode && !duitkuProductionMerchantConfigured) ||
+        (!form.duitkuProductionApiKey && !duitkuProductionSecretConfigured);
+
+  const duitkuStatus = resolveStatusBadge({
+    enabled: form.duitkuEnabled,
+    invalid:
+      form.duitkuEnvironment === "sandbox" ? duitkuSandboxInvalid : duitkuProductionInvalid,
+    missing: duitkuMissing,
+    runtimeSupported: true,
+  });
+
+  const codStatus = resolveStatusBadge({
+    enabled: form.cashOnDelivery,
+    missing: false,
+    runtimeSupported: true,
+  });
+
+  const manualTransferStatus = resolveStatusBadge({
+    enabled: form.manualTransferEnabled,
+    missing: false,
+    runtimeSupported: true,
+  });
+
+  const googleStatus = resolveStatusBadge({
+    enabled: form.googleLogin,
+    missing: !form.googleClientId || (!form.googleSecretKey && !googleSecretConfigured),
+    runtimeSupported: googleRuntimeSupported,
+  });
+
+  const githubStatus = resolveStatusBadge({
+    enabled: form.githubLogin,
+    missing: !form.githubClientId || (!form.githubSecret && !githubSecretConfigured),
+    runtimeSupported: githubRuntimeSupported,
+  });
+
+  const facebookStatus = resolveStatusBadge({
+    enabled: form.facebookLogin,
+    missing: !form.facebookAppId || (!form.facebookSecret && !facebookSecretConfigured),
+    runtimeSupported: facebookRuntimeSupported,
+  });
+
+  const analyticsInvalid =
+    Boolean(form.googleAnalyticKey) && !GOOGLE_ANALYTICS_KEY_REGEX.test(form.googleAnalyticKey);
+
+  const analyticsStatus = resolveStatusBadge({
+    enabled: form.googleAnalytics,
+    invalid: analyticsInvalid,
+    missing: !form.googleAnalyticKey,
+    runtimeSupported: true,
+  });
+
+  const tawkInvalid =
+    (Boolean(form.tawkPropertyId) && !TAWK_ID_REGEX.test(form.tawkPropertyId)) ||
+    (Boolean(form.tawkWidgetId) && !TAWK_ID_REGEX.test(form.tawkWidgetId));
+
+  const tawkStatus = resolveStatusBadge({
+    enabled: form.tawkChat,
+    invalid: tawkInvalid,
+    missing: !form.tawkPropertyId || !form.tawkWidgetId,
+    runtimeSupported: true,
+  });
+
+  const fatalIssues = useMemo(() => {
+    const issues = [];
+    if (form.stripeKey && !STRIPE_PUBLISHABLE_KEY_REGEX.test(form.stripeKey)) {
+      issues.push(t("storeSettings.validation.stripeKeyInvalid"));
+    }
+    if (form.stripeSecret && !STRIPE_SECRET_KEY_REGEX.test(form.stripeSecret)) {
+      issues.push(t("storeSettings.validation.stripeSecretInvalid"));
+    }
+    if (
+      form.stripeWebhookSecret &&
+      !STRIPE_WEBHOOK_SECRET_REGEX.test(form.stripeWebhookSecret)
+    ) {
+      issues.push(t("storeSettings.validation.stripeWebhookInvalid"));
+    }
+    if (form.razorpayKeyId && !RAZORPAY_KEY_ID_REGEX.test(form.razorpayKeyId)) {
+      issues.push(t("storeSettings.validation.razorpayKeyInvalid"));
+    }
+    if (form.googleAnalyticKey && !GOOGLE_ANALYTICS_KEY_REGEX.test(form.googleAnalyticKey)) {
+      issues.push(t("storeSettings.validation.gaKeyInvalid"));
+    }
+    if (duitkuSandboxInvalid && form.duitkuEnvironment === "sandbox") {
+      issues.push(t("storeSettings.validation.duitkuSandboxInvalid"));
+    }
+    if (duitkuProductionInvalid && form.duitkuEnvironment === "production") {
+      issues.push(t("storeSettings.validation.duitkuProductionInvalid"));
+    }
+    if (tawkInvalid) {
+      issues.push(t("storeSettings.validation.tawkInvalid"));
+    }
+    return issues;
+  }, [
+    duitkuProductionInvalid,
+    duitkuSandboxInvalid,
+    form.duitkuEnvironment,
+    form.googleAnalyticKey,
+    form.razorpayKeyId,
+    form.stripeKey,
+    form.stripeSecret,
+    form.stripeWebhookSecret,
+    t,
+    tawkInvalid,
+  ]);
+
+  const missingWarnings = useMemo(() => {
+    const warnings = [];
+    if (duitkuStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.providers.duitku.title"),
+        })
+      );
+    }
+    if (stripeStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.providers.stripe.title"),
+        })
+      );
+    }
+    if (razorpayStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.providers.razorpay.title"),
+        })
+      );
+    }
+    if (analyticsStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.integrationsSection.ga.title"),
+        })
+      );
+    }
+    if (tawkStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.integrationsSection.tawk.title"),
+        })
+      );
+    }
+    if (googleStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.socialSection.google.title"),
+        })
+      );
+    }
+    if (githubStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.socialSection.github.title"),
+        })
+      );
+    }
+    if (facebookStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.socialSection.facebook.title"),
+        })
+      );
+    }
+    return warnings;
+  }, [
+    analyticsStatus.code,
+    duitkuStatus.code,
+    facebookStatus.code,
+    githubStatus.code,
+    googleStatus.code,
+    razorpayStatus.code,
+    stripeStatus.code,
+    t,
+    tawkStatus.code,
+  ]);
+
+  const allWarnings = [...fatalIssues, ...missingWarnings];
+
+  // Count checkout methods actually ready on backend & checkout pipeline
   const checkoutActive = [
-    form.cashOnDelivery,
-    form.stripeEnabled && stripeStatus.label === "Ready",
-    form.razorpayEnabled && razorpayStatus.label === "Ready",
-  ].filter(Boolean).length;
-  const enabledPayments = [
-    form.cashOnDelivery,
     form.manualTransferEnabled,
+    form.duitkuEnabled && duitkuStatus.code === "READY",
+    form.cashOnDelivery,
+    form.stripeEnabled && stripeStatus.code === "READY",
+  ].filter(Boolean).length;
+
+  const paymentStatuses = [
+    manualTransferStatus,
+    duitkuStatus,
+    codStatus,
+    stripeStatus,
+    razorpayStatus,
+  ];
+  const enabledPayments = [
+    form.manualTransferEnabled,
+    form.duitkuEnabled,
+    form.cashOnDelivery,
     form.stripeEnabled,
     form.razorpayEnabled,
-    form.duitkuEnabled,
   ].filter(Boolean).length;
-  const enabledIntegrations = [
-    form.googleAnalytics,
-    form.tawkChat,
-  ].filter(Boolean).length;
+  const readyPayments = paymentStatuses.filter((status) => status.code === "READY").length;
+
+  const enabledIntegrations = [form.googleAnalytics, form.tawkChat].filter(Boolean).length;
+  const readyIntegrations = [analyticsStatus, tawkStatus].filter(
+    (status) => status.code === "READY"
+  ).length;
 
   const submitSettings = (event) => {
     event.preventDefault();
     if (fatalIssues.length > 0) {
-      toast.error("Fix validation issues before saving.");
+      toast.error(t("storeSettings.validation.fixBeforeSave"));
       return;
     }
     mutation.mutate({ storeSettings: buildUpdatePayload(rawSettings, form) });
@@ -687,76 +966,173 @@ export default function StoreSettingsPage() {
 
   const resetForm = () => {
     setForm(serverForm);
-    toast.success("Settings reset");
+    setVisibleSecrets({});
+    toast.success(t("storeSettings.toasts.reset"));
   };
 
-  if (settingsQuery.isLoading) return <LoadingState />;
+  if (settingsQuery.isLoading) {
+    return <LoadingState label={t("storeSettings.states.loading")} />;
+  }
 
   if (settingsQuery.isError) {
     return (
       <ErrorState
+        title={t("storeSettings.states.errorTitle")}
         message={
           settingsQuery.error?.response?.data?.message ||
           settingsQuery.error?.message ||
-          "Failed to load store settings."
+          t("storeSettings.states.errorFallback")
         }
+        retryLabel={t("storeSettings.buttons.retry")}
         onRetry={() => settingsQuery.refetch()}
       />
     );
   }
 
+  const yesLabel = t("storeSettings.buttons.yes");
+  const noLabel = t("storeSettings.buttons.no");
+  const toggleAriaLabel = t("storeSettings.buttons.toggleSecret");
+  const copyLabel = t("storeSettings.buttons.copy");
+  const copiedLabel = t("storeSettings.buttons.copied");
+  const tawkPreviewUrl =
+    form.tawkPropertyId && form.tawkWidgetId
+      ? `https://embed.tawk.to/${form.tawkPropertyId}/${form.tawkWidgetId}`
+      : "";
+
+  const showPayments = activeTab === "all" || activeTab === "payments";
+  const showSocial = activeTab === "all" || activeTab === "social";
+  const showIntegrations = activeTab === "all" || activeTab === "integrations";
+
   return (
     <form className="store-settings-2026" onSubmit={submitSettings}>
       <section className="store-settings-hero">
-        <div>
-          <span className="store-settings-eyebrow">Online Store</span>
-          <h1>Store Settings</h1>
-          <p>Checkout, login, analytics, integrations.</p>
+        <div className="store-settings-hero__copy">
+          <div className="store-settings-hero__top">
+            <span className="store-settings-eyebrow">{t("storeSettings.eyebrow")}</span>
+            <span
+              className={`store-settings-sync-pill ${
+                isDirty ? "store-settings-sync-pill--dirty" : "store-settings-sync-pill--clean"
+              }`}
+            >
+              {isDirty ? t("storeSettings.dirtyBadge") : t("storeSettings.cleanBadge")}
+            </span>
+          </div>
+          <h1>{t("storeSettings.title")}</h1>
+          <p>{t("storeSettings.subtitle")}</p>
         </div>
-        <button type="submit" className="store-settings-primary" disabled={mutation.isPending}>
+        <button
+          type="submit"
+          className="store-settings-primary"
+          disabled={mutation.isPending || (!isDirty && fatalIssues.length === 0)}
+        >
           <Save size={16} aria-hidden="true" />
-          {mutation.isPending ? "Updating..." : "Update"}
+          {mutation.isPending
+            ? t("storeSettings.buttons.updating")
+            : t("storeSettings.buttons.update")}
         </button>
       </section>
 
-      <section className="store-settings-kpis" aria-label="Store settings summary">
+      <section className="store-settings-kpis" aria-label={t("storeSettings.title")}>
         <KpiCard
           icon={CheckCircle2}
-          title="Checkout"
+          title={t("storeSettings.kpis.checkoutTitle")}
           value={checkoutActive}
-          helper="active"
+          helper={
+            checkoutActive > 0
+              ? t("storeSettings.kpis.checkoutHelper", { count: checkoutActive })
+              : t("storeSettings.kpis.checkoutNoneHelper")
+          }
           tone={checkoutActive > 0 ? "green" : "amber"}
         />
         <KpiCard
           icon={CreditCard}
-          title="Payments"
-          value={`${enabledPayments} / 5`}
-          helper={enabledPayments === 5 ? "Ready" : "Incomplete"}
-          tone={enabledPayments === 5 ? "green" : "amber"}
+          title={t("storeSettings.kpis.paymentsTitle")}
+          value={t("storeSettings.kpis.paymentsValue", {
+            ready: readyPayments,
+            enabled: enabledPayments,
+          })}
+          helper={
+            enabledPayments > 0
+              ? t("storeSettings.kpis.paymentsHelper", {
+                  ready: readyPayments,
+                  enabled: enabledPayments,
+                })
+              : t("storeSettings.kpis.paymentsNoneHelper")
+          }
+          tone={enabledPayments > 0 && readyPayments === enabledPayments ? "green" : "amber"}
         />
         <KpiCard
           icon={BarChart3}
-          title="Integrations"
-          value={`${enabledIntegrations} / 2`}
-          helper={enabledIntegrations === 2 ? "Ready" : "Incomplete"}
+          title={t("storeSettings.kpis.integrationsTitle")}
+          value={t("storeSettings.kpis.integrationsValue", {
+            ready: readyIntegrations,
+            total: 2,
+          })}
+          helper={t("storeSettings.kpis.integrationsHelper", {
+            enabled: enabledIntegrations,
+            ready: readyIntegrations,
+          })}
           tone="blue"
         />
         <KpiCard
           icon={ShieldAlert}
-          title="Issues"
-          value={fatalIssues.length}
-          helper={fatalIssues.length > 0 ? "Needs attention" : "Clear"}
-          tone={fatalIssues.length > 0 ? "red" : "green"}
+          title={t("storeSettings.kpis.issuesTitle")}
+          value={allWarnings.length}
+          helper={
+            allWarnings.length > 0
+              ? t("storeSettings.kpis.issuesHelperNeedsAttention")
+              : t("storeSettings.kpis.issuesHelperClear")
+          }
+          tone={fatalIssues.length > 0 ? "red" : allWarnings.length > 0 ? "amber" : "green"}
         />
       </section>
 
-      {fatalIssues.length > 0 ? (
-        <section className="store-settings-validation">
+      <nav className="store-settings-tabs" aria-label="Store settings categories">
+        <button
+          type="button"
+          className={activeTab === "all" ? "is-active" : ""}
+          onClick={() => setActiveTab("all")}
+        >
+          <Layers size={15} aria-hidden="true" />
+          <span>{t("storeSettings.tabs.all")}</span>
+        </button>
+        <button
+          type="button"
+          className={activeTab === "payments" ? "is-active" : ""}
+          onClick={() => setActiveTab("payments")}
+        >
+          <CreditCard size={15} aria-hidden="true" />
+          <span>{t("storeSettings.tabs.payments")}</span>
+        </button>
+        <button
+          type="button"
+          className={activeTab === "social" ? "is-active" : ""}
+          onClick={() => setActiveTab("social")}
+        >
+          <Users size={15} aria-hidden="true" />
+          <span>{t("storeSettings.tabs.social")}</span>
+        </button>
+        <button
+          type="button"
+          className={activeTab === "integrations" ? "is-active" : ""}
+          onClick={() => setActiveTab("integrations")}
+        >
+          <MessageSquare size={15} aria-hidden="true" />
+          <span>{t("storeSettings.tabs.integrations")}</span>
+        </button>
+      </nav>
+
+      {allWarnings.length > 0 ? (
+        <section
+          className={`store-settings-validation ${
+            fatalIssues.length > 0 ? "" : "store-settings-validation--warning"
+          }`}
+        >
           <AlertTriangle size={22} aria-hidden="true" />
           <div>
-            <h2>Validation issues</h2>
+            <h2>{t("storeSettings.validation.title", { count: allWarnings.length })}</h2>
             <ul>
-              {fatalIssues.map((issue) => (
+              {allWarnings.map((issue) => (
                 <li key={issue}>{issue}</li>
               ))}
             </ul>
@@ -764,259 +1140,484 @@ export default function StoreSettingsPage() {
         </section>
       ) : null}
 
-      <Panel
-        title="Payment Methods"
-        subtitle="Active checkout methods."
-        className="store-settings-panel--wide"
-      >
-        <div className="store-settings-payment-grid">
-          <div className="store-settings-stack">
-            <div className="store-settings-availability">
-              <strong>Availability</strong>
-              <StatusBadge status={{ label: `${checkoutActive} active`, tone: "success" }} />
-            </div>
-
-            <Panel title="Cash on Delivery" badge={{ label: form.cashOnDelivery ? "Ready" : "Off", tone: form.cashOnDelivery ? "success" : "neutral" }}>
-              <Toggle
-                value={form.cashOnDelivery}
-                onChange={(value) => setField("cashOnDelivery", value)}
-              />
-            </Panel>
-
-            <Panel title="Manual Transfer (QRIS)" badge={{ label: form.manualTransferEnabled ? "Ready" : "Off", tone: form.manualTransferEnabled ? "success" : "neutral" }}>
-              <Toggle
-                value={form.manualTransferEnabled}
-                onChange={(value) => setField("manualTransferEnabled", value)}
-              />
-            </Panel>
-
-            <Panel title="Razorpay" badge={razorpayStatus}>
-              <Toggle
-                value={form.razorpayEnabled}
-                onChange={(value) => setField("razorpayEnabled", value)}
-              />
-              <TextField
-                label="Razorpay Key ID"
-                value={form.razorpayKeyId}
-                placeholder="Enter key ID"
-                disabled={!form.razorpayEnabled}
-                onChange={(value) => setField("razorpayKeyId", value)}
-              />
-              <SecretField
-                label="Razorpay Secret"
-                value={form.razorpayKeySecret}
-                placeholder={razorpaySecretConfigured ? "Saved secret" : "Enter secret"}
-                disabled={!form.razorpayEnabled}
-                visible={visibleSecrets.razorpay}
-                onToggle={() => toggleSecret("razorpay")}
-                onChange={(value) => setField("razorpayKeySecret", value)}
-              />
-            </Panel>
-
-            <Panel title="Duitku" badge={duitkuStatus}>
-              <Toggle
-                value={form.duitkuEnabled}
-                onChange={(value) => setField("duitkuEnabled", value)}
-              />
-              <div className="store-settings-form-group">
-                <label className="store-settings-label">Environment</label>
-                <select
-                  className="store-settings-input"
-                  value={form.duitkuEnvironment}
-                  disabled={!form.duitkuEnabled}
-                  onChange={(e) => setField("duitkuEnvironment", e.target.value)}
-                >
-                  <option value="sandbox">Sandbox</option>
-                  <option value="production">Production</option>
-                </select>
-              </div>
-              
-              {form.duitkuEnvironment === "sandbox" ? (
-                <>
-                  <TextField
-                    label="Sandbox Merchant Code"
-                    value={form.duitkuSandboxMerchantCode}
-                    placeholder="Enter Sandbox Merchant Code"
-                    disabled={!form.duitkuEnabled}
-                    onChange={(value) => setField("duitkuSandboxMerchantCode", value)}
-                  />
-                  <SecretField
-                    label="Sandbox API Key"
-                    value={form.duitkuSandboxApiKey}
-                    placeholder={duitkuSandboxSecretConfigured ? "Saved API Key" : "Enter Sandbox API Key"}
-                    disabled={!form.duitkuEnabled}
-                    visible={visibleSecrets.duitkuSandbox}
-                    onToggle={() => toggleSecret("duitkuSandbox")}
-                    onChange={(value) => setField("duitkuSandboxApiKey", value)}
-                  />
-                </>
-              ) : (
-                <>
-                  <TextField
-                    label="Production Merchant Code"
-                    value={form.duitkuProductionMerchantCode}
-                    placeholder="Enter Production Merchant Code"
-                    disabled={!form.duitkuEnabled}
-                    onChange={(value) => setField("duitkuProductionMerchantCode", value)}
-                  />
-                  <SecretField
-                    label="Production API Key"
-                    value={form.duitkuProductionApiKey}
-                    placeholder={duitkuProductionSecretConfigured ? "Saved API Key" : "Enter Production API Key"}
-                    disabled={!form.duitkuEnabled}
-                    visible={visibleSecrets.duitkuProduction}
-                    onToggle={() => toggleSecret("duitkuProduction")}
-                    onChange={(value) => setField("duitkuProductionApiKey", value)}
-                  />
-                </>
-              )}
-            </Panel>
+      {showPayments ? (
+        <Panel
+          title={t("storeSettings.paymentsSection.title")}
+          subtitle={t("storeSettings.paymentsSection.subtitle")}
+          className="store-settings-panel--wide"
+        >
+          <div className="store-settings-availability">
+            <strong>{t("storeSettings.paymentsSection.availabilityLabel")}</strong>
+            <StatusBadge
+              status={{
+                label: t("storeSettings.statuses.activeCount", { count: checkoutActive }),
+                tone: checkoutActive > 0 ? "success" : "warning",
+              }}
+            />
           </div>
 
-          <Panel title="Stripe" badge={stripeStatus}>
-            <Toggle
-              value={form.stripeEnabled}
-              onChange={(value) => setField("stripeEnabled", value)}
-            />
-            <TextField
-              label="Stripe Key"
-              value={form.stripeKey}
-              placeholder="pk_test_..."
-              disabled={!form.stripeEnabled}
-              onChange={(value) => setField("stripeKey", value)}
-            />
-            <SecretField
-              label="Stripe Secret"
-              value={form.stripeSecret}
-              placeholder={stripeSecretConfigured ? "Saved secret" : "sk_test_..."}
-              disabled={!form.stripeEnabled}
-              visible={visibleSecrets.stripe}
-              onToggle={() => toggleSecret("stripe")}
-              onChange={(value) => setField("stripeSecret", value)}
-            />
-            <SecretField
-              label="Webhook Secret"
-              value={form.stripeWebhookSecret}
-              placeholder={stripeWebhookConfigured ? "Saved secret" : "Enter secret"}
-              disabled={!form.stripeEnabled}
-              visible={visibleSecrets.stripeWebhook}
-              onToggle={() => toggleSecret("stripeWebhook")}
-              onChange={(value) => setField("stripeWebhookSecret", value)}
-            />
-          </Panel>
-        </div>
-      </Panel>
+          <div className="store-settings-payment-grid">
+            <div className="store-settings-stack">
+              <div className="store-settings-group-label">
+                {t("storeSettings.paymentsSection.primaryGroupTitle")}
+              </div>
 
-      <Panel title="Social Login" subtitle="OAuth providers.">
-        <div className="store-settings-social-grid">
-          <Panel title="Google" badge={googleStatus}>
-            <Toggle value={form.googleLogin} onChange={(value) => setField("googleLogin", value)} />
-            <TextField
-              label="Client ID"
-              value={form.googleClientId}
-              placeholder="Enter client ID"
-              disabled={!form.googleLogin}
-              onChange={(value) => setField("googleClientId", value)}
-            />
-            <SecretField
-              label="Client Secret"
-              value={form.googleSecretKey}
-              placeholder={googleSecretConfigured ? "Saved secret" : "Enter secret"}
-              disabled={!form.googleLogin}
-              visible={visibleSecrets.google}
-              onToggle={() => toggleSecret("google")}
-              onChange={(value) => setField("googleSecretKey", value)}
-            />
-          </Panel>
+              <Panel
+                title={t("storeSettings.providers.duitku.title")}
+                subtitle={t("storeSettings.providers.duitku.desc")}
+                badge={duitkuStatus}
+              >
+                <Toggle
+                  value={form.duitkuEnabled}
+                  yesLabel={yesLabel}
+                  noLabel={noLabel}
+                  onChange={(value) => setField("duitkuEnabled", value)}
+                />
 
-          <Panel title="GitHub" badge={githubStatus}>
-            <Toggle value={form.githubLogin} onChange={(value) => setField("githubLogin", value)} />
-            <TextField
-              label="Client ID"
-              value={form.githubClientId}
-              placeholder="Enter client ID"
-              disabled={!form.githubLogin}
-              onChange={(value) => setField("githubClientId", value)}
-            />
-            <SecretField
-              label="Client Secret"
-              value={form.githubSecret}
-              placeholder={githubSecretConfigured ? "Saved secret" : "Enter secret"}
-              disabled={!form.githubLogin}
-              visible={visibleSecrets.github}
-              onToggle={() => toggleSecret("github")}
-              onChange={(value) => setField("githubSecret", value)}
-            />
-          </Panel>
+                <div className="store-settings-field">
+                  <span className="store-settings-field__head">
+                    <label>{t("storeSettings.providers.duitku.environmentLabel")}</label>
+                  </span>
+                  <select
+                    className="store-settings-select"
+                    value={form.duitkuEnvironment}
+                    disabled={!form.duitkuEnabled}
+                    onChange={(event) => setField("duitkuEnvironment", event.target.value)}
+                  >
+                    <option value="sandbox">
+                      {t("storeSettings.providers.duitku.envSandbox")}
+                    </option>
+                    <option value="production">
+                      {t("storeSettings.providers.duitku.envProduction")}
+                    </option>
+                  </select>
+                </div>
 
-          <Panel title="Facebook" badge={facebookStatus}>
-            <Toggle value={form.facebookLogin} onChange={(value) => setField("facebookLogin", value)} />
-            <TextField
-              label="App ID"
-              value={form.facebookAppId}
-              placeholder="Enter app ID"
-              disabled={!form.facebookLogin}
-              onChange={(value) => setField("facebookAppId", value)}
-            />
-            <SecretField
-              label="App Secret"
-              value={form.facebookSecret}
-              placeholder={facebookSecretConfigured ? "Saved secret" : "Enter secret"}
-              disabled={!form.facebookLogin}
-              visible={visibleSecrets.facebook}
-              onToggle={() => toggleSecret("facebook")}
-              onChange={(value) => setField("facebookSecret", value)}
-            />
-          </Panel>
-        </div>
-      </Panel>
+                {form.duitkuEnvironment === "sandbox" ? (
+                  <>
+                    <TextField
+                      label={t("storeSettings.providers.duitku.sandboxMerchantLabel")}
+                      value={form.duitkuSandboxMerchantCode}
+                      placeholder={t("storeSettings.providers.duitku.sandboxMerchantPlaceholder")}
+                      disabled={!form.duitkuEnabled}
+                      onChange={(value) => setField("duitkuSandboxMerchantCode", value)}
+                    />
+                    <SecretField
+                      label={t("storeSettings.providers.duitku.sandboxApiKeyLabel")}
+                      value={form.duitkuSandboxApiKey}
+                      placeholder={
+                        duitkuSandboxSecretConfigured
+                          ? t("storeSettings.providers.duitku.savedKeyPlaceholder")
+                          : t("storeSettings.providers.duitku.sandboxApiKeyPlaceholder")
+                      }
+                      disabled={!form.duitkuEnabled}
+                      visible={visibleSecrets.duitkuSandbox}
+                      onToggle={() => toggleSecret("duitkuSandbox")}
+                      onChange={(value) => setField("duitkuSandboxApiKey", value)}
+                      savedMask={duitkuSandboxSecretConfigured ? duitkuSandboxMask : ""}
+                      savedMaskLabel={t("storeSettings.secretSavedMask", {
+                        mask: duitkuSandboxMask,
+                      })}
+                      hint={
+                        duitkuSandboxSecretConfigured ? t("storeSettings.secretSavedHint") : ""
+                      }
+                      toggleAriaLabel={toggleAriaLabel}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <TextField
+                      label={t("storeSettings.providers.duitku.productionMerchantLabel")}
+                      value={form.duitkuProductionMerchantCode}
+                      placeholder={t(
+                        "storeSettings.providers.duitku.productionMerchantPlaceholder"
+                      )}
+                      disabled={!form.duitkuEnabled}
+                      onChange={(value) => setField("duitkuProductionMerchantCode", value)}
+                    />
+                    <SecretField
+                      label={t("storeSettings.providers.duitku.productionApiKeyLabel")}
+                      value={form.duitkuProductionApiKey}
+                      placeholder={
+                        duitkuProductionSecretConfigured
+                          ? t("storeSettings.providers.duitku.savedKeyPlaceholder")
+                          : t("storeSettings.providers.duitku.productionApiKeyPlaceholder")
+                      }
+                      disabled={!form.duitkuEnabled}
+                      visible={visibleSecrets.duitkuProduction}
+                      onToggle={() => toggleSecret("duitkuProduction")}
+                      onChange={(value) => setField("duitkuProductionApiKey", value)}
+                      savedMask={duitkuProductionSecretConfigured ? duitkuProductionMask : ""}
+                      savedMaskLabel={t("storeSettings.secretSavedMask", {
+                        mask: duitkuProductionMask,
+                      })}
+                      hint={
+                        duitkuProductionSecretConfigured ? t("storeSettings.secretSavedHint") : ""
+                      }
+                      toggleAriaLabel={toggleAriaLabel}
+                    />
+                  </>
+                )}
 
-      <Panel title="Analytics & Chat" subtitle="Public integrations.">
-        <div className="store-settings-integrations-grid">
-          <Panel title="Google Analytics" badge={analyticsStatus}>
-            <Toggle
-              value={form.googleAnalytics}
-              onChange={(value) => setField("googleAnalytics", value)}
-            />
-            <TextField
-              label="GA ID"
-              value={form.googleAnalyticKey}
-              placeholder="Enter GA ID"
-              disabled={!form.googleAnalytics}
-              onChange={(value) => setField("googleAnalyticKey", value)}
-            />
-          </Panel>
+                <CopyEndpointBox
+                  label={t("storeSettings.copyHelper.duitkuCallbackLabel")}
+                  url={duitkuCallbackUrl}
+                  copyLabel={copyLabel}
+                  copiedLabel={copiedLabel}
+                  onCopied={() => toast.success(t("storeSettings.toasts.copied"))}
+                  onCopyFailed={() => toast.error(t("storeSettings.toasts.copyFailed"))}
+                />
+                <RuntimeNote tone="success">
+                  {t("storeSettings.runtimeNotes.liveCheckout")}
+                </RuntimeNote>
+              </Panel>
 
-          <Panel title="Tawk Chat" badge={tawkStatus}>
-            <Toggle value={form.tawkChat} onChange={(value) => setField("tawkChat", value)} />
-            <div className="store-settings-two-fields">
-              <TextField
-                label="Property ID"
-                value={form.tawkPropertyId}
-                placeholder="Enter property ID"
-                disabled={!form.tawkChat}
-                onChange={(value) => setField("tawkPropertyId", value)}
-              />
-              <TextField
-                label="Widget ID"
-                value={form.tawkWidgetId}
-                placeholder="Enter widget ID"
-                disabled={!form.tawkChat}
-                onChange={(value) => setField("tawkWidgetId", value)}
-              />
+              <Panel
+                title={t("storeSettings.providers.manualTransfer.title")}
+                subtitle={t("storeSettings.providers.manualTransfer.desc")}
+                badge={manualTransferStatus}
+              >
+                <Toggle
+                  value={form.manualTransferEnabled}
+                  yesLabel={yesLabel}
+                  noLabel={noLabel}
+                  onChange={(value) => setField("manualTransferEnabled", value)}
+                />
+                <RuntimeNote tone="success">
+                  {t("storeSettings.runtimeNotes.liveCheckout")}
+                </RuntimeNote>
+              </Panel>
+
+              <Panel
+                title={t("storeSettings.providers.cod.title")}
+                subtitle={t("storeSettings.providers.cod.desc")}
+                badge={codStatus}
+              >
+                <Toggle
+                  value={form.cashOnDelivery}
+                  yesLabel={yesLabel}
+                  noLabel={noLabel}
+                  onChange={(value) => setField("cashOnDelivery", value)}
+                />
+                <RuntimeNote tone="info">{t("storeSettings.runtimeNotes.codFlow")}</RuntimeNote>
+              </Panel>
             </div>
-          </Panel>
-        </div>
-      </Panel>
 
-      <div className="store-settings-savebar">
-        <span>Settings are validated on update.</span>
+            <div className="store-settings-stack">
+              <div className="store-settings-group-label">
+                {t("storeSettings.paymentsSection.gatewayGroupTitle")}
+              </div>
+
+              <Panel
+                title={t("storeSettings.providers.stripe.title")}
+                subtitle={t("storeSettings.providers.stripe.desc")}
+                badge={stripeStatus}
+              >
+                <Toggle
+                  value={form.stripeEnabled}
+                  yesLabel={yesLabel}
+                  noLabel={noLabel}
+                  onChange={(value) => setField("stripeEnabled", value)}
+                />
+                <TextField
+                  label={t("storeSettings.providers.stripe.keyLabel")}
+                  value={form.stripeKey}
+                  placeholder={t("storeSettings.providers.stripe.keyPlaceholder")}
+                  disabled={!form.stripeEnabled}
+                  onChange={(value) => setField("stripeKey", value)}
+                />
+                <SecretField
+                  label={t("storeSettings.providers.stripe.secretLabel")}
+                  value={form.stripeSecret}
+                  placeholder={
+                    stripeSecretConfigured
+                      ? t("storeSettings.providers.stripe.savedPlaceholder")
+                      : t("storeSettings.providers.stripe.secretPlaceholder")
+                  }
+                  disabled={!form.stripeEnabled}
+                  visible={visibleSecrets.stripe}
+                  onToggle={() => toggleSecret("stripe")}
+                  onChange={(value) => setField("stripeSecret", value)}
+                  savedMask={stripeSecretConfigured ? stripeSecretMask : ""}
+                  savedMaskLabel={t("storeSettings.secretSavedMask", { mask: stripeSecretMask })}
+                  hint={stripeSecretConfigured ? t("storeSettings.secretSavedHint") : ""}
+                  toggleAriaLabel={toggleAriaLabel}
+                />
+                <SecretField
+                  label={t("storeSettings.providers.stripe.webhookLabel")}
+                  value={form.stripeWebhookSecret}
+                  placeholder={
+                    stripeWebhookConfigured
+                      ? t("storeSettings.providers.stripe.savedPlaceholder")
+                      : t("storeSettings.providers.stripe.webhookPlaceholder")
+                  }
+                  disabled={!form.stripeEnabled}
+                  visible={visibleSecrets.stripeWebhook}
+                  onToggle={() => toggleSecret("stripeWebhook")}
+                  onChange={(value) => setField("stripeWebhookSecret", value)}
+                  savedMask={stripeWebhookConfigured ? stripeWebhookMask : ""}
+                  savedMaskLabel={t("storeSettings.secretSavedMask", { mask: stripeWebhookMask })}
+                  hint={stripeWebhookConfigured ? t("storeSettings.secretSavedHint") : ""}
+                  toggleAriaLabel={toggleAriaLabel}
+                />
+                <CopyEndpointBox
+                  label={t("storeSettings.copyHelper.stripeWebhookLabel")}
+                  url={stripeWebhookUrl}
+                  copyLabel={copyLabel}
+                  copiedLabel={copiedLabel}
+                  onCopied={() => toast.success(t("storeSettings.toasts.copied"))}
+                  onCopyFailed={() => toast.error(t("storeSettings.toasts.copyFailed"))}
+                />
+                <RuntimeNote tone="info">
+                  {t("storeSettings.runtimeNotes.stripeFlow")}
+                </RuntimeNote>
+              </Panel>
+
+              <Panel
+                title={t("storeSettings.providers.razorpay.title")}
+                subtitle={t("storeSettings.providers.razorpay.desc")}
+                badge={razorpayStatus}
+              >
+                <Toggle
+                  value={form.razorpayEnabled}
+                  yesLabel={yesLabel}
+                  noLabel={noLabel}
+                  onChange={(value) => setField("razorpayEnabled", value)}
+                />
+                <TextField
+                  label={t("storeSettings.providers.razorpay.keyIdLabel")}
+                  value={form.razorpayKeyId}
+                  placeholder={t("storeSettings.providers.razorpay.keyIdPlaceholder")}
+                  disabled={!form.razorpayEnabled}
+                  onChange={(value) => setField("razorpayKeyId", value)}
+                />
+                <SecretField
+                  label={t("storeSettings.providers.razorpay.secretLabel")}
+                  value={form.razorpayKeySecret}
+                  placeholder={
+                    razorpaySecretConfigured
+                      ? t("storeSettings.providers.razorpay.savedPlaceholder")
+                      : t("storeSettings.providers.razorpay.secretPlaceholder")
+                  }
+                  disabled={!form.razorpayEnabled}
+                  visible={visibleSecrets.razorpay}
+                  onToggle={() => toggleSecret("razorpay")}
+                  onChange={(value) => setField("razorpayKeySecret", value)}
+                  savedMask={razorpaySecretConfigured ? razorpaySecretMask : ""}
+                  savedMaskLabel={t("storeSettings.secretSavedMask", { mask: razorpaySecretMask })}
+                  hint={razorpaySecretConfigured ? t("storeSettings.secretSavedHint") : ""}
+                  toggleAriaLabel={toggleAriaLabel}
+                />
+                {!razorpayRuntimeSupported ? (
+                  <RuntimeNote tone="warning">
+                    {t("storeSettings.runtimeNotes.runtimeUnavailable")}
+                  </RuntimeNote>
+                ) : null}
+              </Panel>
+            </div>
+          </div>
+        </Panel>
+      ) : null}
+
+      {showSocial ? (
+        <Panel
+          title={t("storeSettings.socialSection.title")}
+          subtitle={t("storeSettings.socialSection.subtitle")}
+        >
+          {!googleRuntimeSupported && !githubRuntimeSupported && !facebookRuntimeSupported ? (
+            <div className="store-settings-section-banner">
+              <Info size={16} aria-hidden="true" />
+              <span>{t("storeSettings.runtimeNotes.socialDisabledPublic")}</span>
+            </div>
+          ) : null}
+          <div className="store-settings-social-grid">
+            <Panel title={t("storeSettings.socialSection.google.title")} badge={googleStatus}>
+              <Toggle
+                value={form.googleLogin}
+                yesLabel={yesLabel}
+                noLabel={noLabel}
+                onChange={(value) => setField("googleLogin", value)}
+              />
+              <TextField
+                label={t("storeSettings.socialSection.google.clientIdLabel")}
+                value={form.googleClientId}
+                placeholder={t("storeSettings.socialSection.google.clientIdPlaceholder")}
+                disabled={!form.googleLogin}
+                onChange={(value) => setField("googleClientId", value)}
+              />
+              <SecretField
+                label={t("storeSettings.socialSection.google.secretLabel")}
+                value={form.googleSecretKey}
+                placeholder={
+                  googleSecretConfigured
+                    ? t("storeSettings.socialSection.savedPlaceholder")
+                    : t("storeSettings.socialSection.google.secretPlaceholder")
+                }
+                disabled={!form.googleLogin}
+                visible={visibleSecrets.google}
+                onToggle={() => toggleSecret("google")}
+                onChange={(value) => setField("googleSecretKey", value)}
+                savedMask={googleSecretConfigured ? googleSecretMask : ""}
+                savedMaskLabel={t("storeSettings.secretSavedMask", { mask: googleSecretMask })}
+                hint={googleSecretConfigured ? t("storeSettings.secretSavedHint") : ""}
+                toggleAriaLabel={toggleAriaLabel}
+              />
+            </Panel>
+
+            <Panel title={t("storeSettings.socialSection.github.title")} badge={githubStatus}>
+              <Toggle
+                value={form.githubLogin}
+                yesLabel={yesLabel}
+                noLabel={noLabel}
+                onChange={(value) => setField("githubLogin", value)}
+              />
+              <TextField
+                label={t("storeSettings.socialSection.github.clientIdLabel")}
+                value={form.githubClientId}
+                placeholder={t("storeSettings.socialSection.github.clientIdPlaceholder")}
+                disabled={!form.githubLogin}
+                onChange={(value) => setField("githubClientId", value)}
+              />
+              <SecretField
+                label={t("storeSettings.socialSection.github.secretLabel")}
+                value={form.githubSecret}
+                placeholder={
+                  githubSecretConfigured
+                    ? t("storeSettings.socialSection.savedPlaceholder")
+                    : t("storeSettings.socialSection.github.secretPlaceholder")
+                }
+                disabled={!form.githubLogin}
+                visible={visibleSecrets.github}
+                onToggle={() => toggleSecret("github")}
+                onChange={(value) => setField("githubSecret", value)}
+                savedMask={githubSecretConfigured ? githubSecretMask : ""}
+                savedMaskLabel={t("storeSettings.secretSavedMask", { mask: githubSecretMask })}
+                hint={githubSecretConfigured ? t("storeSettings.secretSavedHint") : ""}
+                toggleAriaLabel={toggleAriaLabel}
+              />
+            </Panel>
+
+            <Panel title={t("storeSettings.socialSection.facebook.title")} badge={facebookStatus}>
+              <Toggle
+                value={form.facebookLogin}
+                yesLabel={yesLabel}
+                noLabel={noLabel}
+                onChange={(value) => setField("facebookLogin", value)}
+              />
+              <TextField
+                label={t("storeSettings.socialSection.facebook.appIdLabel")}
+                value={form.facebookAppId}
+                placeholder={t("storeSettings.socialSection.facebook.appIdPlaceholder")}
+                disabled={!form.facebookLogin}
+                onChange={(value) => setField("facebookAppId", value)}
+              />
+              <SecretField
+                label={t("storeSettings.socialSection.facebook.secretLabel")}
+                value={form.facebookSecret}
+                placeholder={
+                  facebookSecretConfigured
+                    ? t("storeSettings.socialSection.savedPlaceholder")
+                    : t("storeSettings.socialSection.facebook.secretPlaceholder")
+                }
+                disabled={!form.facebookLogin}
+                visible={visibleSecrets.facebook}
+                onToggle={() => toggleSecret("facebook")}
+                onChange={(value) => setField("facebookSecret", value)}
+                savedMask={facebookSecretConfigured ? facebookSecretMask : ""}
+                savedMaskLabel={t("storeSettings.secretSavedMask", { mask: facebookSecretMask })}
+                hint={facebookSecretConfigured ? t("storeSettings.secretSavedHint") : ""}
+                toggleAriaLabel={toggleAriaLabel}
+              />
+            </Panel>
+          </div>
+        </Panel>
+      ) : null}
+
+      {showIntegrations ? (
+        <Panel
+          title={t("storeSettings.integrationsSection.title")}
+          subtitle={t("storeSettings.integrationsSection.subtitle")}
+        >
+          <div className="store-settings-integrations-grid">
+            <Panel title={t("storeSettings.integrationsSection.ga.title")} badge={analyticsStatus}>
+              <Toggle
+                value={form.googleAnalytics}
+                yesLabel={yesLabel}
+                noLabel={noLabel}
+                onChange={(value) => setField("googleAnalytics", value)}
+              />
+              <TextField
+                label={t("storeSettings.integrationsSection.ga.keyLabel")}
+                value={form.googleAnalyticKey}
+                placeholder={t("storeSettings.integrationsSection.ga.keyPlaceholder")}
+                disabled={!form.googleAnalytics}
+                onChange={(value) => setField("googleAnalyticKey", value)}
+              />
+              <RuntimeNote tone="success">{t("storeSettings.copyHelper.gaHint")}</RuntimeNote>
+            </Panel>
+
+            <Panel title={t("storeSettings.integrationsSection.tawk.title")} badge={tawkStatus}>
+              <Toggle
+                value={form.tawkChat}
+                yesLabel={yesLabel}
+                noLabel={noLabel}
+                onChange={(value) => setField("tawkChat", value)}
+              />
+              <div className="store-settings-two-fields">
+                <TextField
+                  label={t("storeSettings.integrationsSection.tawk.propertyIdLabel")}
+                  value={form.tawkPropertyId}
+                  placeholder={t("storeSettings.integrationsSection.tawk.propertyIdPlaceholder")}
+                  disabled={!form.tawkChat}
+                  onChange={(value) => setField("tawkPropertyId", value)}
+                />
+                <TextField
+                  label={t("storeSettings.integrationsSection.tawk.widgetIdLabel")}
+                  value={form.tawkWidgetId}
+                  placeholder={t("storeSettings.integrationsSection.tawk.widgetIdPlaceholder")}
+                  disabled={!form.tawkChat}
+                  onChange={(value) => setField("tawkWidgetId", value)}
+                />
+              </div>
+              {tawkPreviewUrl ? (
+                <div className="store-settings-copybox">
+                  <span className="store-settings-copybox__label">
+                    {t("storeSettings.copyHelper.tawkPreviewLabel")}
+                  </span>
+                  <div className="store-settings-copybox__row">
+                    <code>{tawkPreviewUrl}</code>
+                  </div>
+                </div>
+              ) : null}
+              <RuntimeNote tone="success">{t("storeSettings.copyHelper.tawkHint")}</RuntimeNote>
+            </Panel>
+          </div>
+        </Panel>
+      ) : null}
+
+      <div className={`store-settings-savebar ${isDirty ? "is-dirty" : ""}`}>
+        <span>
+          {isDirty ? t("storeSettings.savebar.hintDirty") : t("storeSettings.savebar.hintClean")}
+        </span>
         <div>
-          <button type="button" className="store-settings-secondary" onClick={resetForm}>
-            Reset
+          <button
+            type="button"
+            className="store-settings-secondary"
+            disabled={!isDirty || mutation.isPending}
+            onClick={resetForm}
+          >
+            <RotateCcw size={15} aria-hidden="true" />
+            {t("storeSettings.buttons.reset")}
           </button>
-          <button type="submit" className="store-settings-primary" disabled={mutation.isPending}>
-            {mutation.isPending ? "Updating..." : "Update"}
+          <button
+            type="submit"
+            className="store-settings-primary"
+            disabled={mutation.isPending || (!isDirty && fatalIssues.length === 0)}
+          >
+            <Save size={15} aria-hidden="true" />
+            {mutation.isPending
+              ? t("storeSettings.buttons.updating")
+              : t("storeSettings.buttons.update")}
           </button>
         </div>
       </div>

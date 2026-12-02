@@ -1,1 +1,0 @@
-import{p as t}from"./index-B_qCER2H.js";const d=async(e,s,a)=>{const{data:r}=await t.post(`/admin/orders/${e}/suborders/${s}/return-decision`,a);return r},i=async e=>{const{data:s}=await t.get("/admin/orders/disputes/queue",{params:e});return s};export{d,i as f};

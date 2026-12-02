@@ -2152,6 +2152,196 @@
         "reasonRequired": "Mohon isi alasan penolakan terlebih dahulu.",
         "failed": "Gagal menyimpan keputusan audit KYC."
       }
+    },
+    "storeSettings": {
+      "eyebrow": "Toko Online",
+      "title": "Pengaturan Toko",
+      "subtitle": "Kelola metode pembayaran checkout, autentikasi sosial, analitik pengunjung, dan live chat storefront.",
+      "dirtyBadge": "Ada perubahan belum disimpan",
+      "cleanBadge": "Semua perubahan tersimpan",
+      "buttons": {
+        "update": "Simpan Perubahan",
+        "updating": "Menyimpan...",
+        "reset": "Batalkan Perubahan",
+        "retry": "Coba Lagi",
+        "copy": "Salin URL",
+        "copied": "Disalin!",
+        "yes": "Aktif",
+        "no": "Nonaktif",
+        "toggleSecret": "Tampilkan / sembunyikan rahasia"
+      },
+      "tabs": {
+        "all": "Semua Pengaturan",
+        "payments": "Pembayaran & Checkout",
+        "social": "Login Sosial",
+        "integrations": "Analitik & Chat"
+      },
+      "kpis": {
+        "checkoutTitle": "Metode Checkout",
+        "checkoutHelper": "{{count}} aktif & siap di toko",
+        "checkoutNoneHelper": "Belum ada metode checkout siap",
+        "paymentsTitle": "Kesiapan Pembayaran",
+        "paymentsValue": "{{ready}} / {{enabled}}",
+        "paymentsHelper": "{{ready}} siap dari {{enabled}} diaktifkan",
+        "paymentsNoneHelper": "Belum ada metode diaktifkan",
+        "integrationsTitle": "Integrasi Publik",
+        "integrationsValue": "{{ready}} / {{total}}",
+        "integrationsHelper": "{{enabled}} aktif ({{ready}} siap tayang)",
+        "issuesTitle": "Peringatan Konfigurasi",
+        "issuesHelperNeedsAttention": "Perlu dilengkapi atau diperbaiki",
+        "issuesHelperClear": "Tidak ada error atau celah aktif"
+      },
+      "validation": {
+        "title": "Peringatan & Validasi Pengaturan ({{count}})",
+        "stripeKeyInvalid": "Format Stripe Publishable Key tidak valid (harus diawali pk_test_ atau pk_live_).",
+        "stripeSecretInvalid": "Format Stripe Secret Key tidak valid (harus diawali sk_test_ atau sk_live_).",
+        "stripeWebhookInvalid": "Format Stripe Webhook Secret tidak valid (harus diawali whsec_).",
+        "razorpayKeyInvalid": "Format Razorpay Key ID tidak valid (harus diawali rzp_test_ atau rzp_live_).",
+        "gaKeyInvalid": "Format Google Analytics ID tidak valid (contoh: G-XXXXXXXXXX, AW-..., atau UA-...).",
+        "duitkuSandboxInvalid": "Merchant Code atau API Key Sandbox Duitku hanya boleh berisi huruf dan angka.",
+        "duitkuProductionInvalid": "Merchant Code atau API Key Production Duitku hanya boleh berisi huruf dan angka.",
+        "tawkInvalid": "Property ID dan Widget ID Tawk.to hanya boleh berisi karakter alfanumerik (6–64 karakter).",
+        "missingWhenEnabled": "{{provider}} diaktifkan, namun kredensial wajibnya belum lengkap.",
+        "fixBeforeSave": "Perbaiki format input yang tidak valid sebelum menyimpan."
+      },
+      "statuses": {
+        "ready": "Siap",
+        "readyLive": "Siap & Live",
+        "off": "Nonaktif",
+        "disabled": "Nonaktif",
+        "missing": "Kredensial Kurang",
+        "invalid": "Format Salah",
+        "configuredOnly": "Tersimpan (Menunggu UI)",
+        "activeCount": "{{count}} aktif"
+      },
+      "runtimeNotes": {
+        "liveCheckout": "Didukung di halaman Checkout Pembeli.",
+        "liveIntegration": "Skrip aktif dimuat otomatis di Storefront.",
+        "stripeFlow": "Aktif untuk pembayaran ulang / jalur Stripe pesanan; belum tampil di pilihan utama Checkout v2.",
+        "codFlow": "Aktif di API order backend; halaman Checkout saat ini memprioritaskan Duitku & Manual QRIS.",
+        "runtimeUnavailable": "Kredensial tersimpan aman, tetapi integrasi UI/server untuk provider ini belum diaktifkan di Storefront.",
+        "socialDisabledPublic": "Saat ini login sosial (Google, GitHub, Facebook) hanya menyimpan konfigurasi kredensial dan belum ditampilkan di halaman login pembeli."
+      },
+      "secretSavedMask": "Tersimpan: {{mask}}",
+      "secretSavedHint": "Kosongkan jika tidak ingin mengganti secret yang sudah tersimpan.",
+      "copyHelper": {
+        "duitkuCallbackLabel": "URL Callback Duitku (Tempel di Dashboard Duitku)",
+        "stripeWebhookLabel": "URL Webhook Stripe (Tempel di Stripe Developers -> Webhooks)",
+        "gaHint": "Mendukung Google Analytics 4 (G-XXXXXXXXXX) atau Google Ads (AW-...). Skrip otomatis dipasang ke Storefront saat aktif.",
+        "tawkHint": "Ambil Property ID & Widget ID dari kode embed Tawk.to: embed.tawk.to/{PropertyID}/{WidgetID}",
+        "tawkPreviewLabel": "Pratinjau URL Widget Tawk.to"
+      },
+      "paymentsSection": {
+        "title": "Metode Pembayaran",
+        "subtitle": "Atur metode yang tersedia bagi pembeli saat checkout beserta kredensial gateway.",
+        "availabilityLabel": "Ketersediaan Checkout Aktif",
+        "primaryGroupTitle": "Metode Utama & Checkout Toko",
+        "gatewayGroupTitle": "Payment Gateway Terintegrasi"
+      },
+      "providers": {
+        "cod": {
+          "title": "Cash on Delivery (COD)",
+          "desc": "Pembeli membayar tunai saat pesanan tiba."
+        },
+        "manualTransfer": {
+          "title": "Manual Transfer (QRIS per Toko)",
+          "desc": "Pembeli membayar via QRIS / rekening milik masing-masing toko yang terverifikasi."
+        },
+        "duitku": {
+          "title": "Duitku POP Gateway",
+          "desc": "Virtual Account, E-Wallet (OVO/DANA), QRIS, dan Gerai Ritel otomatis.",
+          "environmentLabel": "Lingkungan (Environment)",
+          "envSandbox": "Sandbox (Uji Coba)",
+          "envProduction": "Production (Live)",
+          "sandboxMerchantLabel": "Sandbox Merchant Code",
+          "sandboxMerchantPlaceholder": "Contoh: DS12345",
+          "sandboxApiKeyLabel": "Sandbox API Key",
+          "sandboxApiKeyPlaceholder": "Masukkan Sandbox API Key Duitku",
+          "productionMerchantLabel": "Production Merchant Code",
+          "productionMerchantPlaceholder": "Masukkan Production Merchant Code",
+          "productionApiKeyLabel": "Production API Key",
+          "productionApiKeyPlaceholder": "Masukkan Production API Key Duitku",
+          "savedKeyPlaceholder": "API Key tersimpan (isi untuk mengganti)"
+        },
+        "stripe": {
+          "title": "Stripe Checkout",
+          "desc": "Pembayaran kartu kredit/debit internasional via Stripe.",
+          "keyLabel": "Stripe Publishable Key",
+          "keyPlaceholder": "pk_test_... atau pk_live_...",
+          "secretLabel": "Stripe Secret Key",
+          "secretPlaceholder": "sk_test_... atau sk_live_...",
+          "webhookLabel": "Stripe Webhook Secret",
+          "webhookPlaceholder": "whsec_...",
+          "savedPlaceholder": "Secret tersimpan (isi untuk mengganti)"
+        },
+        "razorpay": {
+          "title": "Razorpay",
+          "desc": "Gateway pembayaran regional (India / Multi-currency).",
+          "keyIdLabel": "Razorpay Key ID",
+          "keyIdPlaceholder": "rzp_test_... atau rzp_live_...",
+          "secretLabel": "Razorpay Secret",
+          "secretPlaceholder": "Masukkan Razorpay Key Secret",
+          "savedPlaceholder": "Secret tersimpan (isi untuk mengganti)"
+        }
+      },
+      "socialSection": {
+        "title": "Login Sosial (OAuth)",
+        "subtitle": "Konfigurasi kredensial OAuth pihak ketiga untuk login cepat pelanggan.",
+        "google": {
+          "title": "Google OAuth",
+          "clientIdLabel": "Client ID",
+          "clientIdPlaceholder": "Masukkan Google Client ID",
+          "secretLabel": "Client Secret",
+          "secretPlaceholder": "Masukkan Google Client Secret"
+        },
+        "github": {
+          "title": "GitHub OAuth",
+          "clientIdLabel": "Client ID",
+          "clientIdPlaceholder": "Masukkan GitHub Client ID",
+          "secretLabel": "Client Secret",
+          "secretPlaceholder": "Masukkan GitHub Client Secret"
+        },
+        "facebook": {
+          "title": "Facebook Login",
+          "appIdLabel": "App ID",
+          "appIdPlaceholder": "Masukkan Facebook App ID",
+          "secretLabel": "App Secret",
+          "secretPlaceholder": "Masukkan Facebook App Secret"
+        },
+        "savedPlaceholder": "Secret tersimpan (isi untuk mengganti)"
+      },
+      "integrationsSection": {
+        "title": "Analitik & Live Chat",
+        "subtitle": "Integrasi publik yang otomatis berjalan di halaman Storefront pembeli.",
+        "ga": {
+          "title": "Google Analytics",
+          "keyLabel": "Measurement / Tracking ID",
+          "keyPlaceholder": "Contoh: G-XXXXXXXXXX"
+        },
+        "tawk": {
+          "title": "Tawk.to Live Chat",
+          "propertyIdLabel": "Property ID",
+          "propertyIdPlaceholder": "Contoh: 64a1b2c3d4e5f6...",
+          "widgetIdLabel": "Widget ID",
+          "widgetIdPlaceholder": "Contoh: 1h2i3j4k5"
+        }
+      },
+      "savebar": {
+        "hintDirty": "Ada perubahan yang belum disimpan ke server.",
+        "hintClean": "Pengaturan divalidasi otomatis saat disimpan."
+      },
+      "states": {
+        "loading": "Memuat pengaturan toko...",
+        "errorTitle": "Gagal memuat pengaturan toko",
+        "errorFallback": "Terjadi kendala saat mengambil data pengaturan toko."
+      },
+      "toasts": {
+        "updated": "Pengaturan toko berhasil diperbarui.",
+        "updateFailed": "Gagal memperbarui pengaturan toko.",
+        "reset": "Perubahan form dikembalikan ke data server.",
+        "copied": "URL berhasil disalin ke clipboard.",
+        "copyFailed": "Gagal menyalin URL."
+      }
     }
   }
 }

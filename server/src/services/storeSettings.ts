@@ -1083,6 +1083,7 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
       storeSettings: {
         payments: {
           cashOnDeliveryEnabled: Boolean(settings.payments.cashOnDeliveryEnabled),
+          manualTransferEnabled: Boolean(settings.payments.manualTransferEnabled),
           stripeEnabled: stripeEffectiveEnabled,
           razorPayEnabled: razorPayEffectiveEnabled,
           duitkuEnabled: duitkuEffectiveEnabled,
