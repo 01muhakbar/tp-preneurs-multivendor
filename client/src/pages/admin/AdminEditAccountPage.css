@@ -221,6 +221,12 @@
   border: 1px solid rgba(244, 63, 94, 0.25);
 }
 
+.edit-acc-alert.is-info {
+  background: rgba(3, 76, 133, 0.08);
+  color: #034c85;
+  border: 1px solid rgba(3, 76, 133, 0.22);
+}
+
 /* ==========================================================================
    FORM & CARDS
    ========================================================================== */
@@ -802,4 +808,51 @@
 :where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-skeleton-card,
 :where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-skeleton-bar {
   background: #1e3056;
+}
+
+:where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-breadcrumbs span.active {
+  color: #60a5fa;
+}
+
+:where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-upload-btn {
+  background: #162648;
+  border-color: #29467a;
+  color: #e2e8f0;
+}
+
+:where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-upload-btn:hover {
+  background: #034c85;
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+:where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-remove-btn {
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+:where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-remove-btn:hover {
+  border-color: #fb7185;
+  color: #fda4af;
+}
+
+:where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-card-icon.is-navy {
+  background: rgba(56, 189, 248, 0.14);
+  color: #60a5fa;
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+:where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-role-card.is-selected {
+  border-color: #38bdf8;
+  background: rgba(3, 76, 133, 0.24);
+}
+
+:where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-role-check {
+  color: #38bdf8;
+}
+
+:where(.dark, [data-theme="dark"], .admin-theme-dark) .edit-acc-alert.is-info {
+  background: rgba(56, 189, 248, 0.12);
+  color: #bae6fd;
+  border-color: rgba(56, 189, 248, 0.28);
 }

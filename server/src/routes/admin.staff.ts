@@ -363,13 +363,14 @@ function toWhereRole(role: string | null) {
   return role;
 }
 
-// GET /api/admin/staff?page=1&limit=10&q=
+// GET /api/admin/staff?page=1&limit=10&q=&role=&status=
 router.get("/", async (req, res) => {
   try {
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? req.query.pageSize ?? 10)));
     const q = String(req.query.q ?? "").trim();
-    const role = req.query.role ? normalizeRole(String(req.query.role)) : null;
+    const rawRoleParam = req.query.role ? normalizeRole(String(req.query.role)) : null;
+    const statusParam = req.query.status ? String(req.query.status).trim().toLowerCase() : null;
     const sortByRaw = String(req.query.sortBy ?? "createdAt");
     const sortBy =
       sortByRaw === "name" || sortByRaw === "email" || sortByRaw === "role"
@@ -396,9 +397,70 @@ router.get("/", async (req, res) => {
       }
     }
 
+    const baseScopeWhere: any =
+      applicantUserIds.length > 0
+        ? {
+            [Op.or]: [
+              { role: { [Op.in]: [...MANAGED_ROLES] } },
+              { id: { [Op.in]: applicantUserIds } },
+            ],
+          }
+        : { role: { [Op.in]: [...MANAGED_ROLES] } };
+
+    // Compute accurate global KPI summary across all workspace accounts
+    const allSummaryRows = (await (User as any).findAll({
+      where: baseScopeWhere,
+      attributes: ["id", "role", "status", "isPublished"],
+      raw: true,
+    })) as any[];
+
+    const summary = allSummaryRows.reduce(
+      (acc, row) => {
+        const normRole = normalizeRole(row?.role);
+        const normStatus = String(row?.status ?? "").trim().toLowerCase();
+        const isPublishedFlag =
+          typeof row?.isPublished === "boolean"
+            ? row.isPublished
+            : typeof row?.is_published === "boolean"
+              ? row.is_published
+              : true;
+        const isLive = normStatus === "active" && isPublishedFlag;
+
+        acc.total += 1;
+        if (normRole === "super_admin" || normRole === "admin" || normRole === "staff") {
+          acc.adminsAndStaff += 1;
+        }
+        if (normRole === "super_admin" || normRole === "admin") {
+          acc.adminsOnly += 1;
+        }
+        if (normRole === "staff") {
+          acc.staffOnly += 1;
+        }
+        if (normRole === "seller" || normRole === "customer" || normRole === "user") {
+          acc.sellers += 1;
+        }
+        if (isLive) {
+          acc.active += 1;
+        }
+        if (normRole === "staff" && normStatus === "pending_approval") {
+          acc.pendingApproval += 1;
+        }
+        return acc;
+      },
+      {
+        total: 0,
+        adminsAndStaff: 0,
+        adminsOnly: 0,
+        staffOnly: 0,
+        sellers: 0,
+        active: 0,
+        pendingApproval: 0,
+      }
+    );
+
     const andConditions: any[] = [];
 
-    if (role === "seller") {
+    if (rawRoleParam === "seller") {
       if (applicantUserIds.length > 0) {
         andConditions.push({
           [Op.or]: [
@@ -409,21 +471,24 @@ router.get("/", async (req, res) => {
       } else {
         andConditions.push({ role: "seller" });
       }
-    } else if (role && MANAGED_ROLE_SET.has(role)) {
-      andConditions.push({ role });
-    } else if (role) {
+    } else if (rawRoleParam === "admin_group") {
+      andConditions.push({ role: { [Op.in]: ["admin", "super_admin"] } });
+    } else if (rawRoleParam && (MANAGED_ROLE_SET.has(rawRoleParam) || rawRoleParam === "user" || rawRoleParam === "customer")) {
+      andConditions.push({ role: rawRoleParam });
+    } else if (rawRoleParam) {
       andConditions.push({ role: "__none__" });
     } else {
-      if (applicantUserIds.length > 0) {
-        andConditions.push({
-          [Op.or]: [
-            { role: { [Op.in]: [...MANAGED_ROLES] } },
-            { id: { [Op.in]: applicantUserIds } },
-          ],
-        });
-      } else {
-        andConditions.push({ role: { [Op.in]: [...MANAGED_ROLES] } });
-      }
+      andConditions.push(baseScopeWhere);
+    }
+
+    if (statusParam === "pending_approval") {
+      andConditions.push({ status: "pending_approval" });
+    } else if (statusParam === "active") {
+      andConditions.push({ status: "active", isPublished: true });
+    } else if (statusParam === "inactive") {
+      andConditions.push({
+        [Op.or]: [{ status: { [Op.ne]: "active" } }, { isPublished: false }],
+      });
     }
 
     if (q) {
@@ -484,6 +549,7 @@ router.get("/", async (req, res) => {
       page,
       limit,
       totalPages: Math.max(1, Math.ceil(count / limit)),
+      summary,
     });
   } catch (error) {
     return sendRouteError(res, error, "Failed to load staff.");
@@ -625,6 +691,12 @@ router.patch("/:id", staffImageUpload, async (req, res) => {
     const password = toOptionalText(req.body.password);
     const currentRole = normalizeRole(String(user.role ?? "staff"));
     const actorUser = (req as any).user;
+    const actorRole = normalizeRole(String(actorUser?.role ?? ""));
+    const removeAvatar = parseBooleanField(req.body.removeAvatar) === true;
+
+    if (currentRole === "super_admin" && actorRole !== "super_admin") {
+      throw fail("Only a Super Admin can modify a Super Admin account.", 403);
+    }
 
     if (name) update.name = name;
     if (email) {
@@ -692,11 +764,20 @@ router.patch("/:id", staffImageUpload, async (req, res) => {
 
     if (req.file) {
       update.avatarUrl = buildAvatarPath(req.file);
+    } else if (removeAvatar) {
+      update.avatarUrl = null;
     }
 
     const normalizedRole = roleProvided ? normalizeRole(req.body.role) : currentRole;
-    if (!isManagedRole(normalizedRole)) {
+    const isPreservedClientApplicantRole =
+      (normalizedRole === "user" || normalizedRole === "customer") &&
+      normalizedRole === currentRole;
+
+    if (!isManagedRole(normalizedRole) && !isPreservedClientApplicantRole) {
       throw fail("Unsupported account role.");
+    }
+    if (roleProvided && normalizedRole === "super_admin" && actorRole !== "super_admin") {
+      throw fail("Only a Super Admin can assign the Super Admin role.", 403);
     }
     if (
       roleProvided &&
@@ -799,6 +880,9 @@ router.delete("/:id", async (req, res) => {
     const user = await (User as any).findByPk(id);
     if (!user) return res.status(404).json({ success: false, message: "Staff record not found." });
     const actorUser = (req as any).user;
+    const actorRole = normalizeRole(String(actorUser?.role ?? ""));
+    const targetRole = normalizeRole(String(user.role ?? ""));
+
     if (
       isSelfManagedAccountAction({
         actorId: actorUser?.id,
@@ -811,7 +895,33 @@ router.delete("/:id", async (req, res) => {
         409
       );
     }
-    await user.destroy();
+    if (targetRole === "super_admin" && actorRole !== "super_admin") {
+      throw fail("Only a Super Admin can delete a Super Admin account.", 403);
+    }
+    if (targetRole === "admin" || targetRole === "super_admin") {
+      throw fail(
+        "Administrator accounts are protected from direct deletion. Deactivate the account instead.",
+        409
+      );
+    }
+
+    try {
+      await user.destroy();
+    } catch (destroyError: any) {
+      const errName = String(destroyError?.name || "");
+      const sqlCode = String(destroyError?.parent?.code || destroyError?.original?.code || "");
+      if (
+        errName === "SequelizeForeignKeyConstraintError" ||
+        sqlCode.startsWith("ER_ROW_IS_REFERENCED")
+      ) {
+        throw fail(
+          "This account is linked to existing stores, orders, or applications. Deactivate the account instead of deleting it.",
+          409
+        );
+      }
+      throw destroyError;
+    }
+
     return res.json({ success: true });
   } catch (error) {
     return sendRouteError(res, error, "Failed to delete staff.");

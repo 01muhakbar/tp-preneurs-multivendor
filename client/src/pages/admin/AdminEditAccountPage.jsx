@@ -12,9 +12,7 @@ import {
   KeyRound,
   Lock,
   Mail,
-  Pencil,
   Phone,
-  Power,
   RotateCcw,
   Save,
   ShieldAlert,
@@ -33,7 +31,6 @@ import {
   normalizePermissionKeys,
   SELLER_PERMISSION_GROUPS,
   SELLER_ROLE_PRESETS,
-  STAFF_IMAGE_UPLOAD_GUIDANCE,
 } from "../../components/admin/staff/staffAccessConfig.js";
 import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { GENERIC_ERROR } from "../../constants/uiMessages.js";
@@ -109,9 +106,11 @@ export default function AdminEditAccountPage() {
   const isId = String(i18n.language || "").toLowerCase().startsWith("id");
 
   const [form, setForm] = useState(initialForm);
+  const [baselineSnapshot, setBaselineSnapshot] = useState("");
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState("");
   const [currentAvatarUrl, setCurrentAvatarUrl] = useState("");
+  const [removeAvatar, setRemoveAvatar] = useState(false);
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [passwordConfirmVisible, setPasswordConfirmVisible] = useState(false);
   const [validationError, setValidationError] = useState("");
@@ -124,14 +123,13 @@ export default function AdminEditAccountPage() {
 
   const staff = staffQuery.data;
 
-  // Initialize form when staff data loads
   useEffect(() => {
     if (!staff) return;
 
     const normalizedRole = toRoleValue(staff.role) || "staff";
     const preset = getSellerPreset(staff.sellerRoleCode || defaultSellerPreset?.value);
 
-    setForm({
+    const nextForm = {
       name: toText(staff.name),
       email: toText(staff.email),
       phoneNumber: toText(staff.phoneNumber ?? staff.phone),
@@ -146,11 +144,14 @@ export default function AdminEditAccountPage() {
           : [],
       password: "",
       passwordConfirm: "",
-    });
+    };
 
+    setForm(nextForm);
+    setBaselineSnapshot(JSON.stringify(nextForm));
     setCurrentAvatarUrl(resolveAssetUrl(toText(staff.avatarUrl)));
     setImageFile(null);
     setImagePreview("");
+    setRemoveAvatar(false);
     setValidationError("");
   }, [staff]);
 
@@ -164,21 +165,47 @@ export default function AdminEditAccountPage() {
     toRoleValue(currentUser?.role) === "super_admin" ||
     toRoleValue(currentUser?.role) === "superadmin";
 
+  const targetIsSuperAdmin =
+    toRoleValue(staff?.role) === "super_admin" ||
+    toRoleValue(staff?.role) === "superadmin";
+
   const isEditingOwnAccount =
     Number(currentUser?.id || 0) > 0 &&
     Number(id || 0) > 0 &&
     Number(currentUser?.id) === Number(id);
 
-  const isOwnSuperAdminAccount =
-    isEditingOwnAccount &&
-    toRoleValue(currentUser?.role) === "super_admin" &&
-    toRoleValue(staff?.role) === "super_admin";
+  const isOwnSuperAdminAccount = isEditingOwnAccount && isSuperAdmin && targetIsSuperAdmin;
+  const isProtectedSuperAdminTarget = targetIsSuperAdmin && !isSuperAdmin;
+  const isClientApplicant =
+    toRoleValue(staff?.role) === "user" || toRoleValue(staff?.role) === "customer";
 
-  // Filter allowed roles based on privilege
   const allowedRoles = useMemo(() => {
-    if (isSuperAdmin) return ROLE_OPTIONS;
-    return ROLE_OPTIONS.filter((r) => r.value !== "super_admin");
-  }, [isSuperAdmin]);
+    const base = isSuperAdmin
+      ? ROLE_OPTIONS
+      : ROLE_OPTIONS.filter((r) => r.value !== "super_admin");
+    if (isClientApplicant) {
+      return [
+        {
+          value: toRoleValue(staff?.role) || "user",
+          labelEn: "Customer (Applicant)",
+          labelId: "Pelanggan (Pengaju)",
+          descEn: "Storefront customer account with store application history.",
+          descId: "Akun pelanggan storefront yang memiliki riwayat pengajuan toko.",
+        },
+        ...base,
+      ];
+    }
+    return base;
+  }, [isClientApplicant, isSuperAdmin, staff?.role]);
+
+  const isDirty = useMemo(() => {
+    if (!baselineSnapshot) return false;
+    return (
+      JSON.stringify(form) !== baselineSnapshot ||
+      Boolean(imageFile) ||
+      Boolean(removeAvatar)
+    );
+  }, [baselineSnapshot, form, imageFile, removeAvatar]);
 
   const updateMutation = useMutation({
     mutationFn: (payload) => updateStaff(id, payload),
@@ -257,6 +284,7 @@ export default function AdminEditAccountPage() {
     if (imagePreview) URL.revokeObjectURL(imagePreview);
     setImageFile(file);
     setImagePreview(URL.createObjectURL(file));
+    setRemoveAvatar(false);
     setValidationError("");
   };
 
@@ -266,9 +294,36 @@ export default function AdminEditAccountPage() {
     setImagePreview("");
   };
 
+  const handleRemoveExistingAvatar = () => {
+    handleRemoveNewImage();
+    setRemoveAvatar(true);
+    setValidationError("");
+  };
+
+  const handleCancelNavigation = (e) => {
+    if (!isDirty) return;
+    const confirmed = window.confirm(
+      isId
+        ? "Ada perubahan yang belum disimpan. Yakin ingin keluar dari halaman edit?"
+        : "You have unsaved changes. Are you sure you want to leave this page?"
+    );
+    if (!confirmed) {
+      e.preventDefault();
+    }
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     setValidationError("");
+
+    if (isProtectedSuperAdminTarget) {
+      setValidationError(
+        isId
+          ? "Hanya Super Admin yang dapat mengubah akun Super Admin."
+          : "Only a Super Admin can modify a Super Admin account."
+      );
+      return;
+    }
 
     const name = form.name.trim();
     const email = form.email.trim();
@@ -319,18 +374,18 @@ export default function AdminEditAccountPage() {
       email,
       phoneNumber: form.phoneNumber.trim() || null,
       role: form.role,
-      isActive: Boolean(form.isActive),
-      isPublished: Boolean(form.isActive),
+      isActive: isEditingOwnAccount ? true : Boolean(form.isActive),
+      isPublished: isEditingOwnAccount ? true : Boolean(form.isActive),
       sellerRoleCode: form.role === "seller" ? form.sellerRoleCode : null,
       permissionKeys: form.role === "seller" ? normalizePermissionKeys(form.permissionKeys) : [],
       ...(password ? { password } : {}),
       ...(imageFile ? { image: imageFile } : {}),
+      ...(removeAvatar && !imageFile ? { removeAvatar: true } : {}),
     };
 
     updateMutation.mutate(payload);
   };
 
-  // Loading Skeleton
   if (staffQuery.isLoading) {
     return (
       <div className="admin-edit-account-page">
@@ -342,7 +397,6 @@ export default function AdminEditAccountPage() {
     );
   }
 
-  // Error State
   if (staffQuery.isError || !staff) {
     return (
       <div className="admin-edit-account-page">
@@ -371,8 +425,39 @@ export default function AdminEditAccountPage() {
     );
   }
 
+  if (isProtectedSuperAdminTarget) {
+    return (
+      <div className="admin-edit-account-page">
+        <nav className="edit-acc-breadcrumbs" aria-label="Breadcrumb">
+          <Link to="/admin">Admin</Link>
+          <span>/</span>
+          <Link to="/admin/all-accounts">{isId ? "Semua Akun" : "All Accounts"}</Link>
+          <span>/</span>
+          <span className="active">{isId ? "Akses Dibatasi" : "Access Restricted"}</span>
+        </nav>
+
+        <div className="edit-acc-error-box">
+          <Lock size={36} className="text-amber-500" />
+          <h2>{isId ? "Akun Super Admin Dilindungi" : "Super Admin Account Protected"}</h2>
+          <p>
+            {isId
+              ? "Hanya akun dengan peran Super Admin yang diizinkan mengubah profil, peran, atau kata sandi Super Admin."
+              : "Only a Super Admin can edit profile details, role, or credentials of a Super Admin account."}
+          </p>
+          <Link to={`/admin/all-accounts/${id}`} className="edit-acc-btn edit-acc-btn--primary">
+            <ArrowLeft size={16} />
+            {isId ? "Kembali ke Detail Akun" : "Back to Account Detail"}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const staffName = staff.name || `#${staff.id}`;
-  const displayAvatar = imagePreview || currentAvatarUrl;
+  const displayAvatar = imagePreview || (removeAvatar ? "" : currentAvatarUrl);
+  const canToggleActiveStatus =
+    !isEditingOwnAccount &&
+    toRoleValue(staff?.status) !== "pending_approval";
 
   return (
     <div className="admin-edit-account-page">
@@ -380,9 +465,13 @@ export default function AdminEditAccountPage() {
       <nav className="edit-acc-breadcrumbs" aria-label="Breadcrumb">
         <Link to="/admin">Admin</Link>
         <span>/</span>
-        <Link to="/admin/all-accounts">{isId ? "Semua Akun" : "All Accounts"}</Link>
+        <Link to="/admin/all-accounts" onClick={handleCancelNavigation}>
+          {isId ? "Semua Akun" : "All Accounts"}
+        </Link>
         <span>/</span>
-        <Link to={`/admin/all-accounts/${id}`}>{staffName}</Link>
+        <Link to={`/admin/all-accounts/${id}`} onClick={handleCancelNavigation}>
+          {staffName}
+        </Link>
         <span>/</span>
         <span className="active">{isId ? "Edit Akun" : "Edit Account"}</span>
       </nav>
@@ -390,7 +479,11 @@ export default function AdminEditAccountPage() {
       {/* TOP HERO */}
       <header className="edit-acc-hero">
         <div className="edit-acc-hero-left">
-          <Link to={`/admin/all-accounts/${id}`} className="edit-acc-back-btn">
+          <Link
+            to={`/admin/all-accounts/${id}`}
+            onClick={handleCancelNavigation}
+            className="edit-acc-back-btn"
+          >
             <ArrowLeft size={16} />
           </Link>
           <div className="edit-acc-hero-text">
@@ -406,6 +499,7 @@ export default function AdminEditAccountPage() {
         <div className="edit-acc-hero-actions">
           <Link
             to={`/admin/all-accounts/${id}`}
+            onClick={handleCancelNavigation}
             className="edit-acc-btn edit-acc-btn--secondary"
           >
             {isId ? "Batal" : "Cancel"}
@@ -430,6 +524,18 @@ export default function AdminEditAccountPage() {
         </div>
       </header>
 
+      {/* SELF ACCOUNT SAFETY NOTICE */}
+      {isEditingOwnAccount && (
+        <div className="edit-acc-alert is-info">
+          <ShieldCheck size={16} />
+          <span>
+            {isId
+              ? "Anda sedang mengedit akun Anda sendiri. Status aktif dan peran Super Admin dikunci agar Anda tidak terkunci keluar sistem."
+              : "You are editing your own account. Active status and Super Admin role are locked to prevent accidental lockout."}
+          </span>
+        </div>
+      )}
+
       {/* VALIDATION ERROR BANNER */}
       {validationError && (
         <div className="edit-acc-alert is-error">
@@ -438,8 +544,8 @@ export default function AdminEditAccountPage() {
         </div>
       )}
 
-      {/* MAIN FORM */}
-      <form onSubmit={handleSubmit} className="edit-acc-form">
+      {/* MAIN FORM (autoComplete="off" prevents browser credential autofill onto target accounts) */}
+      <form onSubmit={handleSubmit} autoComplete="off" className="edit-acc-form">
         {/* CARD 1: PROFILE IMAGE */}
         <section className="edit-acc-card">
           <div className="edit-acc-card-header">
@@ -474,7 +580,15 @@ export default function AdminEditAccountPage() {
             <div className="edit-acc-avatar-controls">
               <label className="edit-acc-upload-btn">
                 <Upload size={14} />
-                <span>{displayAvatar ? (isId ? "Ganti Foto" : "Change Photo") : (isId ? "Unggah Foto" : "Upload Photo")}</span>
+                <span>
+                  {displayAvatar
+                    ? isId
+                      ? "Ganti Foto"
+                      : "Change Photo"
+                    : isId
+                      ? "Unggah Foto"
+                      : "Upload Photo"}
+                </span>
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
@@ -491,7 +605,30 @@ export default function AdminEditAccountPage() {
                   title={isId ? "Batal ganti foto" : "Cancel new photo"}
                 >
                   <RotateCcw size={14} />
-                  <span>{isId ? "Batal" : "Revert"}</span>
+                  <span>{isId ? "Batal Foto Baru" : "Revert"}</span>
+                </button>
+              )}
+
+              {!imageFile && currentAvatarUrl && !removeAvatar && (
+                <button
+                  type="button"
+                  onClick={handleRemoveExistingAvatar}
+                  className="edit-acc-remove-btn"
+                  title={isId ? "Hapus foto profil saat ini" : "Remove current photo"}
+                >
+                  <Trash2 size={14} />
+                  <span>{isId ? "Hapus Foto" : "Remove Photo"}</span>
+                </button>
+              )}
+
+              {removeAvatar && currentAvatarUrl && !imageFile && (
+                <button
+                  type="button"
+                  onClick={() => setRemoveAvatar(false)}
+                  className="edit-acc-remove-btn"
+                >
+                  <RotateCcw size={14} />
+                  <span>{isId ? "Pulihkan Foto Lama" : "Keep Existing Photo"}</span>
                 </button>
               )}
             </div>
@@ -524,6 +661,8 @@ export default function AdminEditAccountPage() {
                 <User size={15} className="edit-acc-input-icon" />
                 <input
                   type="text"
+                  name="account-full-name"
+                  autoComplete="off"
                   required
                   value={form.name}
                   onChange={(e) => handleFieldChange("name", e.target.value)}
@@ -542,6 +681,8 @@ export default function AdminEditAccountPage() {
                 <Mail size={15} className="edit-acc-input-icon" />
                 <input
                   type="email"
+                  name="account-email"
+                  autoComplete="off"
                   required
                   value={form.email}
                   onChange={(e) => handleFieldChange("email", e.target.value)}
@@ -559,6 +700,8 @@ export default function AdminEditAccountPage() {
                 <Phone size={15} className="edit-acc-input-icon" />
                 <input
                   type="tel"
+                  name="account-phone"
+                  autoComplete="off"
                   value={form.phoneNumber}
                   onChange={(e) => handleFieldChange("phoneNumber", e.target.value)}
                   placeholder="+62 812 3456 7890"
@@ -592,7 +735,15 @@ export default function AdminEditAccountPage() {
                 {isId ? "Status Akun Aktif" : "Account Active Status"}
               </span>
               <p className="edit-acc-status-desc">
-                {form.isActive
+                {isEditingOwnAccount
+                  ? isId
+                    ? "Dikunci aktif karena ini adalah akun yang sedang Anda gunakan."
+                    : "Locked active because this is your currently signed-in account."
+                  : toRoleValue(staff?.status) === "pending_approval"
+                  ? isId
+                    ? "Menunggu persetujuan admin dari daftar Semua Akun."
+                    : "Pending admin approval from the All Accounts list."
+                  : form.isActive
                   ? isId
                     ? "Akun dapat masuk dan mengakses seluruh fitur sesuai perannya."
                     : "Account can sign in and perform workspace actions."
@@ -604,9 +755,19 @@ export default function AdminEditAccountPage() {
 
             <button
               type="button"
-              onClick={() => handleFieldChange("isActive", !form.isActive)}
+              disabled={!canToggleActiveStatus}
+              onClick={() => canToggleActiveStatus && handleFieldChange("isActive", !form.isActive)}
               className={`staff-toggle-switch ${form.isActive ? "is-on" : "is-off"}`}
-              title={isId ? "Ubah status aktif" : "Toggle active state"}
+              style={!canToggleActiveStatus ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
+              title={
+                isEditingOwnAccount
+                  ? isId
+                    ? "Anda tidak dapat menonaktifkan akun sendiri"
+                    : "You cannot deactivate your own account"
+                  : isId
+                  ? "Ubah status aktif"
+                  : "Toggle active state"
+              }
             >
               <span className="staff-toggle-knob" />
             </button>
@@ -717,8 +878,8 @@ export default function AdminEditAccountPage() {
               <h2>{isId ? "Keamanan & Kata Sandi" : "Security & Password"}</h2>
               <p className="edit-acc-card-desc">
                 {isId
-                  ? "Kosongkan kolom jika Anda tidak ingin mengubah kata sandi akun saat ini."
-                  : "Leave password fields empty to keep existing password."}
+                  ? "Kosongkan kedua kolom jika Anda tidak ingin mengubah kata sandi akun ini."
+                  : "Leave both password fields empty to keep the existing password."}
               </p>
             </div>
           </div>
@@ -732,6 +893,8 @@ export default function AdminEditAccountPage() {
                 <Lock size={15} className="edit-acc-input-icon" />
                 <input
                   type={passwordVisible ? "text" : "password"}
+                  name="new-account-password"
+                  autoComplete="new-password"
                   value={form.password}
                   onChange={(e) => handleFieldChange("password", e.target.value)}
                   placeholder={
@@ -764,6 +927,8 @@ export default function AdminEditAccountPage() {
                 <Lock size={15} className="edit-acc-input-icon" />
                 <input
                   type={passwordConfirmVisible ? "text" : "password"}
+                  name="confirm-account-password"
+                  autoComplete="new-password"
                   value={form.passwordConfirm}
                   onChange={(e) => handleFieldChange("passwordConfirm", e.target.value)}
                   placeholder={
@@ -788,6 +953,7 @@ export default function AdminEditAccountPage() {
         <div className="edit-acc-bottom-bar">
           <Link
             to={`/admin/all-accounts/${id}`}
+            onClick={handleCancelNavigation}
             className="edit-acc-btn edit-acc-btn--secondary"
           >
             {isId ? "Batal" : "Cancel"}

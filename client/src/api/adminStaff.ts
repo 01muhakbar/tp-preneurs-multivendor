@@ -33,12 +33,23 @@ export interface StaffItem {
   updatedAt: string; // ISO
 }
 
+export interface StaffSummaryCounts {
+  total: number;
+  adminsAndStaff: number;
+  adminsOnly: number;
+  staffOnly: number;
+  sellers: number;
+  active: number;
+  pendingApproval: number;
+}
+
 export interface StaffListResponse {
   rows: StaffItem[];
   count: number;
   page: number;
   limit: number;
   totalPages: number;
+  summary?: StaffSummaryCounts;
 }
 
 export interface StaffQuery {
@@ -46,6 +57,7 @@ export interface StaffQuery {
   limit?: number;
   q?: string;
   role?: StaffRole | "";
+  status?: string;
   sortBy?: "createdAt" | "name" | "email" | "role";
   sort?: "ASC" | "DESC";
 }
@@ -62,6 +74,7 @@ export interface StaffMutationPayload {
   isPublished?: boolean;
   password?: string;
   image?: File | null;
+  removeAvatar?: boolean;
 }
 
 export interface CreateStaffPayload {
@@ -105,6 +118,9 @@ function buildStaffFormData(payload: Partial<StaffMutationPayload>) {
   }
   if (payload.password) formData.append("password", payload.password);
   if (payload.image instanceof File) formData.append("image", payload.image);
+  if (hasOwn(payload, "removeAvatar") && typeof payload.removeAvatar === "boolean") {
+    formData.append("removeAvatar", String(payload.removeAvatar));
+  }
   return formData;
 }
 
