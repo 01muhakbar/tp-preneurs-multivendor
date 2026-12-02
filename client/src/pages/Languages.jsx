@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import {
   Plus,
   Search,
@@ -7,6 +8,12 @@ import {
   Trash2,
   ChevronDown,
   X,
+  Star,
+  Globe,
+  ShieldAlert,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
 } from "lucide-react";
 import {
   fetchAdminLanguages,
@@ -14,33 +21,23 @@ import {
   updateAdminLanguage,
   deleteAdminLanguage,
   bulkDeleteAdminLanguages,
+  bulkActionAdminLanguages,
 } from "../lib/adminApi.js";
+import { useAuth } from "../auth/useAuth.js";
+import { can } from "../constants/permissions.js";
+import "./admin/admin-languages.css";
 
-const btnBase =
-  "inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3.5 text-sm font-semibold leading-none transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-1";
-const btnOutline = `${btnBase} border border-slate-200 bg-white text-slate-700 hover:border-slate-300 focus-visible:ring-slate-300`;
-const btnGreen = `${btnBase} bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:ring-emerald-300`;
-const btnDanger = `${btnBase} bg-rose-600 text-white hover:bg-rose-700 focus-visible:ring-rose-300`;
-const inputBase =
-  "h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 transition focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100";
-const tableHeadCell =
-  "px-4 py-3.5 text-xs font-semibold uppercase tracking-wider text-slate-500";
-const tableCell = "px-4 py-3 align-middle text-sm text-slate-700";
+const UI_READY_LOCALES = new Set(["id", "en"]);
 
 const LANGUAGE_PRESETS = [
-  { name: "English", displayName: "English", isoCode: "en", flag: "US" },
-  { name: "Arabic", displayName: "Arabic", isoCode: "ar", flag: "SA" },
-  { name: "German", displayName: "German", isoCode: "de", flag: "DE" },
-  { name: "French", displayName: "French", isoCode: "fr", flag: "FR" },
-  { name: "Urdu", displayName: "Urdu", isoCode: "ur", flag: "PK" },
-  { name: "Bengali", displayName: "Bengali", isoCode: "bn", flag: "BD" },
-  { name: "Hindi", displayName: "Hindi", isoCode: "hi", flag: "IN" },
-  {
-    name: "Indonesian",
-    displayName: "Bahasa Indonesia",
-    isoCode: "id",
-    flag: "ID",
-  },
+  { name: "English", displayName: "English", isoCode: "en", flag: "US", direction: "ltr" },
+  { name: "Indonesian", displayName: "Bahasa Indonesia", isoCode: "id", flag: "ID", direction: "ltr" },
+  { name: "Arabic", displayName: "Arabic", isoCode: "ar", flag: "SA", direction: "rtl" },
+  { name: "German", displayName: "German", isoCode: "de", flag: "DE", direction: "ltr" },
+  { name: "French", displayName: "French", isoCode: "fr", flag: "FR", direction: "ltr" },
+  { name: "Urdu", displayName: "Urdu", isoCode: "ur", flag: "PK", direction: "rtl" },
+  { name: "Bengali", displayName: "Bengali", isoCode: "bn", flag: "BD", direction: "ltr" },
+  { name: "Hindi", displayName: "Hindi", isoCode: "hi", flag: "IN", direction: "ltr" },
 ];
 
 const defaultForm = {
@@ -48,7 +45,9 @@ const defaultForm = {
   name: "",
   isoCode: "",
   flag: "",
+  direction: "ltr",
   published: true,
+  isDefault: false,
 };
 
 const normalizeLanguage = (item) => ({
@@ -57,6 +56,8 @@ const normalizeLanguage = (item) => ({
   isoCode: String(item?.isoCode || "").toLowerCase(),
   flag: item?.flag == null ? "" : String(item.flag).toUpperCase(),
   published: Boolean(item?.published),
+  isDefault: Boolean(item?.isDefault),
+  direction: String(item?.direction || "").toLowerCase() === "rtl" ? "rtl" : "ltr",
   createdAt: item?.createdAt || null,
   updatedAt: item?.updatedAt || null,
 });
@@ -65,12 +66,19 @@ const toPayload = (form) => ({
   name: String(form.name || "").trim(),
   isoCode: String(form.isoCode || "").trim().toLowerCase(),
   flag: String(form.flag || "").trim().toUpperCase(),
-  published: Boolean(form.published),
+  direction: form.direction === "rtl" ? "rtl" : "ltr",
+  published: form.isDefault ? true : Boolean(form.published),
+  isDefault: Boolean(form.isDefault),
 });
 
 export default function LanguagesPage() {
+  const { t } = useTranslation("admin");
+  const { user } = useAuth();
+  const canManageLanguages = can(user, "SETTINGS_MANAGE");
+
   const queryClient = useQueryClient();
   const presetMenuRef = useRef(null);
+
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState(() => new Set());
@@ -78,13 +86,20 @@ export default function LanguagesPage() {
   const [feedback, setFeedback] = useState(null);
   const [formError, setFormError] = useState("");
   const [pendingToggleId, setPendingToggleId] = useState(null);
+  const [pendingDefaultId, setPendingDefaultId] = useState(null);
+
   const [drawer, setDrawer] = useState({
     open: false,
     mode: "add",
     languageId: null,
+    initialIsoCode: "",
+    wasDefault: false,
+    initialSnapshot: "",
   });
   const [form, setForm] = useState(defaultForm);
   const [presetMenuOpen, setPresetMenuOpen] = useState(false);
+
+  const [confirmState, setConfirmState] = useState(null);
 
   useEffect(() => {
     const timeout = setTimeout(() => {
@@ -93,29 +108,65 @@ export default function LanguagesPage() {
     return () => clearTimeout(timeout);
   }, [searchInput]);
 
+  useEffect(() => {
+    if (!feedback) return undefined;
+    const timer = setTimeout(() => setFeedback(null), 5000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+
   const languagesQuery = useQuery({
     queryKey: ["admin-languages", search],
-    queryFn: () => fetchAdminLanguages({ search }),
+    queryFn: () => fetchAdminLanguages(search ? { search } : {}),
   });
 
-  const languages = useMemo(
-    () => (languagesQuery.data?.data || []).map(normalizeLanguage),
-    [languagesQuery.data]
+  // Always know full list of existing ISO codes to mark registered presets accurately
+  const allLanguagesQuery = useQuery({
+    queryKey: ["admin-languages-all"],
+    queryFn: () => fetchAdminLanguages({}),
+  });
+
+  const languages = useMemo(() => {
+    const raw = Array.isArray(languagesQuery.data?.data) ? languagesQuery.data.data : [];
+    return raw.map(normalizeLanguage);
+  }, [languagesQuery.data]);
+
+  const allLanguages = useMemo(() => {
+    const raw = Array.isArray(allLanguagesQuery.data?.data)
+      ? allLanguagesQuery.data.data
+      : languages;
+    return raw.map(normalizeLanguage);
+  }, [allLanguagesQuery.data, languages]);
+
+  const existingIsoSet = useMemo(
+    () => new Set(allLanguages.map((item) => item.isoCode)),
+    [allLanguages]
   );
 
-  useEffect(() => {
-    const existing = new Set(languages.map((item) => item.id));
-    setSelectedIds((prev) => {
-      const next = new Set();
-      prev.forEach((id) => {
-        if (existing.has(id)) next.add(id);
-      });
-      return next;
-    });
-  }, [languages]);
+  const summary = useMemo(() => {
+    const publishedCount = allLanguages.filter((l) => l.published).length;
+    const defaultLang = allLanguages.find((l) => l.isDefault) || null;
+    return {
+      total: allLanguages.length,
+      published: publishedCount,
+      defaultName: defaultLang?.name || "-",
+    };
+  }, [allLanguages]);
+
+  const allSelected =
+    languages.length > 0 && languages.every((item) => selectedIds.has(item.id));
+
+  const invalidateAllLanguageQueries = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["admin-languages"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin-languages-all"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin-navbar-languages"] }),
+      queryClient.invalidateQueries({ queryKey: ["store-navbar-languages"] }),
+      queryClient.invalidateQueries({ queryKey: ["seller-navbar-languages"] }),
+    ]);
+  };
 
   const createMutation = useMutation({
-    mutationFn: createAdminLanguage,
+    mutationFn: (payload) => createAdminLanguage(payload),
   });
 
   const updateMutation = useMutation({
@@ -123,68 +174,106 @@ export default function LanguagesPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: deleteAdminLanguage,
+    mutationFn: (id) => deleteAdminLanguage(id),
   });
 
-  const bulkDeleteMutation = useMutation({
-    mutationFn: bulkDeleteAdminLanguages,
+  const bulkActionMutation = useMutation({
+    mutationFn: ({ ids, action }) =>
+      action === "delete"
+        ? bulkDeleteAdminLanguages(ids)
+        : bulkActionAdminLanguages({ ids, action }),
   });
 
-  const togglePublishedMutation = useMutation({
-    mutationFn: ({ id, published }) => updateAdminLanguage(id, { published }),
-  });
+  const isDrawerDirty = useMemo(() => {
+    if (!drawer.open) return false;
+    return JSON.stringify(toPayload(form)) !== drawer.initialSnapshot;
+  }, [drawer.open, drawer.initialSnapshot, form]);
 
-  const allSelected =
-    languages.length > 0 && languages.every((item) => selectedIds.has(item.id));
-
-  const closeDrawer = () => {
-    setDrawer({ open: false, mode: "add", languageId: null });
+  const resetAndCloseDrawer = () => {
+    setDrawer({
+      open: false,
+      mode: "add",
+      languageId: null,
+      initialIsoCode: "",
+      wasDefault: false,
+      initialSnapshot: "",
+    });
     setForm(defaultForm);
     setFormError("");
     setPresetMenuOpen(false);
   };
 
-  useEffect(() => {
-    if (!drawer.open) return undefined;
-    const prevOverflow = document.body.style.overflow;
-    const onKeyDown = (event) => {
-      if (event.key === "Escape") closeDrawer();
-    };
-    document.body.style.overflow = "hidden";
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [drawer.open]);
+  const requestCloseDrawer = () => {
+    if (isDrawerDirty) {
+      setConfirmState({
+        type: "unsaved",
+        title: t("languages.confirm.unsavedTitle"),
+        message: t("languages.confirm.unsavedMessage"),
+        confirmLabel: t("languages.confirm.unsavedLeave"),
+        cancelLabel: t("languages.confirm.unsavedStay"),
+        danger: true,
+        onConfirm: () => {
+          setConfirmState(null);
+          resetAndCloseDrawer();
+        },
+      });
+      return;
+    }
+    resetAndCloseDrawer();
+  };
 
   const openAddDrawer = () => {
+    if (!canManageLanguages) return;
     setFeedback(null);
     setFormError("");
     setPresetMenuOpen(false);
-    setForm({
-      ...defaultForm,
-      selectedPreset: "id",
-      name: "Indonesian",
-      isoCode: "id",
-      flag: "ID",
-      published: true,
+    // Pick the first preset not yet added so admin never hits immediate 409 conflict
+    const firstAvailable = LANGUAGE_PRESETS.find((preset) => !existingIsoSet.has(preset.isoCode));
+    const nextForm = firstAvailable
+      ? {
+          selectedPreset: firstAvailable.isoCode,
+          name: firstAvailable.name,
+          isoCode: firstAvailable.isoCode,
+          flag: firstAvailable.flag,
+          direction: firstAvailable.direction || "ltr",
+          published: true,
+          isDefault: allLanguages.length === 0,
+        }
+      : { ...defaultForm, isDefault: allLanguages.length === 0 };
+    setForm(nextForm);
+    setDrawer({
+      open: true,
+      mode: "add",
+      languageId: null,
+      initialIsoCode: "",
+      wasDefault: false,
+      initialSnapshot: JSON.stringify(toPayload(nextForm)),
     });
-    setDrawer({ open: true, mode: "add", languageId: null });
   };
 
   const openEditDrawer = (language) => {
+    if (!canManageLanguages) return;
     setFeedback(null);
     setFormError("");
     setPresetMenuOpen(false);
-    setForm({
+    const nextForm = {
       selectedPreset: language.isoCode,
       name: language.name,
       isoCode: language.isoCode,
       flag: language.flag || "",
+      direction: language.direction || "ltr",
       published: Boolean(language.published),
+      isDefault: Boolean(language.isDefault),
+    };
+    setForm(nextForm);
+    setDrawer({
+      open: true,
+      mode: "edit",
+      languageId: language.id,
+      initialIsoCode: language.isoCode,
+      wasDefault: Boolean(language.isDefault),
+      initialSnapshot: JSON.stringify(toPayload(nextForm)),
     });
-    setDrawer({ open: true, mode: "edit", languageId: language.id });
   };
 
   const handleSelectAll = () => {
@@ -205,88 +294,156 @@ export default function LanguagesPage() {
 
   const handlePresetChange = (isoCode) => {
     const preset = LANGUAGE_PRESETS.find((item) => item.isoCode === isoCode);
-    setForm((prev) => {
-      if (!preset) return { ...prev, selectedPreset: "" };
-      return {
-        ...prev,
-        selectedPreset: isoCode,
-        name: preset.name,
-        isoCode: preset.isoCode,
-        flag: preset.flag,
-      };
-    });
+    if (!preset) {
+      setPresetMenuOpen(false);
+      return;
+    }
+    setForm((prev) => ({
+      ...prev,
+      selectedPreset: preset.isoCode,
+      name: preset.name,
+      isoCode: preset.isoCode,
+      flag: preset.flag,
+      direction: preset.direction || "ltr",
+    }));
+    setFormError("");
     setPresetMenuOpen(false);
   };
 
   const selectedPreset = LANGUAGE_PRESETS.find(
     (item) => item.isoCode === form.selectedPreset
   );
-  const selectedPresetLabel = selectedPreset
-    ? `${selectedPreset.flag} ${selectedPreset.displayName} (${selectedPreset.isoCode})`
-    : "Select a language";
 
-  const invalidateList = () =>
-    queryClient.invalidateQueries({ queryKey: ["admin-languages"] });
+  const selectedPresetLabel = selectedPreset
+    ? `${selectedPreset.flag} — ${selectedPreset.displayName} (${selectedPreset.isoCode})`
+    : t("languages.drawer.selectPresetPlaceholder");
 
   const handleDeleteOne = (language) => {
-    if (!window.confirm(`Delete language "${language.name}"?`)) return;
-    setFeedback(null);
-    deleteMutation.mutate(language.id, {
-      onSuccess: async () => {
-        await invalidateList();
-        setSelectedIds((prev) => {
-          const next = new Set(prev);
-          next.delete(language.id);
-          return next;
-        });
-      },
-      onError: (error) => {
-        setFeedback({
-          type: "error",
-          message:
-            error?.response?.data?.message ||
-            error?.message ||
-            "Failed to delete language.",
-        });
-      },
-    });
-  };
-
-  const executeBulkDelete = () => {
-    if (selectedIds.size === 0) return;
-    if (!window.confirm(`Delete ${selectedIds.size} selected languages?`)) return;
-    setFeedback(null);
-    bulkDeleteMutation.mutate(Array.from(selectedIds), {
-      onSuccess: async () => {
-        setSelectedIds(new Set());
-        setBulkAction("");
-        await invalidateList();
-      },
-      onError: (error) => {
-        setFeedback({
-          type: "error",
-          message:
-            error?.response?.data?.message ||
-            error?.message ||
-            "Bulk delete failed.",
+    if (!canManageLanguages) return;
+    setConfirmState({
+      type: "delete-one",
+      title: t("languages.confirm.deleteOneTitle"),
+      message: t("languages.confirm.deleteOneMessage", {
+        name: language.name,
+        isoCode: language.isoCode.toUpperCase(),
+      }),
+      confirmLabel: t("languages.confirm.deleteConfirmBtn"),
+      cancelLabel: t("languages.confirm.cancel"),
+      danger: true,
+      onConfirm: () => {
+        setConfirmState(null);
+        setFeedback(null);
+        deleteMutation.mutate(language.id, {
+          onSuccess: async () => {
+            await invalidateAllLanguageQueries();
+            setSelectedIds((prev) => {
+              const next = new Set(prev);
+              next.delete(language.id);
+              return next;
+            });
+            setFeedback({
+              type: "success",
+              message: t("languages.feedback.deleted", { name: language.name }),
+            });
+          },
+          onError: (error) => {
+            setFeedback({
+              type: "error",
+              message:
+                error?.response?.data?.message ||
+                error?.message ||
+                t("languages.errors.deleteFailed"),
+            });
+          },
         });
       },
     });
   };
 
-  const handleBulkAction = () => {
-    if (bulkAction !== "delete") return;
-    executeBulkDelete();
+  const runBulkAction = (actionType) => {
+    if (!canManageLanguages || selectedIds.size === 0 || !actionType) return;
+    const ids = Array.from(selectedIds);
+    const count = ids.length;
+
+    const modalConfig =
+      actionType === "delete"
+        ? {
+            title: t("languages.confirm.bulkDeleteTitle", { count }),
+            message: t("languages.confirm.bulkDeleteMessage"),
+            confirmLabel: t("languages.confirm.deleteConfirmBtn"),
+            danger: true,
+            successKey: "languages.feedback.bulkDeleted",
+          }
+        : actionType === "publish"
+          ? {
+              title: t("languages.confirm.bulkPublishTitle", { count }),
+              message: t("languages.confirm.bulkPublishMessage"),
+              confirmLabel: t("languages.confirm.proceed"),
+              danger: false,
+              successKey: "languages.feedback.bulkPublished",
+            }
+          : {
+              title: t("languages.confirm.bulkUnpublishTitle", { count }),
+              message: t("languages.confirm.bulkUnpublishMessage"),
+              confirmLabel: t("languages.confirm.proceed"),
+              danger: false,
+              successKey: "languages.feedback.bulkUnpublished",
+            };
+
+    setConfirmState({
+      type: `bulk-${actionType}`,
+      title: modalConfig.title,
+      message: modalConfig.message,
+      confirmLabel: modalConfig.confirmLabel,
+      cancelLabel: t("languages.confirm.cancel"),
+      danger: modalConfig.danger,
+      onConfirm: () => {
+        setConfirmState(null);
+        setFeedback(null);
+        bulkActionMutation.mutate(
+          { ids, action: actionType },
+          {
+            onSuccess: async (res) => {
+              setSelectedIds(new Set());
+              setBulkAction("");
+              await invalidateAllLanguageQueries();
+              setFeedback({
+                type: "success",
+                message: t(modalConfig.successKey, {
+                  count: Number(res?.affected ?? count),
+                }),
+              });
+            },
+            onError: (error) => {
+              setFeedback({
+                type: "error",
+                message:
+                  error?.response?.data?.message ||
+                  error?.message ||
+                  t("languages.errors.bulkFailed"),
+              });
+            },
+          }
+        );
+      },
+    });
   };
 
   const handleTogglePublished = (language) => {
+    if (!canManageLanguages || language.isDefault) return;
     setPendingToggleId(language.id);
     setFeedback(null);
-    togglePublishedMutation.mutate(
-      { id: language.id, published: !language.published },
+    updateMutation.mutate(
+      { id: language.id, payload: { published: !language.published } },
       {
         onSuccess: async () => {
-          await invalidateList();
+          await invalidateAllLanguageQueries();
+          setFeedback({
+            type: "success",
+            message: !language.published
+              ? t("languages.feedback.publishedOn", { name: language.name })
+              : t("languages.feedback.publishedOff", { name: language.name }),
+          });
         },
         onError: (error) => {
           setFeedback({
@@ -294,11 +451,41 @@ export default function LanguagesPage() {
             message:
               error?.response?.data?.message ||
               error?.message ||
-              "Failed to update published status.",
+              t("languages.errors.toggleFailed"),
           });
         },
         onSettled: () => {
           setPendingToggleId(null);
+        },
+      }
+    );
+  };
+
+  const handleSetDefault = (language) => {
+    if (!canManageLanguages || language.isDefault) return;
+    setPendingDefaultId(language.id);
+    setFeedback(null);
+    updateMutation.mutate(
+      { id: language.id, payload: { isDefault: true, published: true } },
+      {
+        onSuccess: async () => {
+          await invalidateAllLanguageQueries();
+          setFeedback({
+            type: "success",
+            message: t("languages.feedback.defaultUpdated", { name: language.name }),
+          });
+        },
+        onError: (error) => {
+          setFeedback({
+            type: "error",
+            message:
+              error?.response?.data?.message ||
+              error?.message ||
+              t("languages.errors.defaultFailed"),
+          });
+        },
+        onSettled: () => {
+          setPendingDefaultId(null);
         },
       }
     );
@@ -310,25 +497,33 @@ export default function LanguagesPage() {
     const payload = toPayload(form);
 
     if (!payload.name) {
-      setFormError("Name is required.");
+      setFormError(t("languages.errors.nameRequired"));
       return;
     }
     if (!payload.isoCode) {
-      setFormError("ISO code is required.");
+      setFormError(t("languages.errors.isoRequired"));
+      return;
+    }
+    if (!/^[a-z0-9-]{2,10}$/.test(payload.isoCode)) {
+      setFormError(t("languages.errors.isoFormat"));
       return;
     }
 
     if (drawer.mode === "add") {
       createMutation.mutate(payload, {
         onSuccess: async () => {
-          await invalidateList();
-          closeDrawer();
+          await invalidateAllLanguageQueries();
+          resetAndCloseDrawer();
+          setFeedback({
+            type: "success",
+            message: t("languages.feedback.created", { name: payload.name }),
+          });
         },
         onError: (error) => {
           setFormError(
             error?.response?.data?.message ||
               error?.message ||
-              "Failed to create language."
+              t("languages.errors.createFailed")
           );
         },
       });
@@ -339,14 +534,18 @@ export default function LanguagesPage() {
       { id: drawer.languageId, payload },
       {
         onSuccess: async () => {
-          await invalidateList();
-          closeDrawer();
+          await invalidateAllLanguageQueries();
+          resetAndCloseDrawer();
+          setFeedback({
+            type: "success",
+            message: t("languages.feedback.updated", { name: payload.name }),
+          });
         },
         onError: (error) => {
           setFormError(
             error?.response?.data?.message ||
               error?.message ||
-              "Failed to update language."
+              t("languages.errors.updateFailed")
           );
         },
       }
@@ -367,353 +566,712 @@ export default function LanguagesPage() {
     return () => document.removeEventListener("mousedown", onMouseDown);
   }, [presetMenuOpen]);
 
+  const renderCoverageBadge = (isoCode) => {
+    const isUiReady = UI_READY_LOCALES.has(isoCode);
+    return (
+      <span className={`alang26-coverage-pill ${isUiReady ? "is-ready" : "is-fallback"}`}>
+        {isUiReady
+          ? t("languages.coverage.uiReady")
+          : t("languages.coverage.contentFallback")}
+      </span>
+    );
+  };
+
+  const renderPublishedSwitch = (language) => {
+    const lockedByDefault = language.isDefault;
+    const disabled =
+      !canManageLanguages ||
+      lockedByDefault ||
+      pendingToggleId === language.id ||
+      updateMutation.isPending;
+
+    return (
+      <button
+        type="button"
+        onClick={() => handleTogglePublished(language)}
+        disabled={disabled}
+        title={
+          !canManageLanguages
+            ? t("languages.noPermissionHint")
+            : lockedByDefault
+              ? t("languages.lockedDefaultHint")
+              : t("languages.actions.toggle")
+        }
+        className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
+          language.published
+            ? "bg-emerald-500 ring-1 ring-emerald-500"
+            : "bg-slate-400 ring-1 ring-slate-400"
+        } disabled:cursor-not-allowed disabled:opacity-55`}
+        aria-label={t("languages.actions.toggle")}
+      >
+        <span
+          className={`inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow transition ${
+            language.published ? "translate-x-[22px]" : "translate-x-1"
+          }`}
+        />
+      </button>
+    );
+  };
+
+  const renderDefaultControl = (language) => {
+    if (language.isDefault) {
+      return (
+        <span className="alang26-default-badge">
+          <Star size={12} fill="currentColor" />
+          <span>{t("languages.defaultBadge")}</span>
+        </span>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        className="alang26-set-default-btn"
+        disabled={!canManageLanguages || pendingDefaultId === language.id || updateMutation.isPending}
+        title={!canManageLanguages ? t("languages.noPermissionHint") : t("languages.setDefault")}
+        onClick={() => handleSetDefault(language)}
+      >
+        {t("languages.setDefault")}
+      </button>
+    );
+  };
+
   return (
-    <div className="mx-auto w-full max-w-[1120px] space-y-5 px-1 sm:px-2">
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-        <div>
-          <h1 className="text-[26px] font-semibold text-slate-900">Languages</h1>
+    <div className="alang26-root">
+      {/* Header Bar */}
+      <div className="alang26-header">
+        <div className="alang26-title-group">
+          <h1 className="alang26-title">{t("languages.title")}</h1>
+          <p className="alang26-subtitle">{t("languages.subtitle")}</p>
+          <div className="alang26-summary-pills">
+            <span className="alang26-summary-pill">
+              <Globe size={12} />
+              <span>{t("languages.summaryTotal", { count: summary.total })}</span>
+            </span>
+            <span className="alang26-summary-pill is-green">
+              <span>{t("languages.summaryPublished", { count: summary.published })}</span>
+            </span>
+            <span className="alang26-summary-pill is-primary">
+              <Star size={12} />
+              <span>{t("languages.summaryDefault", { name: summary.defaultName })}</span>
+            </span>
+          </div>
         </div>
 
-        <div className="flex w-full min-w-0 flex-wrap items-center justify-start gap-2 gap-y-2 xl:w-auto xl:max-w-[70%] xl:justify-end">
-          <div className="relative shrink-0">
-            <select
-              value={bulkAction}
-              onChange={(event) => setBulkAction(event.target.value)}
-              className={`${inputBase} w-[154px] appearance-none pr-8`}
-            >
-              <option value="">Bulk Action</option>
-              <option value="delete">Delete Selected</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <div className="alang26-header-actions">
+          <div className="alang26-bulk-wrap">
+            <div className="relative">
+              <select
+                value={bulkAction}
+                disabled={!canManageLanguages || selectedIds.size === 0 || bulkActionMutation.isPending}
+                onChange={(event) => setBulkAction(event.target.value)}
+                className="alang26-select"
+                aria-label={t("languages.bulk.placeholderIdle")}
+              >
+                <option value="">
+                  {selectedIds.size > 0
+                    ? t("languages.bulk.placeholder", { count: selectedIds.size })
+                    : t("languages.bulk.placeholderIdle")}
+                </option>
+                <option value="publish">{t("languages.bulk.publish")}</option>
+                <option value="unpublish">{t("languages.bulk.unpublish")}</option>
+                <option value="delete">{t("languages.bulk.delete")}</option>
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            </div>
+
+            {bulkAction ? (
+              <button
+                type="button"
+                onClick={() => runBulkAction(bulkAction)}
+                disabled={!canManageLanguages || selectedIds.size === 0 || bulkActionMutation.isPending}
+                className="alang26-btn alang26-btn-outline"
+              >
+                {t("languages.bulk.apply")}
+              </button>
+            ) : null}
           </div>
 
-          <button
-            type="button"
-            onClick={executeBulkDelete}
-            disabled={selectedIds.size === 0 || bulkDeleteMutation.isPending}
-            className={`${btnDanger} min-w-[108px] disabled:cursor-not-allowed disabled:bg-rose-300`}
-          >
-            <Trash2 className="h-4 w-4" />
-            Delete
-          </button>
+          {selectedIds.size > 0 ? (
+            <button
+              type="button"
+              onClick={() => runBulkAction("delete")}
+              disabled={!canManageLanguages || bulkActionMutation.isPending}
+              className="alang26-btn alang26-btn-danger"
+            >
+              <Trash2 size={15} />
+              <span>{t("languages.bulk.deleteSelectedBtn", { count: selectedIds.size })}</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
             onClick={openAddDrawer}
-            className={`${btnGreen} min-w-[128px]`}
+            disabled={!canManageLanguages}
+            title={!canManageLanguages ? t("languages.noPermissionHint") : undefined}
+            className="alang26-btn alang26-btn-primary"
           >
-            <Plus className="h-4 w-4" />
-            Add language
+            <Plus size={16} />
+            <span>{t("languages.addLanguage")}</span>
           </button>
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-        <div className="relative">
+      {/* Role Guard Notice */}
+      {!canManageLanguages ? (
+        <div className="alang26-readonly-banner">
+          <ShieldAlert size={18} />
+          <span>{t("languages.readOnlyNotice")}</span>
+        </div>
+      ) : null}
+
+      {/* Feedback Banner */}
+      {feedback ? (
+        <div
+          className={`alang26-feedback ${
+            feedback.type === "error" ? "is-error" : "is-success"
+          }`}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {feedback.type === "error" ? (
+              <AlertTriangle size={16} />
+            ) : (
+              <CheckCircle2 size={16} />
+            )}
+            <span>{feedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer" }}
+          >
+            <X size={15} />
+          </button>
+        </div>
+      ) : null}
+
+      {/* Search Card */}
+      <div className="alang26-search-card">
+        <div className="alang26-search-wrap">
+          <Search size={16} className="alang26-search-icon" />
           <input
-            type="search"
+            type="text"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="Search by country name and iso code, language code"
-            className={`${inputBase} pr-10`}
+            placeholder={t("languages.searchPlaceholder")}
+            className="alang26-search-input"
           />
-          <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          {searchInput ? (
+            <button
+              type="button"
+              className="alang26-search-clear"
+              onClick={() => {
+                setSearchInput("");
+                setSearch("");
+              }}
+              aria-label={t("languages.clearSearch")}
+            >
+              <X size={15} />
+            </button>
+          ) : null}
         </div>
-
-        {feedback ? (
-          <p
-            className={`mt-3 text-xs ${
-              feedback.type === "error" ? "text-rose-500" : "text-emerald-600"
-            }`}
-          >
-            {feedback.message}
-          </p>
-        ) : null}
       </div>
 
+      {/* Content */}
       {languagesQuery.isLoading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-          Loading languages...
+        <div className="alang26-table-card" style={{ padding: 28, textAlign: "center" }}>
+          <RefreshCw size={20} style={{ display: "inline", marginBottom: 8 }} className="animate-spin" />
+          <div style={{ fontSize: 13.5, opacity: 0.75 }}>{t("languages.states.loading")}</div>
         </div>
       ) : languagesQuery.isError ? (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-600">
-          {languagesQuery.error?.response?.data?.message ||
-            "Failed to load languages."}
+        <div className="alang26-table-card" style={{ padding: 28, textAlign: "center" }}>
+          <AlertTriangle size={24} color="#ef4444" style={{ display: "inline", marginBottom: 8 }} />
+          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>
+            {languagesQuery.error?.response?.data?.message || t("languages.states.loadError")}
+          </div>
+          <button
+            type="button"
+            className="alang26-btn alang26-btn-outline"
+            onClick={() => languagesQuery.refetch()}
+          >
+            <RefreshCw size={14} />
+            <span>{t("languages.states.retry")}</span>
+          </button>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="bg-slate-50/90">
+        <div className="alang26-table-card">
+          {/* Desktop Table */}
+          <div className="alang26-table-responsive">
+            <table className="alang26-table">
+              <thead>
                 <tr>
-                  <th className={`${tableHeadCell} w-[4%]`}>
+                  <th style={{ width: 44 }}>
                     <input
                       type="checkbox"
-                      aria-label="Select all languages"
+                      aria-label={t("languages.columns.selectAll")}
                       checked={allSelected}
+                      disabled={!canManageLanguages || languages.length === 0}
                       onChange={handleSelectAll}
-                      className="h-4 w-4 cursor-pointer rounded border-slate-300 text-emerald-600 focus:ring-emerald-300"
+                      className="h-4 w-4 cursor-pointer rounded border-slate-400 text-emerald-600 focus:ring-emerald-400"
                     />
                   </th>
-                  <th className={`${tableHeadCell} w-[32%]`}>Name</th>
-                  <th className={`${tableHeadCell} w-[16%]`}>ISO Code</th>
-                  <th className={`${tableHeadCell} w-[12%]`}>Flag</th>
-                  <th className={`${tableHeadCell} w-[16%] text-center`}>Published</th>
-                  <th className={`${tableHeadCell} w-[20%] text-center`}>Actions</th>
+                  <th>{t("languages.columns.name")}</th>
+                  <th>{t("languages.columns.isoCode")}</th>
+                  <th>{t("languages.columns.flag")}</th>
+                  <th>{t("languages.columns.coverage")}</th>
+                  <th style={{ textAlign: "center" }}>{t("languages.columns.default")}</th>
+                  <th style={{ textAlign: "center" }}>{t("languages.columns.published")}</th>
+                  <th style={{ textAlign: "center" }}>{t("languages.columns.actions")}</th>
                 </tr>
               </thead>
               <tbody>
                 {languages.length === 0 ? (
-                  <tr className="border-t border-slate-100">
-                    <td className="px-4 py-6 text-sm text-slate-500" colSpan={6}>
-                      No languages found.
+                  <tr>
+                    <td colSpan={8} style={{ padding: 36, textAlign: "center" }}>
+                      <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                        {t("languages.states.emptyTitle")}
+                      </div>
+                      <div style={{ fontSize: 12.5, opacity: 0.7 }}>
+                        {t("languages.states.emptyHint")}
+                      </div>
                     </td>
                   </tr>
                 ) : (
-                  languages.map((language) => (
-                    <tr
-                      key={language.id}
-                      className="border-t border-slate-100 text-slate-700 transition hover:bg-slate-50/80"
-                    >
-                      <td className={tableCell}>
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${language.name}`}
-                          checked={selectedIds.has(language.id)}
-                          onChange={() => toggleSelectOne(language.id)}
-                          className="h-4 w-4 cursor-pointer rounded border-slate-300 text-emerald-600 focus:ring-emerald-300"
-                        />
-                      </td>
-                      <td className={`${tableCell} font-semibold text-slate-900`}>
-                        {language.name}
-                      </td>
-                      <td className={`${tableCell} uppercase`}>{language.isoCode}</td>
-                      <td className={`${tableCell} uppercase`}>{language.flag || "-"}</td>
-                      <td className={`${tableCell} text-center`}>
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePublished(language)}
-                          disabled={
-                            pendingToggleId === language.id ||
-                            togglePublishedMutation.isPending
-                          }
-                          className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
-                            language.published
-                              ? "bg-emerald-500 ring-1 ring-emerald-500"
-                              : "bg-slate-300 ring-1 ring-slate-300"
-                          } disabled:cursor-not-allowed disabled:opacity-60`}
-                          aria-label="Toggle published"
-                        >
-                          <span
-                            className={`inline-block h-[18px] w-[18px] transform rounded-full bg-white shadow transition ${
-                              language.published ? "translate-x-[22px]" : "translate-x-1"
-                            }`}
+                  languages.map((language) => {
+                    const deleteLocked =
+                      !canManageLanguages ||
+                      language.isDefault ||
+                      allLanguages.length <= 1 ||
+                      deleteMutation.isPending;
+
+                    return (
+                      <tr key={language.id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${language.name}`}
+                            checked={selectedIds.has(language.id)}
+                            disabled={!canManageLanguages}
+                            onChange={() => toggleSelectOne(language.id)}
+                            className="h-4 w-4 cursor-pointer rounded border-slate-400 text-emerald-600 focus:ring-emerald-400"
                           />
-                        </button>
-                      </td>
-                      <td className={`${tableCell} text-center`}>
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openEditDrawer(language)}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-100"
-                            title="Update language"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteOne(language)}
-                            disabled={deleteMutation.isPending}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-rose-200 text-rose-600 hover:border-rose-300 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
-                            title="Delete language"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                        <td>
+                          <div className="alang26-lang-name-cell">
+                            <span>{language.name}</span>
+                            {language.direction === "rtl" ? (
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  fontWeight: 800,
+                                  padding: "2px 6px",
+                                  borderRadius: 4,
+                                  background: "rgba(148,163,184,0.18)",
+                                }}
+                              >
+                                RTL
+                              </span>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td>
+                          <span className="alang26-iso-pill">{language.isoCode}</span>
+                        </td>
+                        <td>
+                          <span className="alang26-flag-badge">{language.flag || "-"}</span>
+                        </td>
+                        <td>{renderCoverageBadge(language.isoCode)}</td>
+                        <td style={{ textAlign: "center" }}>{renderDefaultControl(language)}</td>
+                        <td style={{ textAlign: "center" }}>{renderPublishedSwitch(language)}</td>
+                        <td style={{ textAlign: "center" }}>
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditDrawer(language)}
+                              disabled={!canManageLanguages}
+                              className="alang26-icon-btn"
+                              title={
+                                !canManageLanguages
+                                  ? t("languages.noPermissionHint")
+                                  : t("languages.actions.update")
+                              }
+                            >
+                              <Pencil size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOne(language)}
+                              disabled={deleteLocked}
+                              className="alang26-icon-btn is-danger"
+                              title={
+                                !canManageLanguages
+                                  ? t("languages.noPermissionHint")
+                                  : language.isDefault
+                                    ? t("languages.lockedDefaultHint")
+                                    : t("languages.actions.delete")
+                              }
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
+
+          {/* Mobile Card View */}
+          <div className="alang26-mobile-list">
+            {languages.length === 0 ? (
+              <div style={{ padding: 24, textAlign: "center" }}>
+                <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                  {t("languages.states.emptyTitle")}
+                </div>
+                <div style={{ fontSize: 12.5, opacity: 0.7 }}>
+                  {t("languages.states.emptyHint")}
+                </div>
+              </div>
+            ) : (
+              languages.map((language) => {
+                const deleteLocked =
+                  !canManageLanguages ||
+                  language.isDefault ||
+                  allLanguages.length <= 1 ||
+                  deleteMutation.isPending;
+
+                return (
+                  <div key={`mobile-${language.id}`} className="alang26-mobile-card">
+                    <div className="alang26-mobile-row">
+                      <div className="alang26-lang-name-cell">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(language.id)}
+                          disabled={!canManageLanguages}
+                          onChange={() => toggleSelectOne(language.id)}
+                          className="h-4 w-4 rounded border-slate-400 text-emerald-600"
+                        />
+                        <span>{language.name}</span>
+                        <span className="alang26-iso-pill">{language.isoCode}</span>
+                        <span className="alang26-flag-badge">{language.flag || "-"}</span>
+                      </div>
+                      {renderPublishedSwitch(language)}
+                    </div>
+                    <div className="alang26-mobile-row">
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                        {renderCoverageBadge(language.isoCode)}
+                        {renderDefaultControl(language)}
+                      </div>
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditDrawer(language)}
+                          disabled={!canManageLanguages}
+                          className="alang26-icon-btn"
+                          title={t("languages.actions.update")}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteOne(language)}
+                          disabled={deleteLocked}
+                          className="alang26-icon-btn is-danger"
+                          title={
+                            language.isDefault
+                              ? t("languages.lockedDefaultHint")
+                              : t("languages.actions.delete")
+                          }
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
         </div>
       )}
 
+      {/* Slide-Over Add / Update Language Drawer */}
       {drawer.open ? (
         <>
-          <button
-            type="button"
-            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px]"
-            aria-label="Close language drawer overlay"
-            onClick={closeDrawer}
+          <div
+            className="alang26-backdrop"
+            aria-label={t("languages.drawer.closeAria")}
+            onClick={requestCloseDrawer}
           />
-          <aside className="fixed inset-y-0 right-0 z-50 w-full border-l border-slate-200 bg-white shadow-2xl sm:max-w-[560px] lg:w-[40vw] lg:max-w-[640px]">
+          <aside className="alang26-drawer">
             <form
               className="flex h-full flex-col"
               onSubmit={handleSubmitDrawer}
               id="language-drawer"
             >
-              <div className="border-b border-slate-200 px-6 py-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h2 className="text-lg font-semibold text-slate-900">
-                      {drawer.mode === "add" ? "Add Language" : "Update Language"}
-                    </h2>
-                    <p className="mt-1 text-sm text-slate-500">
-                      {drawer.mode === "add"
-                        ? "Add your Language necessary information from here"
-                        : "Updated your Language necessary information from here"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={closeDrawer}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 text-slate-500 hover:bg-slate-100"
-                    aria-label="Close language drawer"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
+              <div className="alang26-drawer-header">
+                <div>
+                  <h2 className="alang26-drawer-title">
+                    {drawer.mode === "add"
+                      ? t("languages.drawer.addTitle")
+                      : t("languages.drawer.editTitle")}
+                  </h2>
+                  <p className="alang26-drawer-subtitle">
+                    {drawer.mode === "add"
+                      ? t("languages.drawer.addSubtitle")
+                      : t("languages.drawer.editSubtitle")}
+                  </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={requestCloseDrawer}
+                  className="alang26-icon-btn"
+                  aria-label={t("languages.drawer.closeAria")}
+                >
+                  <X size={16} />
+                </button>
               </div>
 
-              <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Select Language
-                  </span>
-                  <div className="relative mt-2" ref={presetMenuRef}>
+              <div className="alang26-drawer-body">
+                {/* Preset Selector (Outside <label> so HTML/layout is clean) */}
+                <div>
+                  <div className="alang26-field-label">
+                    {drawer.mode === "add"
+                      ? t("languages.drawer.selectPresetLabel")
+                      : t("languages.drawer.selectPresetOptionalLabel")}
+                  </div>
+                  <div className="relative" ref={presetMenuRef}>
                     <button
                       type="button"
                       onClick={() => setPresetMenuOpen((prev) => !prev)}
-                      className={`${inputBase} justify-between px-3.5`}
+                      className="alang26-preset-trigger"
                     >
                       <span className="truncate">{selectedPresetLabel}</span>
                       <ChevronDown
-                        className={`h-4 w-4 shrink-0 text-slate-400 transition ${
-                          presetMenuOpen ? "rotate-180" : ""
-                        }`}
+                        size={16}
+                        className={`shrink-0 transition ${presetMenuOpen ? "rotate-180" : ""}`}
                       />
                     </button>
+
                     {presetMenuOpen ? (
-                      <div className="absolute z-20 mt-2 max-h-60 w-full overflow-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
-                        {LANGUAGE_PRESETS.map((preset) => (
-                          <button
-                            key={preset.isoCode}
-                            type="button"
-                            onClick={() => handlePresetChange(preset.isoCode)}
-                            className={`flex w-full items-center rounded-lg px-3 py-2 text-left text-sm transition hover:bg-slate-100 ${
-                              form.selectedPreset === preset.isoCode
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "text-slate-700"
-                            }`}
-                          >
-                            {preset.flag} {preset.displayName} ({preset.isoCode})
-                          </button>
-                        ))}
+                      <div className="alang26-preset-menu">
+                        {LANGUAGE_PRESETS.map((preset) => {
+                          const alreadyRegistered =
+                            existingIsoSet.has(preset.isoCode) &&
+                            (drawer.mode === "add" || preset.isoCode !== drawer.initialIsoCode);
+
+                          return (
+                            <button
+                              key={preset.isoCode}
+                              type="button"
+                              disabled={alreadyRegistered}
+                              onClick={() => handlePresetChange(preset.isoCode)}
+                              className={`alang26-preset-option ${
+                                form.selectedPreset === preset.isoCode ? "is-active" : ""
+                              }`}
+                            >
+                              <span>
+                                {preset.flag} — {preset.displayName} ({preset.isoCode})
+                              </span>
+                              {alreadyRegistered ? (
+                                <span
+                                  style={{
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    padding: "2px 7px",
+                                    borderRadius: 9999,
+                                    background: "rgba(148,163,184,0.2)",
+                                  }}
+                                >
+                                  {t("languages.drawer.presetAddedTag")}
+                                </span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
                       </div>
                     ) : null}
                   </div>
-                </label>
+                </div>
 
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Name
-                  </span>
+                {/* Name */}
+                <div>
+                  <label htmlFor="lang-name-input" className="alang26-field-label">
+                    {t("languages.drawer.nameLabel")}
+                  </label>
                   <input
+                    id="lang-name-input"
                     type="text"
                     value={form.name}
+                    placeholder={t("languages.drawer.namePlaceholder")}
                     onChange={(event) =>
                       setForm((prev) => ({ ...prev, name: event.target.value }))
                     }
-                    className={`${inputBase} mt-2`}
+                    className="alang26-input"
                   />
-                </label>
+                </div>
 
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    ISO Code
-                  </span>
+                {/* ISO Code */}
+                <div>
+                  <label htmlFor="lang-iso-input" className="alang26-field-label">
+                    {t("languages.drawer.isoCodeLabel")}
+                  </label>
                   <input
+                    id="lang-iso-input"
                     type="text"
                     value={form.isoCode}
                     onChange={(event) =>
                       setForm((prev) => ({ ...prev, isoCode: event.target.value }))
                     }
-                    className={`${inputBase} mt-2`}
+                    className="alang26-input lowercase"
                   />
-                </label>
+                  <p className="alang26-field-hint">{t("languages.drawer.isoCodeHint")}</p>
+                  {drawer.mode === "edit" &&
+                  drawer.initialIsoCode &&
+                  form.isoCode.trim().toLowerCase() !== drawer.initialIsoCode ? (
+                    <div className="alang26-warning-box">
+                      {t("languages.drawer.isoCodeEditWarning")}
+                    </div>
+                  ) : null}
+                </div>
 
-                <label className="block">
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Flag
-                  </span>
-                  <input
-                    type="text"
-                    value={form.flag}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, flag: event.target.value }))
-                    }
-                    className={`${inputBase} mt-2 uppercase`}
-                  />
-                </label>
-
+                {/* Flag Code */}
                 <div>
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Published
-                  </span>
-                  <div className="mt-2 inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((prev) => ({ ...prev, published: true }))
+                  <label htmlFor="lang-flag-input" className="alang26-field-label">
+                    {t("languages.drawer.flagLabel")}
+                  </label>
+                  <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                    <input
+                      id="lang-flag-input"
+                      type="text"
+                      value={form.flag}
+                      onChange={(event) =>
+                        setForm((prev) => ({ ...prev, flag: event.target.value }))
                       }
-                      className={`h-9 rounded-lg px-4 text-sm font-semibold ${
-                        form.published
-                          ? "bg-emerald-600 text-white"
-                          : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                    >
-                      Yes
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((prev) => ({ ...prev, published: false }))
-                      }
-                      className={`h-9 rounded-lg px-4 text-sm font-semibold ${
-                        form.published
-                          ? "text-slate-600 hover:bg-slate-100"
-                          : "bg-emerald-600 text-white"
-                      }`}
-                    >
-                      No
-                    </button>
+                      className="alang26-input uppercase"
+                    />
+                    <span className="alang26-flag-badge" style={{ height: 42, padding: "0 14px" }}>
+                      {(form.flag || form.isoCode || "--").toUpperCase()}
+                    </span>
+                  </div>
+                  <p className="alang26-field-hint">{t("languages.drawer.flagHint")}</p>
+                </div>
+
+                {/* Direction */}
+                <div>
+                  <div className="alang26-field-label">{t("languages.drawer.directionLabel")}</div>
+                  <div className="alang26-segment">
+                    {[
+                      { value: "ltr", label: t("languages.drawer.directionLtr") },
+                      { value: "rtl", label: t("languages.drawer.directionRtl") },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({ ...prev, direction: opt.value }))
+                        }
+                        className={`alang26-segment-btn ${
+                          form.direction === opt.value ? "is-active" : ""
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 
+                {/* Published */}
+                <div>
+                  <div className="alang26-field-label">{t("languages.drawer.publishedLabel")}</div>
+                  <div className="alang26-segment">
+                    <button
+                      type="button"
+                      disabled={form.isDefault}
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, published: true }))
+                      }
+                      className={`alang26-segment-btn ${form.published ? "is-active" : ""}`}
+                    >
+                      {t("languages.drawer.yes")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={form.isDefault}
+                      onClick={() =>
+                        setForm((prev) => ({ ...prev, published: false }))
+                      }
+                      className={`alang26-segment-btn ${!form.published ? "is-active" : ""}`}
+                    >
+                      {t("languages.drawer.no")}
+                    </button>
+                  </div>
+                  {form.isDefault ? (
+                    <p className="alang26-field-hint">
+                      {t("languages.drawer.defaultForcedActiveHint")}
+                    </p>
+                  ) : null}
+                </div>
+
+                {/* Set Default */}
+                <div>
+                  <label
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      fontSize: 13.5,
+                      fontWeight: 700,
+                      cursor: drawer.wasDefault ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.isDefault}
+                      disabled={drawer.wasDefault}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setForm((prev) => ({
+                          ...prev,
+                          isDefault: checked,
+                          published: checked ? true : prev.published,
+                        }));
+                      }}
+                      className="h-4 w-4 rounded border-slate-400 text-emerald-600"
+                    />
+                    <span>{t("languages.drawer.setDefaultLabel")}</span>
+                  </label>
+                </div>
+
                 {formError ? (
-                  <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-600">
-                    {formError}
-                  </p>
+                  <div className="alang26-feedback is-error">
+                    <span>{formError}</span>
+                  </div>
                 ) : null}
               </div>
 
-              <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-slate-200 bg-white px-6 py-4">
-                <button type="button" className={btnOutline} onClick={closeDrawer}>
-                  Cancel
+              <div className="alang26-drawer-footer">
+                <button
+                  type="button"
+                  className="alang26-btn alang26-btn-outline"
+                  onClick={requestCloseDrawer}
+                >
+                  {t("languages.drawer.cancel")}
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingDrawer}
-                  className={`${btnGreen} min-w-[132px] disabled:cursor-not-allowed disabled:opacity-60`}
+                  disabled={
+                    isSubmittingDrawer || (drawer.mode === "edit" && !isDrawerDirty)
+                  }
+                  className="alang26-btn alang26-btn-primary"
                 >
                   {isSubmittingDrawer
-                    ? "Saving..."
+                    ? t("languages.drawer.saving")
                     : drawer.mode === "add"
-                      ? "Add Language"
-                      : "Update Language"}
+                      ? t("languages.drawer.submitAdd")
+                      : t("languages.drawer.submitEdit")}
                 </button>
               </div>
             </form>
@@ -721,12 +1279,43 @@ export default function LanguagesPage() {
         </>
       ) : null}
 
-      <div className="sr-only">
-        {/* Evidence hint for automated screenshot filtering. */}
-        {languages.find((item) => item.isoCode === "id")
-          ? "Indonesian (id) available"
-          : "Indonesian (id) missing"}
-      </div>
+      {/* Confirmation Modal (replaces window.confirm) */}
+      {confirmState ? (
+        <div
+          className="alang26-modal-overlay"
+          onClick={() => setConfirmState(null)}
+        >
+          <div
+            className="alang26-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 style={{ margin: "0 0 8px", fontSize: 17, fontWeight: 800 }}>
+              {confirmState.title}
+            </h3>
+            <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, opacity: 0.85 }}>
+              {confirmState.message}
+            </p>
+            <div className="alang26-modal-actions">
+              <button
+                type="button"
+                className="alang26-btn alang26-btn-outline"
+                onClick={() => setConfirmState(null)}
+              >
+                {confirmState.cancelLabel}
+              </button>
+              <button
+                type="button"
+                className={`alang26-btn ${
+                  confirmState.danger ? "alang26-btn-danger" : "alang26-btn-primary"
+                }`}
+                onClick={confirmState.onConfirm}
+              >
+                {confirmState.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

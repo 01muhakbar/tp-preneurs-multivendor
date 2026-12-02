@@ -1519,5 +1519,258 @@
     "noNotificationsFoundHint": "Coba ubah kata kunci pencarian atau filter status.",
     "open": "Buka",
     "clearAllConfirm": "Hapus semua notifikasi?"
+  },
+  "bugReports": {
+    "badge": "Pusat Kendala Sistem",
+    "title": "Manajemen Laporan Bug & Resolusi",
+    "subtitle": "Kelola laporan kendala teknis dari pengguna, tinjau stack trace, dan beri tahu pelapor secara otomatis saat perbaikan selesai.",
+    "refresh": "Segarkan",
+    "kpis": {
+      "total": "Total Laporan",
+      "new": "Perlu Ditinjau (Baru)",
+      "investigating": "Sedang Dianalisis",
+      "fixed": "Berhasil Diperbaiki"
+    },
+    "tabs": {
+      "all": "Semua",
+      "new": "Baru",
+      "investigating": "Dianalisis",
+      "fixed": "Selesai",
+      "closed": "Ditutup"
+    },
+    "statusLabels": {
+      "NEW": "Laporan Baru",
+      "INVESTIGATING": "Sedang Dianalisis",
+      "FIXED": "Berhasil Diperbaiki",
+      "CLOSED": "Ditutup"
+    },
+    "priority": {
+      "label": "Prioritas",
+      "all": "Semua Prioritas",
+      "LOW": "Rendah",
+      "MEDIUM": "Sedang",
+      "HIGH": "Tinggi",
+      "CRITICAL": "Kritis"
+    },
+    "searchPlaceholder": "Cari tiket, URL, email...",
+    "clearSearch": "Bersihkan pencarian",
+    "columns": {
+      "ticket": "No. Tiket",
+      "page": "Halaman Terkendala",
+      "error": "Jenis Error",
+      "priority": "Prioritas",
+      "reporter": "Pelapor",
+      "status": "Status",
+      "createdAt": "Waktu Masuk",
+      "actions": "Aksi"
+    },
+    "reporter": {
+      "registeredUser": "Pengguna Terdaftar",
+      "guestBrowser": "Tamu / Browser"
+    },
+    "actions": {
+      "reviewAndResolve": "Tinjau & Selesaikan"
+    },
+    "states": {
+      "loading": "Memuat daftar laporan bug...",
+      "errorTitle": "Gagal Memuat Laporan Bug",
+      "errorHint": "Terjadi kendala saat mengambil data dari server. Silakan coba lagi.",
+      "retry": "Coba Lagi",
+      "emptyTitle": "Tidak Ada Laporan Ditemukan",
+      "emptyHint": "Belum ada laporan bug atau filter yang dipilih tidak memiliki data.",
+      "resetFilters": "Reset Filter"
+    },
+    "pagination": {
+      "summary": "Menampilkan {{from}}–{{to}} dari {{total}} laporan",
+      "pageOf": "Halaman {{page}} dari {{totalPages}}",
+      "previous": "Sebelumnya",
+      "next": "Berikutnya"
+    },
+    "drawer": {
+      "title": "Detail Tiket & Resolusi",
+      "closeLabel": "Tutup panel detail",
+      "copyDebugBundle": "Salin Debug Bundle",
+      "copiedDebugBundle": "Debug bundle tersalin",
+      "sections": {
+        "diagnostics": "Informasi Teknis & Diagnostik",
+        "userNote": "Keterangan dari Pelapor",
+        "stackTrace": "Jejak Error (Stack Trace)",
+        "reporter": "Kontak Pelapor",
+        "workflow": "Status & Prioritas Penanganan",
+        "resolutionHistory": "Riwayat Penyelesaian",
+        "resolutionForm": "Tindakan Penyelesaian & Notifikasi"
+      },
+      "fields": {
+        "pageUrl": "URL Halaman",
+        "openPage": "Buka halaman",
+        "errorType": "Tipe Error",
+        "priority": "Prioritas",
+        "status": "Status Saat Ini",
+        "reportedAt": "Waktu Dilaporkan",
+        "browser": "Perangkat / Browser",
+        "noStackTrace": "Tidak ada stack trace tercatat.",
+        "resolvedAt": "Diselesaikan Pada",
+        "resolvedBy": "Diselesaikan Oleh"
+      },
+      "templatesLabel": "Template Cepat Catatan:",
+      "templates": [
+        {
+          "label": "Perbaikan Komponen & UI",
+          "text": "Kami telah memperbarui komponen tampilan dan memperbaiki penanganan state pada halaman terkait. Silakan muat ulang halaman (Ctrl+F5) untuk melihat hasil terbaru."
+        },
+        {
+          "label": "Sinkronisasi Data & API",
+          "text": "Kendala pemrosesan data dan respons API pada rute ini telah berhasil diperbaiki dan diuji kembali. Layanan kini berjalan normal."
+        },
+        {
+          "label": "Optimasi Cache & Sesi",
+          "text": "Perbaikan konfigurasi sesi dan validasi cache telah diterapkan ke server produksi. Jika kendala masih muncul, silakan bersihkan cache browser lalu coba lagi."
+        }
+      ],
+      "resolutionNoteLabel": "Catatan Perbaikan untuk Pelapor",
+      "resolutionNotePlaceholder": "Jelaskan perbaikan teknis yang telah dilakukan (akan ditampilkan di email balasan pelapor)...",
+      "emailLanguageLabel": "Bahasa Email Balasan",
+      "emailLanguages": {
+        "id": "Bahasa Indonesia (ID)",
+        "en": "English (EN)"
+      },
+      "sendEmailLabel": "Kirim Notifikasi Email Perbaikan Otomatis ke {{email}}",
+      "noEmailHint": "Pelapor tidak menyertakan alamat email.",
+      "buttons": {
+        "markInvestigating": "Analisis Bug",
+        "reopenTicket": "Buka Ulang Investigasi",
+        "closeWithoutEmail": "Tutup (Tanpa Email)",
+        "resolveAndNotify": "Tandai Selesai & Kirim Email",
+        "resolveOnly": "Tandai Selesai",
+        "resolving": "Menyimpan..."
+      }
+    },
+    "toasts": {
+      "resolvedSuccess": "Laporan bug berhasil diselesaikan!",
+      "resolvedEmailSent": "Email pemberitahuan berhasil dikirim ke pelapor.",
+      "statusUpdated": "Status laporan berhasil diperbarui.",
+      "priorityUpdated": "Prioritas laporan berhasil diperbarui.",
+      "resolutionNoteRequired": "Mohon isi catatan perbaikan terlebih dahulu.",
+      "genericError": "Gagal memproses perubahan laporan bug."
+    }
+  },
+  "languages": {
+    "title": "Manajemen Bahasa",
+    "subtitle": "Atur bahasa yang aktif pada etalase toko, dasbor admin, seller, dan pengisian konten multibahasa.",
+    "summaryTotal": "{{count}} Total",
+    "summaryPublished": "{{count}} Aktif",
+    "summaryDefault": "Default: {{name}}",
+    "readOnlyNotice": "Mode Baca Saja: Hanya Super Admin yang dapat menambah, mengubah status, menjadikan default, atau menghapus bahasa.",
+    "bulk": {
+      "placeholder": "Aksi Massal ({{count}} dipilih)",
+      "placeholderIdle": "Aksi Massal",
+      "publish": "Aktifkan (Publish) Terpilih",
+      "unpublish": "Nonaktifkan (Unpublish) Terpilih",
+      "delete": "Hapus Terpilih",
+      "apply": "Terapkan",
+      "deleteSelectedBtn": "Hapus ({{count}})"
+    },
+    "addLanguage": "Tambah Bahasa",
+    "searchPlaceholder": "Cari nama bahasa, kode ISO, atau bendera...",
+    "clearSearch": "Bersihkan pencarian",
+    "columns": {
+      "selectAll": "Pilih semua bahasa",
+      "name": "Nama Bahasa",
+      "isoCode": "Kode ISO",
+      "flag": "Bendera",
+      "coverage": "Cakupan UI",
+      "published": "Aktif",
+      "default": "Default",
+      "actions": "Aksi"
+    },
+    "coverage": {
+      "uiReady": "UI & Konten Siap",
+      "contentFallback": "Konten (UI Fallback EN)"
+    },
+    "defaultBadge": "Default",
+    "setDefault": "Jadikan Default",
+    "lockedDefaultHint": "Bahasa default tidak bisa dinonaktifkan atau dihapus sebelum memindahkan default ke bahasa lain.",
+    "noPermissionHint": "Khusus Super Admin",
+    "actions": {
+      "update": "Ubah bahasa",
+      "delete": "Hapus bahasa",
+      "toggle": "Ubah status aktif"
+    },
+    "states": {
+      "loading": "Memuat daftar bahasa...",
+      "loadError": "Gagal memuat daftar bahasa.",
+      "retry": "Coba Lagi",
+      "emptyTitle": "Tidak Ada Bahasa Ditemukan",
+      "emptyHint": "Coba ubah kata kunci pencarian atau tambahkan bahasa baru."
+    },
+    "drawer": {
+      "addTitle": "Tambah Bahasa Baru",
+      "editTitle": "Perbarui Bahasa",
+      "addSubtitle": "Pilih preset bahasa atau isi kode ISO dan bendera secara manual.",
+      "editSubtitle": "Perbarui nama tampilan, bendera, atau status aktif untuk bahasa terpilih.",
+      "closeAria": "Tutup panel bahasa",
+      "selectPresetLabel": "Pilih Preset Bahasa",
+      "selectPresetOptionalLabel": "Isi Dari Preset (Opsional)",
+      "selectPresetPlaceholder": "Pilih preset bahasa...",
+      "presetAddedTag": "Sudah Terdaftar",
+      "nameLabel": "Nama Bahasa",
+      "namePlaceholder": "Contoh: Bahasa Indonesia",
+      "isoCodeLabel": "Kode ISO (ISO 639-1)",
+      "isoCodeHint": "Gunakan 2 huruf kecil standar seperti id, en, ar, fr.",
+      "isoCodeEditWarning": "Perhatian: Mengubah kode ISO dapat memengaruhi pemetaan konten Store Customization untuk bahasa ini.",
+      "flagLabel": "Kode Negara / Bendera",
+      "flagHint": "2 huruf kapital kode negara ISO (misal ID, US, SA) untuk badge tampilan.",
+      "directionLabel": "Arah Teks",
+      "directionLtr": "Kiri ke Kanan (LTR)",
+      "directionRtl": "Kanan ke Kiri (RTL)",
+      "publishedLabel": "Status Aktif (Published)",
+      "yes": "Ya (Aktif)",
+      "no": "Tidak (Nonaktif)",
+      "setDefaultLabel": "Jadikan Bahasa Default Utama",
+      "defaultForcedActiveHint": "Bahasa default harus selalu dalam keadaan aktif (Published).",
+      "cancel": "Batal",
+      "saving": "Menyimpan...",
+      "submitAdd": "Tambah Bahasa",
+      "submitEdit": "Simpan Perubahan"
+    },
+    "errors": {
+      "nameRequired": "Nama bahasa wajib diisi.",
+      "isoRequired": "Kode ISO wajib diisi.",
+      "isoFormat": "Kode ISO hanya boleh berisi huruf, angka, atau tanda hubung (2–10 karakter).",
+      "createFailed": "Gagal menambahkan bahasa.",
+      "updateFailed": "Gagal memperbarui bahasa.",
+      "deleteFailed": "Gagal menghapus bahasa.",
+      "bulkFailed": "Gagal menjalankan aksi massal.",
+      "toggleFailed": "Gagal mengubah status bahasa.",
+      "defaultFailed": "Gagal mengatur bahasa default."
+    },
+    "feedback": {
+      "created": "Bahasa \"{{name}}\" berhasil ditambahkan.",
+      "updated": "Bahasa \"{{name}}\" berhasil diperbarui.",
+      "deleted": "Bahasa \"{{name}}\" berhasil dihapus.",
+      "publishedOn": "Bahasa \"{{name}}\" sekarang aktif di switcher bahasa.",
+      "publishedOff": "Bahasa \"{{name}}\" disembunyikan dari switcher bahasa.",
+      "defaultUpdated": "Bahasa \"{{name}}\" ditetapkan sebagai bahasa default utama.",
+      "bulkPublished": "{{count}} bahasa berhasil diaktifkan.",
+      "bulkUnpublished": "{{count}} bahasa berhasil dinonaktifkan.",
+      "bulkDeleted": "{{count}} bahasa berhasil dihapus."
+    },
+    "confirm": {
+      "cancel": "Batal",
+      "proceed": "Ya, Lanjutkan",
+      "deleteConfirmBtn": "Ya, Hapus",
+      "deleteOneTitle": "Hapus Bahasa?",
+      "deleteOneMessage": "Bahasa \"{{name}}\" ({{isoCode}}) akan dihapus permanen dari daftar pilihan bahasa.",
+      "bulkDeleteTitle": "Hapus {{count}} Bahasa Terpilih?",
+      "bulkDeleteMessage": "Bahasa yang dipilih akan dihapus permanen. Pastikan minimal 1 bahasa aktif dan bahasa default tidak ikut terhapus.",
+      "bulkPublishTitle": "Aktifkan {{count}} Bahasa Terpilih?",
+      "bulkPublishMessage": "Semua bahasa yang dipilih akan tampil pada pemilih bahasa toko dan dashboard.",
+      "bulkUnpublishTitle": "Nonaktifkan {{count}} Bahasa Terpilih?",
+      "bulkUnpublishMessage": "Bahasa yang dipilih akan disembunyikan dari pengunjung. Bahasa default tetap dipertahankan aktif.",
+      "unsavedTitle": "Buang Perubahan yang Belum Disimpan?",
+      "unsavedMessage": "Anda memiliki perubahan pada form bahasa yang belum disimpan.",
+      "unsavedStay": "Lanjutkan Mengedit",
+      "unsavedLeave": "Buang Perubahan"
+    }
   }
 }

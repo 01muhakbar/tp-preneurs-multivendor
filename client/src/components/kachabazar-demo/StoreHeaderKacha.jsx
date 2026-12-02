@@ -215,7 +215,7 @@ function LiveSearchDropdown({ searchFocused, debouncedSearch, searchFetching, se
           <div className="border-t border-slate-100 px-3 pb-1 pt-2 dark:border-slate-800 mt-1">
             <button
               type="button"
-              onClick={(e) => { e.preventDefault(); submitSearch({ preventDefault: () => {} }); setSearchFocused(false); }}
+              onClick={(e) => { e.preventDefault(); submitSearch({ preventDefault: () => { } }); setSearchFocused(false); }}
               className="w-full rounded-xl py-2.5 text-center text-[13px] font-bold text-[#557099] transition hover:bg-slate-50 hover:text-[var(--tp-primary)] dark:text-slate-400 dark:hover:bg-slate-800"
             >
               {isIndo ? `Lihat semua hasil untuk "${debouncedSearch}"` : `View all results for "${debouncedSearch}"`}
@@ -265,7 +265,7 @@ export default function StoreHeaderKacha({
           `tp_header_customization_${currentLang}`,
           JSON.stringify(headerCustomizationQuery.data)
         );
-      } catch {}
+      } catch { }
     }
   }, [headerCustomizationQuery.data, currentLang]);
   const headerCust = headerCustomizationQuery.data?.data || customization?.header || {};
@@ -326,7 +326,7 @@ export default function StoreHeaderKacha({
     queryFn: () => fetchPublicLanguages(),
     staleTime: 60_000,
   });
-  
+
   const publishedLanguages = useMemo(
     () => {
       const list = languagesQuery.data?.data || [];
@@ -334,7 +334,7 @@ export default function StoreHeaderKacha({
     },
     [languagesQuery.data]
   );
-  
+
   useEffect(() => {
     if (publishedLanguages.length > 0) {
       const stored = typeof window !== "undefined" ? localStorage.getItem("store_language") : null;
@@ -343,7 +343,10 @@ export default function StoreHeaderKacha({
         matched = publishedLanguages.find(l => l.name === stored || l.isoCode === stored);
       }
       if (!matched) {
-        matched = publishedLanguages.find(l => l.isoCode === "en") || publishedLanguages[0];
+        matched =
+          publishedLanguages.find((l) => Boolean(l.isDefault)) ||
+          publishedLanguages.find((l) => l.isoCode === "en") ||
+          publishedLanguages[0];
       }
       if (matched && matched.name !== language) {
         setLanguage(matched.name);
@@ -356,7 +359,7 @@ export default function StoreHeaderKacha({
       }
     }
   }, [publishedLanguages, language, i18n]);
-  
+
   const changeLanguage = (langObj) => {
     setLanguage(langObj.name);
     if (typeof window !== "undefined") {
@@ -368,7 +371,7 @@ export default function StoreHeaderKacha({
     setLanguageOpen(false);
     setMobileLanguageOpen(false);
   };
-  
+
   useEffect(() => {
     if (!languageOpen) return undefined;
     const handlePointerDown = (event) => {
@@ -593,11 +596,10 @@ export default function StoreHeaderKacha({
                       key={langObj.isoCode}
                       type="button"
                       onClick={() => changeLanguage(langObj)}
-                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-bold transition ${
-                        isSelected
+                      className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-bold transition ${isSelected
                           ? "bg-[#fe6f05] text-white shadow-xs"
                           : "text-white/90 hover:bg-white/10 hover:text-white"
-                      }`}
+                        }`}
                     >
                       <span className="flex items-center gap-2">
                         <span className="text-sm">{flag}</span>
@@ -941,18 +943,17 @@ export default function StoreHeaderKacha({
               {getNavItems(t).map((item) => {
                 const isActive = isNavItemActive(location.pathname, item.href);
                 return (
-                <Link
-                  key={item.label}
-                  to={item.href}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`relative inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-base font-black transition ${
-                    isActive
-                      ? "bg-[#034c85]/10 text-[#034c85] dark:bg-sky-950/60 dark:text-sky-300"
-                      : "text-[#071a3f] hover:bg-slate-100 hover:text-[#034c85] dark:text-slate-100 dark:hover:bg-slate-800"
-                  }`}
-                >
-                  <span>{item.label}</span>
-                </Link>
+                  <Link
+                    key={item.label}
+                    to={item.href}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`relative inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-base font-black transition ${isActive
+                        ? "bg-[#034c85]/10 text-[#034c85] dark:bg-sky-950/60 dark:text-sky-300"
+                        : "text-[#071a3f] hover:bg-slate-100 hover:text-[#034c85] dark:text-slate-100 dark:hover:bg-slate-800"
+                      }`}
+                  >
+                    <span>{item.label}</span>
+                  </Link>
                 );
               })}
             </nav>
@@ -971,7 +972,7 @@ export default function StoreHeaderKacha({
               <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${languageOpen ? "rotate-180 text-[#fe6f05]" : "group-hover:translate-y-0.5"}`} />
             </button>
             {languageOpen && (
-              <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-40 overflow-hidden rounded-[18px] border border-[#d8e4f2] bg-white p-2 shadow-[0_22px_45px_rgba(var(--tp-primary-rgb)/0.16)] dark:border-slate-700 dark:bg-slate-900">
+              <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-48 overflow-hidden rounded-[18px] border border-[#d8e4f2] bg-white p-2 shadow-[0_22px_45px_rgba(var(--tp-primary-rgb)/0.16)] dark:border-slate-700 dark:bg-slate-900">
                 {languagesQuery.isLoading ? (
                   <div className="px-4 py-2 text-sm text-slate-500">Loading...</div>
                 ) : publishedLanguages.length === 0 ? (
@@ -982,9 +983,12 @@ export default function StoreHeaderKacha({
                       key={langObj.isoCode}
                       type="button"
                       onClick={() => changeLanguage(langObj)}
-                      className={`block w-full cursor-pointer rounded-xl px-4 py-2.5 text-left text-sm font-bold transition hover:bg-[#034c85]/10 hover:text-[#fe6f05] dark:hover:bg-slate-800 ${language === langObj.name ? "text-[#fe6f05] bg-[#034c85]/10 dark:bg-slate-800" : "text-[#071a3f] dark:text-slate-100"}`}
+                      className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-sm font-bold transition hover:bg-[#034c85]/10 hover:text-[#fe6f05] dark:hover:bg-slate-800 ${language === langObj.name ? "text-[#fe6f05] bg-[#034c85]/10 dark:bg-slate-800" : "text-[#071a3f] dark:text-slate-100"}`}
                     >
-                      {langObj.name}
+                      <span className="truncate">{langObj.name}</span>
+                      <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {langObj.flag || langObj.isoCode}
+                      </span>
                     </button>
                   ))
                 )}

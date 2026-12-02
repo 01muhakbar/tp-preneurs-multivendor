@@ -20,6 +20,11 @@ const normalizeLanguage = (item) => ({
     item?.published === true ||
     String(item?.published || "").toLowerCase() === "true" ||
     Number(item?.published) === 1,
+  isDefault:
+    item?.isDefault === true ||
+    String(item?.isDefault || "").toLowerCase() === "true" ||
+    Number(item?.isDefault) === 1,
+  direction: String(item?.direction || "").toLowerCase() === "rtl" ? "rtl" : "ltr",
 });
 
 const readStoredLanguage = () => {
@@ -186,6 +191,7 @@ export default function Navbar({
 
     const fallbackLanguage =
       selectedFromList ||
+      publishedLanguages.find((item) => item.isDefault) ||
       publishedLanguages.find((item) => item.isoCode === "en") ||
       publishedLanguages[0];
 

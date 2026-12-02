@@ -56,12 +56,14 @@ export async function fetchAdminBugReports(params: {
   page?: number;
   limit?: number;
   status?: string;
+  priority?: string;
   search?: string;
 } = {}): Promise<BugReportsResponse["data"]> {
   const query = new URLSearchParams();
   if (params.page) query.set("page", String(params.page));
   if (params.limit) query.set("limit", String(params.limit));
   if (params.status && params.status !== "ALL") query.set("status", params.status);
+  if (params.priority && params.priority !== "ALL") query.set("priority", params.priority);
   if (params.search) query.set("search", params.search);
 
   const res = await http<BugReportsResponse>(`/admin/bug-reports?${query.toString()}`);
@@ -86,9 +88,12 @@ export async function updateAdminBugReportStatus(
 
 export async function resolveAdminBugReport(
   id: number | string,
-  payload: { resolutionNote: string; sendEmailNotification?: boolean }
-): Promise<{ report: BugReportItem; emailSent: boolean }> {
-  const res = await post<{ success: boolean; data: { report: BugReportItem; emailSent: boolean } }>(
+  payload: { resolutionNote: string; sendEmailNotification?: boolean; emailLang?: "id" | "en" }
+): Promise<{ report: BugReportItem; emailSent: boolean; emailLang?: "id" | "en" }> {
+  const res = await post<{
+    success: boolean;
+    data: { report: BugReportItem; emailSent: boolean; emailLang?: "id" | "en" };
+  }>(
     `/admin/bug-reports/${id}/resolve`,
     payload
   );

@@ -94,6 +94,10 @@ const normalizeLanguage = (item) => ({
     item?.published === true ||
     String(item?.published || "").toLowerCase() === "true" ||
     Number(item?.published) === 1,
+  isDefault:
+    item?.isDefault === true ||
+    String(item?.isDefault || "").toLowerCase() === "true" ||
+    Number(item?.isDefault) === 1,
 });
 
 const readStoredSellerLanguage = () => {
@@ -1491,6 +1495,7 @@ export default function SellerLayout() {
 
     const fallbackLanguage =
       selectedFromList ||
+      publishedLanguages.find((item) => item.isDefault) ||
       publishedLanguages.find((item) => item.isoCode === "en") ||
       publishedLanguages[0];
 

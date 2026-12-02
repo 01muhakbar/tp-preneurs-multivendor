@@ -5,7 +5,9 @@ import path from "path";
 import fs from "fs";
 import multer from "multer";
 import bcrypt from "bcrypt";
-import { Category, Product, User, Language, NewsletterSubscriber } from "../models/index.js";
+import { Category, Product, User, Language, NewsletterSubscriber, sequelize } from "../models/index.js";
+import { QueryTypes } from "sequelize";
+import { ensureLanguagesTableAndDefaults } from "./admin.languages.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { buildPublicOperationalStoreInclude } from "../services/sharedContracts/publicStoreIdentity.js";
 import { hasStorefrontSellableInventory } from "../services/productVisibility.js";
@@ -254,19 +256,36 @@ router.get("/categories", async (_req: Request, res: Response) => {
 // GET /api/languages
 router.get("/languages", async (_req: Request, res: Response) => {
   try {
-    const languages = await Language.findAll({
-      where: { published: true },
-      order: [["name", "ASC"], ["id", "ASC"]],
-    });
+    await ensureLanguagesTableAndDefaults();
+    const rows = (await sequelize.query(
+      `
+        SELECT id, name, isoCode, flag, published, isDefault, direction
+        FROM languages
+        WHERE published = 1
+        ORDER BY isDefault DESC, name ASC, id ASC
+      `,
+      { type: QueryTypes.SELECT }
+    )) as Array<{
+      id: number;
+      name: string;
+      isoCode: string;
+      flag: string | null;
+      published: number | boolean;
+      isDefault?: number | boolean;
+      direction?: string | null;
+    }>;
 
+    res.setHeader("Cache-Control", "public, max-age=30");
     return res.json({
       success: true,
-      data: languages.map((lang) => ({
-        id: lang.id,
-        name: lang.name,
-        isoCode: lang.isoCode,
+      data: rows.map((lang) => ({
+        id: Number(lang.id),
+        name: String(lang.name),
+        isoCode: String(lang.isoCode),
         flag: lang.flag ?? null,
-        published: Boolean(lang.published),
+        published: Boolean(Number(lang.published)),
+        isDefault: Boolean(Number(lang.isDefault ?? 0)),
+        direction: String(lang.direction || "ltr").toLowerCase() === "rtl" ? "rtl" : "ltr",
       })),
     });
   } catch (error) {

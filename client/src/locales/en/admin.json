@@ -1519,5 +1519,258 @@
     "noNotificationsFoundHint": "Try changing the search keyword or status filter.",
     "open": "Open",
     "clearAllConfirm": "Clear all notifications?"
+  },
+  "bugReports": {
+    "badge": "System Issue Center",
+    "title": "Bug Report & Resolution Management",
+    "subtitle": "Manage technical issue reports from users, inspect stack traces, and automatically notify reporters once fixes are deployed.",
+    "refresh": "Refresh",
+    "kpis": {
+      "total": "Total Reports",
+      "new": "Needs Review (New)",
+      "investigating": "Investigating",
+      "fixed": "Fixed & Verified"
+    },
+    "tabs": {
+      "all": "All",
+      "new": "New",
+      "investigating": "Investigating",
+      "fixed": "Fixed",
+      "closed": "Closed"
+    },
+    "statusLabels": {
+      "NEW": "New Report",
+      "INVESTIGATING": "Investigating",
+      "FIXED": "Fixed",
+      "CLOSED": "Closed"
+    },
+    "priority": {
+      "label": "Priority",
+      "all": "All Priorities",
+      "LOW": "Low",
+      "MEDIUM": "Medium",
+      "HIGH": "High",
+      "CRITICAL": "Critical"
+    },
+    "searchPlaceholder": "Search ticket, URL, email...",
+    "clearSearch": "Clear search",
+    "columns": {
+      "ticket": "Ticket No.",
+      "page": "Affected Page",
+      "error": "Error Type",
+      "priority": "Priority",
+      "reporter": "Reporter",
+      "status": "Status",
+      "createdAt": "Reported At",
+      "actions": "Actions"
+    },
+    "reporter": {
+      "registeredUser": "Registered User",
+      "guestBrowser": "Guest / Browser"
+    },
+    "actions": {
+      "reviewAndResolve": "Review & Resolve"
+    },
+    "states": {
+      "loading": "Loading bug reports...",
+      "errorTitle": "Failed to Load Bug Reports",
+      "errorHint": "There was a problem fetching data from the server. Please try again.",
+      "retry": "Retry",
+      "emptyTitle": "No Reports Found",
+      "emptyHint": "No bug reports match the current search or filter criteria.",
+      "resetFilters": "Reset Filters"
+    },
+    "pagination": {
+      "summary": "Showing {{from}}–{{to}} of {{total}} reports",
+      "pageOf": "Page {{page}} of {{totalPages}}",
+      "previous": "Previous",
+      "next": "Next"
+    },
+    "drawer": {
+      "title": "Ticket Details & Resolution",
+      "closeLabel": "Close details drawer",
+      "copyDebugBundle": "Copy Debug Bundle",
+      "copiedDebugBundle": "Debug bundle copied",
+      "sections": {
+        "diagnostics": "Technical & Diagnostic Details",
+        "userNote": "Reporter Note",
+        "stackTrace": "Error Stack Trace",
+        "reporter": "Reporter Contact",
+        "workflow": "Triage & Priority Controls",
+        "resolutionHistory": "Resolution History",
+        "resolutionForm": "Resolution & Notification Action"
+      },
+      "fields": {
+        "pageUrl": "Page URL",
+        "openPage": "Open page",
+        "errorType": "Error Type",
+        "priority": "Priority",
+        "status": "Current Status",
+        "reportedAt": "Reported At",
+        "browser": "Device / Browser",
+        "noStackTrace": "No stack trace recorded.",
+        "resolvedAt": "Resolved At",
+        "resolvedBy": "Resolved By"
+      },
+      "templatesLabel": "Quick Resolution Templates:",
+      "templates": [
+        {
+          "label": "UI & Component Fix",
+          "text": "We have updated the affected UI component and resolved the state handling issue on this page. Please hard-refresh your browser (Ctrl+F5) to load the latest version."
+        },
+        {
+          "label": "API & Data Sync Fix",
+          "text": "The backend API response and data synchronization issue on this route has been fixed and verified. Normal service is restored."
+        },
+        {
+          "label": "Session & Cache Optimization",
+          "text": "Session configuration and cache validation improvements have been deployed to production. If the issue persists, please clear your browser cache and try again."
+        }
+      ],
+      "resolutionNoteLabel": "Resolution Note for Reporter",
+      "resolutionNotePlaceholder": "Describe the technical fix deployed (included in the notification email sent to the reporter)...",
+      "emailLanguageLabel": "Notification Email Language",
+      "emailLanguages": {
+        "id": "Bahasa Indonesia (ID)",
+        "en": "English (EN)"
+      },
+      "sendEmailLabel": "Send Automatic Fix Notification Email to {{email}}",
+      "noEmailHint": "Reporter did not provide an email address.",
+      "buttons": {
+        "markInvestigating": "Investigate",
+        "reopenTicket": "Reopen Investigation",
+        "closeWithoutEmail": "Close (No Email)",
+        "resolveAndNotify": "Mark Fixed & Send Email",
+        "resolveOnly": "Mark as Fixed",
+        "resolving": "Saving..."
+      }
+    },
+    "toasts": {
+      "resolvedSuccess": "Bug report marked as fixed!",
+      "resolvedEmailSent": "Notification email has been sent to the reporter.",
+      "statusUpdated": "Report status updated.",
+      "priorityUpdated": "Report priority updated.",
+      "resolutionNoteRequired": "Please provide a resolution note first.",
+      "genericError": "Failed to update bug report."
+    }
+  },
+  "languages": {
+    "title": "Languages",
+    "subtitle": "Manage active languages across the storefront, admin workspace, seller portal, and multilingual content.",
+    "summaryTotal": "{{count}} Total",
+    "summaryPublished": "{{count}} Published",
+    "summaryDefault": "Default: {{name}}",
+    "readOnlyNotice": "Read-Only Mode: Only Super Admin can add, update, set default, or delete languages.",
+    "bulk": {
+      "placeholder": "Bulk Action ({{count}} selected)",
+      "placeholderIdle": "Bulk Action",
+      "publish": "Publish Selected",
+      "unpublish": "Unpublish Selected",
+      "delete": "Delete Selected",
+      "apply": "Apply",
+      "deleteSelectedBtn": "Delete ({{count}})"
+    },
+    "addLanguage": "Add Language",
+    "searchPlaceholder": "Search by language name, ISO code, or flag...",
+    "clearSearch": "Clear search",
+    "columns": {
+      "selectAll": "Select all languages",
+      "name": "Name",
+      "isoCode": "ISO Code",
+      "flag": "Flag",
+      "coverage": "UI Coverage",
+      "published": "Published",
+      "default": "Default",
+      "actions": "Actions"
+    },
+    "coverage": {
+      "uiReady": "UI & Content Ready",
+      "contentFallback": "Content Only (EN UI Fallback)"
+    },
+    "defaultBadge": "Default",
+    "setDefault": "Set Default",
+    "lockedDefaultHint": "Default language cannot be unpublished or deleted until another language is set as default.",
+    "noPermissionHint": "Super Admin only",
+    "actions": {
+      "update": "Update language",
+      "delete": "Delete language",
+      "toggle": "Toggle published status"
+    },
+    "states": {
+      "loading": "Loading languages...",
+      "loadError": "Failed to load languages.",
+      "retry": "Retry",
+      "emptyTitle": "No Languages Found",
+      "emptyHint": "Try adjusting your search query or add a new language."
+    },
+    "drawer": {
+      "addTitle": "Add Language",
+      "editTitle": "Update Language",
+      "addSubtitle": "Choose a preset language or enter the ISO code and flag manually.",
+      "editSubtitle": "Update the display name, flag, or published status for this language.",
+      "closeAria": "Close language drawer",
+      "selectPresetLabel": "Select Language Preset",
+      "selectPresetOptionalLabel": "Apply Preset Template (Optional)",
+      "selectPresetPlaceholder": "Select a language preset...",
+      "presetAddedTag": "Already Added",
+      "nameLabel": "Name",
+      "namePlaceholder": "e.g. Indonesian",
+      "isoCodeLabel": "ISO Code (ISO 639-1)",
+      "isoCodeHint": "Use standard lowercase 2-letter codes such as id, en, ar, fr.",
+      "isoCodeEditWarning": "Caution: Changing the ISO code may affect existing Store Customization translations mapped to this key.",
+      "flagLabel": "Country / Flag Code",
+      "flagHint": "2-letter uppercase country code (e.g. ID, US, SA) shown as a visual badge.",
+      "directionLabel": "Text Direction",
+      "directionLtr": "Left-to-Right (LTR)",
+      "directionRtl": "Right-to-Left (RTL)",
+      "publishedLabel": "Published",
+      "yes": "Yes",
+      "no": "No",
+      "setDefaultLabel": "Set as Primary Default Language",
+      "defaultForcedActiveHint": "The default language is always kept active (Published).",
+      "cancel": "Cancel",
+      "saving": "Saving...",
+      "submitAdd": "Add Language",
+      "submitEdit": "Update Language"
+    },
+    "errors": {
+      "nameRequired": "Language name is required.",
+      "isoRequired": "ISO code is required.",
+      "isoFormat": "ISO code must contain only letters, numbers, or hyphens (2–10 characters).",
+      "createFailed": "Failed to create language.",
+      "updateFailed": "Failed to update language.",
+      "deleteFailed": "Failed to delete language.",
+      "bulkFailed": "Bulk action failed.",
+      "toggleFailed": "Failed to update published status.",
+      "defaultFailed": "Failed to update default language."
+    },
+    "feedback": {
+      "created": "Language \"{{name}}\" added successfully.",
+      "updated": "Language \"{{name}}\" updated successfully.",
+      "deleted": "Language \"{{name}}\" deleted.",
+      "publishedOn": "Language \"{{name}}\" is now published to language switchers.",
+      "publishedOff": "Language \"{{name}}\" is now hidden from language switchers.",
+      "defaultUpdated": "\"{{name}}\" is now the primary default language.",
+      "bulkPublished": "{{count}} languages published.",
+      "bulkUnpublished": "{{count}} languages unpublished.",
+      "bulkDeleted": "{{count}} languages deleted."
+    },
+    "confirm": {
+      "cancel": "Cancel",
+      "proceed": "Confirm",
+      "deleteConfirmBtn": "Delete",
+      "deleteOneTitle": "Delete Language?",
+      "deleteOneMessage": "Language \"{{name}}\" ({{isoCode}}) will be permanently removed.",
+      "bulkDeleteTitle": "Delete {{count}} Selected Languages?",
+      "bulkDeleteMessage": "Selected languages will be permanently deleted. At least one active language and the default language must remain.",
+      "bulkPublishTitle": "Publish {{count}} Selected Languages?",
+      "bulkPublishMessage": "All selected languages will become visible in storefront and dashboard switchers.",
+      "bulkUnpublishTitle": "Unpublish {{count}} Selected Languages?",
+      "bulkUnpublishMessage": "Selected languages will be hidden from switchers. The default language cannot be unpublished.",
+      "unsavedTitle": "Discard Unsaved Changes?",
+      "unsavedMessage": "You have unsaved changes in this language form.",
+      "unsavedStay": "Keep Editing",
+      "unsavedLeave": "Discard Changes"
+    }
   }
 }

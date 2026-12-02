@@ -157,7 +157,8 @@ export async function updateBugReportStatus(req, res) {
 export async function resolveBugReport(req, res) {
     try {
         const reportId = Number(req.params.id);
-        const { resolutionNote, sendEmailNotification = true } = req.body;
+        const { resolutionNote, sendEmailNotification = true, emailLang, lang } = req.body;
+        const resolvedEmailLang = emailLang === "en" || lang === "en" ? "en" : "id";
         const adminUser = req.user;
         const report = await BugReport.findByPk(reportId);
         if (!report) {
@@ -166,40 +167,46 @@ export async function resolveBugReport(req, res) {
                 message: "Laporan kendala tidak ditemukan.",
             });
         }
+        const defaultResolutionNote = resolvedEmailLang === "en"
+            ? "Component updates and system optimizations have been successfully deployed."
+            : "Pembaruan komponen dan optimasi sistem telah berhasil diterapkan.";
         report.status = "FIXED";
         report.resolutionNote = resolutionNote
             ? String(resolutionNote).trim()
-            : "Pembaruan komponen dan optimasi sistem telah berhasil diterapkan.";
+            : defaultResolutionNote;
         report.resolvedAt = new Date();
         report.resolvedBy = adminUser?.id ? Number(adminUser.id) : null;
         await report.save();
         let emailSent = false;
         if (sendEmailNotification && report.reporterEmail) {
             try {
-                emailSent = await sendBugReportResolvedEmail(report.toJSON());
+                emailSent = await sendBugReportResolvedEmail(report.toJSON(), resolvedEmailLang);
             }
             catch (emailErr) {
                 console.warn("[AdminBugReports] Failed to dispatch resolution email:", emailErr);
             }
         }
-        // In-app notification if reporter is registered user
-        if (report.reporterUserId) {
-            try {
-                await Notification.create({
-                    type: "SYSTEM",
-                    title: `Kendala #${report.ticketNumber} Telah Diperbaiki`,
-                    isRead: false,
-                    meta: {
-                        ticketNumber: report.ticketNumber,
-                        pageUrl: report.pageUrl,
-                        resolutionNote: report.resolutionNote,
-                        resolvedAt: report.resolvedAt,
-                    },
-                });
-            }
-            catch (notifErr) {
-                console.warn("[AdminBugReports] Failed to create in-app notification:", notifErr);
-            }
+        // Record resolution event in admin workspace notifications table (preserve reporterUserId in meta)
+        try {
+            await Notification.create({
+                type: "SYSTEM",
+                title: `Kendala #${report.ticketNumber} Telah Diperbaiki`,
+                isRead: false,
+                meta: {
+                    bugReportId: report.id,
+                    ticketNumber: report.ticketNumber,
+                    pageUrl: report.pageUrl,
+                    resolutionNote: report.resolutionNote,
+                    resolvedAt: report.resolvedAt,
+                    reporterUserId: report.reporterUserId ?? null,
+                    reporterEmail: report.reporterEmail,
+                    resolvedBy: report.resolvedBy ?? null,
+                    emailLang: resolvedEmailLang,
+                },
+            });
+        }
+        catch (notifErr) {
+            console.warn("[AdminBugReports] Failed to create resolution notification:", notifErr);
         }
         return res.json({
             success: true,
@@ -207,6 +214,7 @@ export async function resolveBugReport(req, res) {
             data: {
                 report,
                 emailSent,
+                emailLang: resolvedEmailLang,
             },
         });
     }

@@ -119,14 +119,62 @@ export async function sendBugReportAcknowledgementEmail(report) {
         return false;
     }
 }
-export async function sendBugReportResolvedEmail(report) {
+const RESOLVED_EMAIL_COPY = {
+    id: {
+        htmlLang: "id",
+        locale: "id-ID",
+        headerTag: "✓ Kendala Terselesaikan",
+        badgePrefix: "✓ STATUS: BERHASIL DIPERBAIKI",
+        heading: "Kabar Baik! Kendala yang Anda Laporkan Telah Berhasil Diperbaiki",
+        greeting: "Halo Rekan Preneur / Pengguna Setia TP Preneurs,",
+        intro: "Kami ingin menginformasikan bahwa laporan kendala teknis yang Anda kirimkan telah ditindaklanjuti dan <strong>berhasil diperbaiki serta diuji</strong> oleh Tim Pengembang TP Preneurs.",
+        noteHeading: "Catatan Perbaikan dari Tim Teknis:",
+        defaultNote: "Pembaruan komponen dan optimasi data telah berhasil dirilis ke sistem. Halaman kini dapat diakses kembali dengan normal.",
+        labelPage: "Halaman:",
+        labelError: "Jenis Error:",
+        labelResolvedAt: "Waktu Selesai:",
+        ctaText: "Kunjungi Halaman Kembali &rarr;",
+        verifyHint: "Silakan muat ulang (refresh) halaman Anda untuk memverifikasi. Jika masih ada kendala lain, jangan ragu untuk membalas email ini.",
+        footerThanks: "Terima kasih atas kontribusi Anda dalam memajukan ekosistem <strong>TP Preneurs</strong>.",
+        footerRights: "TP Preneurs. Semua Hak Dilindungi.",
+        buildSubject: (ticketNumber) => `[Terselesaikan] Laporan Kendala Anda di TP Preneurs telah Berhasil Diperbaiki (#${ticketNumber})`,
+        buildText: (ticketNumber, pageUrl, note, fullPageUrl) => `Kendala #${ticketNumber} pada halaman ${pageUrl} telah berhasil diperbaiki. Catatan tim: ${note}. Silakan kunjungi: ${fullPageUrl}`,
+    },
+    en: {
+        htmlLang: "en",
+        locale: "en-US",
+        headerTag: "✓ Issue Resolved",
+        badgePrefix: "✓ STATUS: FIXED & VERIFIED",
+        heading: "Good News! The Issue You Reported Has Been Fixed",
+        greeting: "Hello TP Preneurs Partner / Valued User,",
+        intro: "We are pleased to let you know that the technical issue report you submitted has been reviewed and <strong>successfully fixed and verified</strong> by the TP Preneurs Engineering Team.",
+        noteHeading: "Technical Resolution Note:",
+        defaultNote: "Component updates and system optimizations have been deployed. The page should now function normally.",
+        labelPage: "Page:",
+        labelError: "Error Type:",
+        labelResolvedAt: "Resolved At:",
+        ctaText: "Revisit Page &rarr;",
+        verifyHint: "Please refresh your page to verify the fix. If you encounter any further issues, feel free to reply to this email.",
+        footerThanks: "Thank you for helping us improve the <strong>TP Preneurs</strong> ecosystem.",
+        footerRights: "TP Preneurs. All Rights Reserved.",
+        buildSubject: (ticketNumber) => `[Resolved] Your TP Preneurs Bug Report Has Been Fixed (#${ticketNumber})`,
+        buildText: (ticketNumber, pageUrl, note, fullPageUrl) => `Issue #${ticketNumber} on ${pageUrl} has been resolved. Team note: ${note}. Please visit: ${fullPageUrl}`,
+    },
+};
+export async function sendBugReportResolvedEmail(report, lang = "id") {
     if (!report.reporterEmail)
         return false;
-    const subject = `[Terselesaikan] Laporan Kendala Anda di TP Preneurs telah Berhasil Diperbaiki (#${report.ticketNumber})`;
+    const copy = RESOLVED_EMAIL_COPY[lang === "en" ? "en" : "id"];
+    const subject = copy.buildSubject(report.ticketNumber);
     const fullPageUrl = resolveFullUrl(report.pageUrl);
+    const resolutionNoteText = report.resolutionNote || copy.defaultNote;
+    const resolvedAtFormatted = new Date(report.resolvedAt || Date.now()).toLocaleString(copy.locale, {
+        dateStyle: "long",
+        timeStyle: "short",
+    });
     const html = `
 <!DOCTYPE html>
-<html lang="id">
+<html lang="${copy.htmlLang}">
 <head>
   <meta charset="UTF-8">
   <title>${escapeHtml(subject)}</title>
@@ -142,7 +190,7 @@ export async function sendBugReportResolvedEmail(report) {
     <tr>
       <td style="padding: 28px 32px 20px; text-align: left; border-bottom: 1px solid #f1f5f9;">
         <h1 style="margin: 0; font-size: 20px; font-weight: 800; color: ${BRAND_NAVY}; letter-spacing: -0.5px;">
-          TP PRENEURS <span style="font-size: 13px; font-weight: 600; color: #10b981; margin-left: 8px;">✓ Kendala Terselesaikan</span>
+          TP PRENEURS <span style="font-size: 13px; font-weight: 600; color: #10b981; margin-left: 8px;">${copy.headerTag}</span>
         </h1>
       </td>
     </tr>
@@ -151,58 +199,58 @@ export async function sendBugReportResolvedEmail(report) {
     <tr>
       <td style="padding: 28px 32px;">
         <div style="display: inline-block; padding: 5px 14px; background-color: #dcfce7; color: #15803d; border-radius: 9999px; font-size: 12px; font-weight: 800; margin-bottom: 16px;">
-          ✓ STATUS: BERHASIL DIPERBAIKI (#${escapeHtml(report.ticketNumber)})
+          ${copy.badgePrefix} (#${escapeHtml(report.ticketNumber)})
         </div>
 
         <h2 style="margin: 0 0 12px; font-size: 19px; font-weight: 800; color: #0f172a;">
-          Kabar Baik! Kendala yang Anda Laporkan Telah Berhasil Diperbaiki
+          ${copy.heading}
         </h2>
 
         <p style="margin: 0 0 18px; font-size: 14px; line-height: 1.6; color: #475569;">
-          Halo Rekan Preneur / Pengguna Setia TP Preneurs,
+          ${copy.greeting}
         </p>
 
         <p style="margin: 0 0 20px; font-size: 14px; line-height: 1.6; color: #475569;">
-          Kami ingin menginformasikan bahwa laporan kendala teknis yang Anda kirimkan telah ditindaklanjuti dan <strong>berhasil diperbaiki serta diuji</strong> oleh Tim Pengembang TP Preneurs.
+          ${copy.intro}
         </p>
 
         <!-- Technical Resolution Box -->
         <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px; padding: 18px; margin-bottom: 24px;">
           <div style="font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #15803d; margin-bottom: 8px;">
-            Catatan Perbaikan dari Tim Teknis:
+            ${copy.noteHeading}
           </div>
           <div style="font-size: 14px; line-height: 1.6; color: #166534; font-weight: 500;">
-            "${escapeHtml(report.resolutionNote || "Pembaruan komponen dan optimasi data telah berhasil dirilis ke sistem. Halaman kini dapat diakses kembali dengan normal.")}"
+            "${escapeHtml(resolutionNoteText)}"
           </div>
         </div>
 
         <!-- Ticket Details -->
         <table width="100%" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 24px; padding: 16px;">
           <tr>
-            <td style="padding: 6px 0; font-size: 12px; color: #64748b; font-weight: 600; width: 140px;">Halaman:</td>
+            <td style="padding: 6px 0; font-size: 12px; color: #64748b; font-weight: 600; width: 140px;">${copy.labelPage}</td>
             <td style="padding: 6px 0; font-size: 13px; color: #0f172a; font-family: monospace; word-break: break-all;">
               <a href="${fullPageUrl}" target="_blank" style="color: ${BRAND_NAVY}; text-decoration: underline;">${escapeHtml(report.pageUrl)}</a>
             </td>
           </tr>
           <tr>
-            <td style="padding: 6px 0; font-size: 12px; color: #64748b; font-weight: 600;">Jenis Error:</td>
+            <td style="padding: 6px 0; font-size: 12px; color: #64748b; font-weight: 600;">${copy.labelError}</td>
             <td style="padding: 6px 0; font-size: 13px; color: #0f172a; font-weight: 700;">${escapeHtml(report.errorName)}</td>
           </tr>
           <tr>
-            <td style="padding: 6px 0; font-size: 12px; color: #64748b; font-weight: 600;">Waktu Selesai:</td>
-            <td style="padding: 6px 0; font-size: 13px; color: #0f172a;">${new Date(report.resolvedAt || Date.now()).toLocaleString("id-ID", { dateStyle: "long", timeStyle: "short" })}</td>
+            <td style="padding: 6px 0; font-size: 12px; color: #64748b; font-weight: 600;">${copy.labelResolvedAt}</td>
+            <td style="padding: 6px 0; font-size: 13px; color: #0f172a;">${escapeHtml(resolvedAtFormatted)}</td>
           </tr>
         </table>
 
         <!-- Action CTA Button -->
         <div style="text-align: center; margin: 28px 0;">
           <a href="${fullPageUrl}" target="_blank" style="display: inline-block; padding: 14px 28px; background-color: ${BRAND_NAVY}; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 800; border-radius: 10px; box-shadow: 0 4px 12px rgba(3, 76, 133, 0.25);">
-            Kunjungi Halaman Kembali &rarr;
+            ${copy.ctaText}
           </a>
         </div>
 
         <p style="margin: 0; font-size: 13px; line-height: 1.6; color: #64748b; text-align: center;">
-          Silakan muat ulang (*refresh*) halaman Anda untuk memverifikasi. Jika masih ada kendala lain, jangan ragu untuk membalas email ini.
+          ${copy.verifyHint}
         </p>
       </td>
     </tr>
@@ -210,8 +258,8 @@ export async function sendBugReportResolvedEmail(report) {
     <!-- Footer -->
     <tr>
       <td style="padding: 24px 32px; background-color: #f8fafc; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b; text-align: center;">
-        <p style="margin: 0 0 6px;">Terima kasih atas kontribusi Anda dalam memajukan ekosistem <strong>TP Preneurs</strong>.</p>
-        <p style="margin: 0; color: #94a3b8;">&copy; ${new Date().getFullYear()} TP Preneurs. Semua Hak Dilindungi.</p>
+        <p style="margin: 0 0 6px;">${copy.footerThanks}</p>
+        <p style="margin: 0; color: #94a3b8;">&copy; ${new Date().getFullYear()} ${copy.footerRights}</p>
       </td>
     </tr>
   </table>
@@ -222,7 +270,7 @@ export async function sendBugReportResolvedEmail(report) {
         await sendEmail({
             email: report.reporterEmail,
             subject,
-            text: `Kendala #${report.ticketNumber} pada halaman ${report.pageUrl} telah berhasil diperbaiki. Catatan tim: ${report.resolutionNote || "Perbaikan telah diterapkan"}. Silakan kunjungi: ${fullPageUrl}`,
+            text: copy.buildText(report.ticketNumber, report.pageUrl, resolutionNoteText, fullPageUrl),
             html,
         });
         return true;

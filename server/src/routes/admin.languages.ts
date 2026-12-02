@@ -11,6 +11,8 @@ type LanguageRow = {
   isoCode: string;
   flag: string | null;
   published: number | boolean;
+  isDefault?: number | boolean;
+  direction?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -20,17 +22,19 @@ type LanguageSeed = {
   isoCode: string;
   flag: string;
   published: boolean;
+  isDefault?: boolean;
+  direction?: "ltr" | "rtl";
 };
 
 const DEFAULT_LANGUAGES: LanguageSeed[] = [
-  { name: "English", isoCode: "en", flag: "US", published: true },
-  { name: "Arabic", isoCode: "ar", flag: "SA", published: true },
-  { name: "German", isoCode: "de", flag: "DE", published: true },
-  { name: "French", isoCode: "fr", flag: "FR", published: true },
-  { name: "Urdu", isoCode: "ur", flag: "PK", published: true },
-  { name: "Bengali", isoCode: "bn", flag: "BD", published: true },
-  { name: "Hindi", isoCode: "hi", flag: "IN", published: true },
-  { name: "Indonesian", isoCode: "id", flag: "ID", published: true },
+  { name: "English", isoCode: "en", flag: "US", published: true, isDefault: true, direction: "ltr" },
+  { name: "Arabic", isoCode: "ar", flag: "SA", published: true, direction: "rtl" },
+  { name: "German", isoCode: "de", flag: "DE", published: true, direction: "ltr" },
+  { name: "French", isoCode: "fr", flag: "FR", published: true, direction: "ltr" },
+  { name: "Urdu", isoCode: "ur", flag: "PK", published: true, direction: "rtl" },
+  { name: "Bengali", isoCode: "bn", flag: "BD", published: true, direction: "ltr" },
+  { name: "Hindi", isoCode: "hi", flag: "IN", published: true, direction: "ltr" },
+  { name: "Indonesian", isoCode: "id", flag: "ID", published: true, direction: "ltr" },
 ];
 
 const hasOwn = (obj: any, key: string) =>
@@ -44,6 +48,9 @@ const normalizeFlag = (value: unknown): string | null => {
   const text = normalizeText(value).toUpperCase();
   return text ? text : null;
 };
+
+const normalizeDirection = (value: unknown): "ltr" | "rtl" =>
+  String(value ?? "").trim().toLowerCase() === "rtl" ? "rtl" : "ltr";
 
 const toBoolean = (value: unknown, fallback: boolean): boolean => {
   if (typeof value === "boolean") return value;
@@ -62,6 +69,8 @@ const mapLanguageRow = (row: LanguageRow) => ({
   isoCode: String(row.isoCode),
   flag: row.flag == null ? null : String(row.flag),
   published: Boolean(Number(row.published)),
+  isDefault: Boolean(Number(row.isDefault ?? 0)),
+  direction: normalizeDirection(row.direction),
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
@@ -71,7 +80,17 @@ const isDuplicateKeyError = (error: any): boolean => {
   return code === "ER_DUP_ENTRY";
 };
 
-const ensureLanguagesTableAndDefaults = async () => {
+const ensureLanguageColumn = async (columnName: string, definitionSql: string) => {
+  const cols = (await sequelize.query(
+    `SHOW COLUMNS FROM languages LIKE :columnName`,
+    { type: QueryTypes.SELECT, replacements: { columnName } }
+  )) as Array<{ Field: string }>;
+  if (cols.length === 0) {
+    await sequelize.query(`ALTER TABLE languages ADD COLUMN ${columnName} ${definitionSql}`);
+  }
+};
+
+export const ensureLanguagesTableAndDefaults = async () => {
   await sequelize.query(`
     CREATE TABLE IF NOT EXISTS languages (
       id INT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -79,6 +98,8 @@ const ensureLanguagesTableAndDefaults = async () => {
       isoCode VARCHAR(16) NOT NULL,
       flag VARCHAR(8) NULL,
       published TINYINT(1) NOT NULL DEFAULT 1,
+      isDefault TINYINT(1) NOT NULL DEFAULT 0,
+      direction VARCHAR(8) NOT NULL DEFAULT 'ltr',
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (id),
@@ -86,36 +107,61 @@ const ensureLanguagesTableAndDefaults = async () => {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  await ensureLanguageColumn("isDefault", "TINYINT(1) NOT NULL DEFAULT 0");
+  await ensureLanguageColumn("direction", "VARCHAR(8) NOT NULL DEFAULT 'ltr'");
+
   const countRows = (await sequelize.query(
     "SELECT COUNT(*) AS total FROM languages",
     { type: QueryTypes.SELECT }
   )) as Array<{ total: number | string }>;
   const total = Number(countRows[0]?.total || 0);
 
-  if (total > 0) return;
+  if (total === 0) {
+    for (const language of DEFAULT_LANGUAGES) {
+      await sequelize.query(
+        `
+          INSERT INTO languages (name, isoCode, flag, published, isDefault, direction, createdAt, updatedAt)
+          VALUES (:name, :isoCode, :flag, :published, :isDefault, :direction, NOW(), NOW())
+        `,
+        {
+          replacements: {
+            name: language.name,
+            isoCode: language.isoCode,
+            flag: language.flag,
+            published: language.published ? 1 : 0,
+            isDefault: language.isDefault ? 1 : 0,
+            direction: language.direction || "ltr",
+          },
+        }
+      );
+    }
+    return;
+  }
 
-  for (const language of DEFAULT_LANGUAGES) {
-    await sequelize.query(
-      `
-        INSERT INTO languages (name, isoCode, flag, published, createdAt, updatedAt)
-        VALUES (:name, :isoCode, :flag, :published, NOW(), NOW())
-      `,
-      {
-        replacements: {
-          name: language.name,
-          isoCode: language.isoCode,
-          flag: language.flag,
-          published: language.published ? 1 : 0,
-        },
-      }
-    );
+  const defaultCheck = (await sequelize.query(
+    "SELECT id FROM languages WHERE isDefault = 1 LIMIT 1",
+    { type: QueryTypes.SELECT }
+  )) as Array<{ id: number }>;
+
+  if (defaultCheck.length === 0) {
+    await sequelize.query(`
+      UPDATE languages
+      SET isDefault = 1, published = 1
+      WHERE id = (
+        SELECT id FROM (
+          SELECT id FROM languages
+          ORDER BY CASE WHEN isoCode = 'en' THEN 0 WHEN published = 1 THEN 1 ELSE 2 END, id ASC
+          LIMIT 1
+        ) AS fallback_lang
+      )
+    `);
   }
 };
 
 const getLanguageById = async (id: number) => {
   const rows = (await sequelize.query(
     `
-      SELECT id, name, isoCode, flag, published, createdAt, updatedAt
+      SELECT id, name, isoCode, flag, published, isDefault, direction, createdAt, updatedAt
       FROM languages
       WHERE id = :id
       LIMIT 1
@@ -148,7 +194,7 @@ router.get("/", async (req, res, next) => {
     const search = normalizeText(req.query?.search);
 
     let sql = `
-      SELECT id, name, isoCode, flag, published, createdAt, updatedAt
+      SELECT id, name, isoCode, flag, published, isDefault, direction, createdAt, updatedAt
       FROM languages
     `;
     const replacements: Record<string, string> = {};
@@ -162,7 +208,7 @@ router.get("/", async (req, res, next) => {
       replacements.search = `%${search}%`;
     }
 
-    sql += " ORDER BY name ASC, id ASC";
+    sql += " ORDER BY isDefault DESC, name ASC, id ASC";
 
     const rows = (await sequelize.query(sql, {
       type: QueryTypes.SELECT,
@@ -183,7 +229,9 @@ router.post("/", requireSuperAdmin, async (req, res, next) => {
     const name = normalizeText(req.body?.name);
     const isoCode = normalizeIsoCode(req.body?.isoCode);
     const flag = normalizeFlag(req.body?.flag);
-    const published = toBoolean(req.body?.published, true);
+    const isDefault = toBoolean(req.body?.isDefault, false);
+    const published = isDefault ? true : toBoolean(req.body?.published, true);
+    const direction = normalizeDirection(req.body?.direction);
 
     if (!name) {
       return res.status(400).json({ success: false, message: "Name is required" });
@@ -195,10 +243,14 @@ router.post("/", requireSuperAdmin, async (req, res, next) => {
     }
 
     try {
+      if (isDefault) {
+        await sequelize.query("UPDATE languages SET isDefault = 0");
+      }
+
       await sequelize.query(
         `
-          INSERT INTO languages (name, isoCode, flag, published, createdAt, updatedAt)
-          VALUES (:name, :isoCode, :flag, :published, NOW(), NOW())
+          INSERT INTO languages (name, isoCode, flag, published, isDefault, direction, createdAt, updatedAt)
+          VALUES (:name, :isoCode, :flag, :published, :isDefault, :direction, NOW(), NOW())
         `,
         {
           replacements: {
@@ -206,13 +258,15 @@ router.post("/", requireSuperAdmin, async (req, res, next) => {
             isoCode,
             flag,
             published: published ? 1 : 0,
+            isDefault: isDefault ? 1 : 0,
+            direction,
           },
         }
       );
 
       const createdRows = (await sequelize.query(
         `
-          SELECT id, name, isoCode, flag, published, createdAt, updatedAt
+          SELECT id, name, isoCode, flag, published, isDefault, direction, createdAt, updatedAt
           FROM languages
           WHERE isoCode = :isoCode
           ORDER BY id DESC
@@ -256,8 +310,10 @@ router.put("/:id", requireSuperAdmin, async (req, res, next) => {
     const hasIsoCode = hasOwn(body, "isoCode");
     const hasFlag = hasOwn(body, "flag");
     const hasPublished = hasOwn(body, "published");
+    const hasIsDefault = hasOwn(body, "isDefault");
+    const hasDirection = hasOwn(body, "direction");
 
-    if (!hasName && !hasIsoCode && !hasFlag && !hasPublished) {
+    if (!hasName && !hasIsoCode && !hasFlag && !hasPublished && !hasIsDefault && !hasDirection) {
       return res
         .status(400)
         .json({ success: false, message: "No fields to update" });
@@ -268,9 +324,32 @@ router.put("/:id", requireSuperAdmin, async (req, res, next) => {
       ? normalizeIsoCode(body.isoCode)
       : existing.isoCode;
     const nextFlag = hasFlag ? normalizeFlag(body.flag) : existing.flag;
-    const nextPublished = hasPublished
+    const nextIsDefault = hasIsDefault
+      ? toBoolean(body.isDefault, existing.isDefault)
+      : existing.isDefault;
+    const nextDirection = hasDirection
+      ? normalizeDirection(body.direction)
+      : existing.direction;
+
+    if (existing.isDefault && hasIsDefault && !nextIsDefault) {
+      return res.status(409).json({
+        success: false,
+        message: "Cannot unset default language directly. Set another language as default instead.",
+      });
+    }
+
+    const requestedPublished = hasPublished
       ? toBoolean(body.published, existing.published)
       : existing.published;
+
+    if (nextIsDefault && !requestedPublished) {
+      return res.status(409).json({
+        success: false,
+        message: "Cannot unpublish the default language. Set another language as default first.",
+      });
+    }
+
+    const nextPublished = nextIsDefault ? true : requestedPublished;
 
     if (!nextName) {
       return res.status(400).json({ success: false, message: "Name is required" });
@@ -292,6 +371,12 @@ router.put("/:id", requireSuperAdmin, async (req, res, next) => {
     }
 
     try {
+      if (nextIsDefault && !existing.isDefault) {
+        await sequelize.query("UPDATE languages SET isDefault = 0 WHERE id != :id", {
+          replacements: { id },
+        });
+      }
+
       await sequelize.query(
         `
           UPDATE languages
@@ -300,6 +385,8 @@ router.put("/:id", requireSuperAdmin, async (req, res, next) => {
             isoCode = :isoCode,
             flag = :flag,
             published = :published,
+            isDefault = :isDefault,
+            direction = :direction,
             updatedAt = NOW()
           WHERE id = :id
         `,
@@ -310,6 +397,8 @@ router.put("/:id", requireSuperAdmin, async (req, res, next) => {
             isoCode: nextIsoCode,
             flag: nextFlag,
             published: nextPublished ? 1 : 0,
+            isDefault: nextIsDefault ? 1 : 0,
+            direction: nextDirection,
           },
         }
       );
@@ -345,6 +434,13 @@ router.delete("/:id", requireSuperAdmin, async (req, res, next) => {
       return res.status(404).json({ success: false, message: "Language not found" });
     }
 
+    if (existing.isDefault) {
+      return res.status(409).json({
+        success: false,
+        message: "Cannot delete the default language. Set another language as default first.",
+      });
+    }
+
     const stats = await getLanguagesStats();
     if (stats.total <= 1) {
       return res.status(409).json({
@@ -375,19 +471,82 @@ router.delete("/:id", requireSuperAdmin, async (req, res, next) => {
   }
 });
 
+const parsePositiveIds = (incoming: unknown): number[] => {
+  const list = Array.isArray(incoming) ? incoming : [];
+  return Array.from(
+    new Set(
+      list
+        .map((value: unknown) => Number(value))
+        .filter((value: number) => Number.isInteger(value) && value > 0)
+    )
+  );
+};
+
+const executeBulkDeleteIds = async (ids: number[]) => {
+  const placeholders = ids.map(() => "?").join(", ");
+  const stats = await getLanguagesStats();
+  const targetRows = (await sequelize.query(
+    `SELECT id, published, isDefault FROM languages WHERE id IN (${placeholders})`,
+    { type: QueryTypes.SELECT, replacements: ids }
+  )) as Array<{ id: number; published: number; isDefault: number }>;
+
+  if (targetRows.some((r) => Number(r.isDefault) === 1)) {
+    return {
+      status: 409,
+      message: "Cannot delete the default language. Set another language as default first.",
+    };
+  }
+
+  if (targetRows.length >= stats.total) {
+    return {
+      status: 409,
+      message: "Cannot delete all remaining languages. At least one language must exist.",
+    };
+  }
+
+  const publishedDeletingCount = targetRows.filter((r) => Number(r.published) === 1).length;
+  if (stats.totalPublished - publishedDeletingCount <= 0) {
+    return {
+      status: 409,
+      message: "Cannot delete all published languages. At least one published language must remain active.",
+    };
+  }
+
+  const [_rows, meta] = await sequelize.query(
+    `DELETE FROM languages WHERE id IN (${placeholders})`,
+    { replacements: ids }
+  );
+  return { status: 200, affected: Number((meta as any)?.affectedRows || 0) };
+};
+
 // POST /api/admin/languages/bulk-delete
 router.post("/bulk-delete", requireSuperAdmin, async (req, res, next) => {
   try {
     await ensureLanguagesTableAndDefaults();
+    const ids = parsePositiveIds(req.body?.ids);
+    if (ids.length === 0) {
+      return res
+        .status(400)
+        .json({ success: false, message: "ids must be a non-empty array" });
+    }
 
-    const incoming = Array.isArray(req.body?.ids) ? req.body.ids : [];
-    const ids = Array.from(
-      new Set(
-        incoming
-          .map((value: unknown) => Number(value))
-          .filter((value: number) => Number.isInteger(value) && value > 0)
-      )
-    );
+    const result = await executeBulkDeleteIds(ids);
+    if (result.status !== 200) {
+      return res.status(result.status).json({ success: false, message: result.message });
+    }
+
+    return res.json({ success: true, affected: result.affected });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// POST /api/admin/languages/bulk-action
+router.post("/bulk-action", requireSuperAdmin, async (req, res, next) => {
+  try {
+    await ensureLanguagesTableAndDefaults();
+    const ids = parsePositiveIds(req.body?.ids);
+    const action = normalizeText(req.body?.action).toLowerCase();
 
     if (ids.length === 0) {
       return res
@@ -395,35 +554,56 @@ router.post("/bulk-delete", requireSuperAdmin, async (req, res, next) => {
         .json({ success: false, message: "ids must be a non-empty array" });
     }
 
+    if (!["publish", "unpublish", "delete"].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        message: "action must be one of: publish, unpublish, delete",
+      });
+    }
+
+    if (action === "delete") {
+      const result = await executeBulkDeleteIds(ids);
+      if (result.status !== 200) {
+        return res.status(result.status).json({ success: false, message: result.message });
+      }
+      return res.json({ success: true, action, affected: result.affected });
+    }
+
     const placeholders = ids.map(() => "?").join(", ");
-    const stats = await getLanguagesStats();
-    const targetRows = (await sequelize.query(
-      `SELECT id, published FROM languages WHERE id IN (${placeholders})`,
-      { type: QueryTypes.SELECT, replacements: ids }
-    )) as Array<{ id: number; published: number }>;
+    if (action === "unpublish") {
+      const stats = await getLanguagesStats();
+      const targetRows = (await sequelize.query(
+        `SELECT id, published, isDefault FROM languages WHERE id IN (${placeholders})`,
+        { type: QueryTypes.SELECT, replacements: ids }
+      )) as Array<{ id: number; published: number; isDefault: number }>;
 
-    if (targetRows.length >= stats.total) {
-      return res.status(409).json({
-        success: false,
-        message: "Cannot delete all remaining languages. At least one language must exist.",
-      });
+      if (targetRows.some((r) => Number(r.isDefault) === 1)) {
+        return res.status(409).json({
+          success: false,
+          message: "Cannot unpublish the default language. Set another language as default first.",
+        });
+      }
+
+      const unpublishingCount = targetRows.filter((r) => Number(r.published) === 1).length;
+      if (stats.totalPublished - unpublishingCount <= 0) {
+        return res.status(409).json({
+          success: false,
+          message: "Cannot unpublish all active languages. At least one language must remain published.",
+        });
+      }
     }
 
-    const publishedDeletingCount = targetRows.filter((r) => Number(r.published) === 1).length;
-    if (stats.totalPublished - publishedDeletingCount <= 0) {
-      return res.status(409).json({
-        success: false,
-        message: "Cannot delete all published languages. At least one published language must remain active.",
-      });
-    }
-
+    const nextPublished = action === "publish" ? 1 : 0;
     const [_rows, meta] = await sequelize.query(
-      `DELETE FROM languages WHERE id IN (${placeholders})`,
-      { replacements: ids }
+      `UPDATE languages SET published = ?, updatedAt = NOW() WHERE id IN (${placeholders})`,
+      { replacements: [nextPublished, ...ids] }
     );
-    const affected = Number((meta as any)?.affectedRows || 0);
 
-    return res.json({ success: true, affected });
+    return res.json({
+      success: true,
+      action,
+      affected: Number((meta as any)?.affectedRows || 0),
+    });
   } catch (error) {
     return next(error);
   }

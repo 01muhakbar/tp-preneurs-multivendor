@@ -1189,6 +1189,11 @@ export const bulkDeleteAdminLanguages = async (ids) => {
   return data;
 };
 
+export const bulkActionAdminLanguages = async ({ ids, action }) => {
+  const { data } = await adminApi.post("/admin/languages/bulk-action", { ids, action });
+  return data;
+};
+
 export const fetchAdminCurrencies = async (params = {}) => {
   const query = {};
   const search = String(params?.search || "").trim();
