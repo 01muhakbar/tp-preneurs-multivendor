@@ -1897,5 +1897,261 @@
       "unsavedStay": "Lanjutkan Mengedit",
       "unsavedLeave": "Buang Perubahan"
     }
+  },
+  "maintenance": {
+    "title": "Mode Pemeliharaan (Maintenance Mode)",
+    "description": "Kelola penutupan sementara halaman Pembeli (Storefront) dan Penjual (Seller) secara terpisah. Ruang Kerja Admin selalu tetap aktif.",
+    "badges": {
+      "adminAlwaysOn": "Admin (/admin): Selalu Aktif",
+      "clientPrefix": "Pembeli: {{status}}",
+      "sellerPrefix": "Seller: {{status}}",
+      "active": "Maintenance Aktif",
+      "online": "Online",
+      "onlineNormal": "Online (Normal)",
+      "scheduleExpired": "Jadwal Selesai (Online)"
+    },
+    "actions": {
+      "openAll": "Buka Semua (Online Normal)",
+      "closeBoth": "Tutup Pembeli & Seller",
+      "editing": "Sedang Diedit",
+      "configure": "Atur Pesan & Jadwal",
+      "resetTemplate": "Template Default",
+      "clearSchedule": "Hapus Jadwal",
+      "saveSettings": "Simpan Pesan & Jadwal",
+      "saving": "Menyimpan...",
+      "verifyPublicEndpoint": "Cek Status API",
+      "openStorefront": "Buka Storefront",
+      "openSellerPortal": "Buka Portal Seller"
+    },
+    "trust": {
+      "prefix": "Perlindungan Anti-Terkunci:",
+      "body": "Halaman <codeTag>/admin/*</codeTag> dan webhook pembayaran tidak pernah diblokir oleh Mode Pemeliharaan. Anda selalu bisa masuk dan menonaktifkan mode ini kapan saja.",
+      "lastUpdated": "Terakhir diubah: {{date}}",
+      "byActor": "oleh {{actor}}"
+    },
+    "scopes": {
+      "coverageLabel": "Cakupan:",
+      "toggleAria": "Toggle maintenance untuk {{title}}",
+      "client": {
+        "title": "Sisi Pembeli (Storefront)",
+        "subtitle": "Menutup halaman belanja publik, detail produk, keranjang, checkout, login pembeli, dan akun pembeli.",
+        "routes": "/, /shop, /product/*, /store/*, /cart, /checkout, /auth/*, /user/*",
+        "shortName": "Sisi Pembeli"
+      },
+      "seller": {
+        "title": "Sisi Penjual (Portal Seller)",
+        "subtitle": "Menutup halaman login seller, pendaftaran akun/toko baru, serta seluruh dasbor operasional mitra penjual.",
+        "routes": "/seller/login, /seller/create-account, /seller/store-application, /seller/stores/*",
+        "shortName": "Sisi Penjual (Seller)"
+      }
+    },
+    "editor": {
+      "titlePrefix": "Pengaturan Tampilan:",
+      "subtitle": "Sesuaikan pesan multibahasa, jadwal estimasi selesai, dan kontak darurat yang tampil ke pengguna.",
+      "tabClient": "Edit Pesan Pembeli",
+      "tabSeller": "Edit Pesan Seller",
+      "copyLangLabel": "Bahasa Konten Pesan:",
+      "copyLangId": "Indonesia (ID)",
+      "copyLangEn": "English (EN)",
+      "titleLabel": "Judul Halaman Maintenance ({{lang}})",
+      "titlePlaceholderId": "Contoh: Toko Sedang Dalam Pemeliharaan",
+      "titlePlaceholderEn": "Example: Store Under Maintenance",
+      "messageLabel": "Pesan Penjelasan ke Pengguna ({{lang}})",
+      "messagePlaceholderId": "Jelaskan alasan pemeliharaan dan kapan pengguna bisa mencoba lagi...",
+      "messagePlaceholderEn": "Explain the maintenance reason and when users can check back...",
+      "scheduleLabel": "Estimasi Selesai (Opsional)",
+      "schedulePastWarning": "Waktu estimasi sudah lewat — bila 'Otomatis buka kembali' aktif, portal langsung dianggap Online normal.",
+      "autoDisableText": "<strong>Otomatis buka kembali</strong> portal saat waktu estimasi selesai sudah tercapai.",
+      "autoDisableRequiresDate": "Pilih waktu estimasi selesai yang valid di masa depan agar fitur otomatis buka kembali aktif.",
+      "contactLabel": "Kontak Bantuan Darurat (WhatsApp / Email / URL — Opsional)",
+      "contactPlaceholder": "Contoh: 081234567890 atau support@tppreneurs.com",
+      "unsavedIndicator": "Ada perubahan teks/jadwal yang belum disimpan.",
+      "savedIndicator": "Semua perubahan teks & jadwal tersimpan.",
+      "unsavedDot": "Belum disimpan"
+    },
+    "preview": {
+      "heading": "Pratinjau Tampilan Pengguna",
+      "clientBadge": "Tampilan Pembeli",
+      "sellerBadge": "Tampilan Seller",
+      "langLabel": "Bahasa Pratinjau:"
+    },
+    "modal": {
+      "singleTitle": "Aktifkan Mode Pemeliharaan {{scope}}?",
+      "singleClientDesc": "Pembeli tidak akan bisa membuka beranda, katalog, keranjang, checkout, maupun akun pembeli. Halaman Admin tetap berjalan normal.",
+      "singleSellerDesc": "Penjual tidak akan bisa mengakses /seller/login, pendaftaran toko, maupun dasbor operasional seller. Halaman Admin tetap berjalan normal.",
+      "bulkTitle": "Aktifkan Mode Pemeliharaan untuk Pembeli & Seller?",
+      "bulkDesc": "Seluruh etalase Pembeli dan portal Seller (/seller/login & dasbor seller) akan ditutup sementara. Ruang Kerja Admin (/admin) tetap aman dan dapat diakses.",
+      "scheduleSummary": "Jadwal estimasi selesai: {{date}}",
+      "unsavedToggleHint": "Catatan: Perubahan draft teks Anda yang belum disimpan akan tetap dipertahankan di editor dan tidak ikut di-publish oleh sakelar ini.",
+      "adminSafeNote": "Halaman Admin tetap online agar Anda dapat menonaktifkannya kembali kapan saja.",
+      "cancel": "Batal",
+      "confirm": "Ya, Aktifkan Sekarang",
+      "processing": "Memproses..."
+    },
+    "states": {
+      "loading": "Memuat pengaturan Mode Pemeliharaan...",
+      "loadError": "Gagal memuat konfigurasi Mode Pemeliharaan."
+    },
+    "toasts": {
+      "saveError": "Gagal menyimpan pengaturan Mode Pemeliharaan.",
+      "scopeOnline": "{{scope}} sekarang kembali Online (Normal).",
+      "scopeEnabled": "Mode Pemeliharaan {{scope}} berhasil diaktifkan.",
+      "allOnline": "Seluruh portal (Pembeli & Seller) sekarang kembali Online.",
+      "bothEnabled": "Mode Pemeliharaan Pembeli & Seller berhasil diaktifkan.",
+      "copySaved": "Pesan multibahasa, jadwal, dan pratinjau pemeliharaan berhasil disimpan.",
+      "templateApplied": "Template default (ID & EN) diterapkan ke formulir. Klik Simpan untuk menerbitkan.",
+      "scheduleInvalid": "Isi waktu estimasi selesai di masa depan untuk menggunakan opsi otomatis buka kembali."
+    },
+    "banner": {
+      "title": "Mode Pemeliharaan Aktif:",
+      "body": "{{scopes}} sedang ditutup sementara. Halaman Admin tetap berjalan normal.",
+      "cta": "Kelola / Matikan"
+    }
+  },
+  "kycAudit": {
+    "title": "Audit KYC & Legalitas Toko",
+    "subtitle": "Tinjau, bandingkan perubahan, dan verifikasi data identitas pemilik serta dokumen badan usaha mitra penjual.",
+    "refresh": "Segarkan",
+    "kpis": {
+      "total": "Total Toko",
+      "pending": "Menunggu Audit",
+      "approved": "Terverifikasi",
+      "rejected": "Ditolak",
+      "incomplete": "Belum Lengkap"
+    },
+    "tabs": {
+      "all": "Semua",
+      "pending": "Menunggu Audit",
+      "approved": "Terverifikasi",
+      "rejected": "Ditolak",
+      "incomplete": "Belum Lengkap"
+    },
+    "statuses": {
+      "pending": "Menunggu Audit",
+      "approved": "Terverifikasi",
+      "rejected": "Ditolak",
+      "incomplete": "Belum Lengkap"
+    },
+    "searchPlaceholder": "Cari toko, nama pemilik, email, NIK/KTP, NPWP, atau Store ID...",
+    "clearSearch": "Bersihkan pencarian",
+    "columns": {
+      "requestId": "ID Pengajuan",
+      "store": "Toko",
+      "owner": "Pemilik & Kontak",
+      "businessType": "Badan Usaha",
+      "documents": "Kelengkapan Data",
+      "status": "Status KYC",
+      "submitted": "Tanggal",
+      "actions": "Aksi"
+    },
+    "docs": {
+      "nikOk": "NIK/KTP Lengkap",
+      "nikMissing": "NIK Belum Ada",
+      "npwpOk": "NPWP Lengkap",
+      "npwpMissing": "NPWP Belum Ada",
+      "legacyTag": "Data Bawaan",
+      "score": "{{score}}/{{total}} Terisi"
+    },
+    "businessTypes": {
+      "individual": "Perorangan",
+      "cv": "CV",
+      "pt": "PT"
+    },
+    "actions": {
+      "review": "Tinjau & Audit"
+    },
+    "states": {
+      "loading": "Memuat antrean audit KYC...",
+      "loadError": "Gagal memuat data audit KYC.",
+      "retry": "Coba Lagi",
+      "emptyTitle": "Tidak Ada Pengajuan Ditemukan",
+      "emptyHint": "Coba ubah filter status atau kata kunci pencarian Anda.",
+      "resetFilters": "Reset Filter"
+    },
+    "pagination": {
+      "summary": "Menampilkan {{from}}–{{to}} dari {{total}} toko",
+      "pageOf": "Halaman {{page}} dari {{totalPages}}",
+      "previous": "Sebelumnya",
+      "next": "Berikutnya"
+    },
+    "detail": {
+      "backToList": "Kembali ke Daftar Audit KYC",
+      "loading": "Memuat detail audit KYC...",
+      "notFoundTitle": "Pengajuan KYC Tidak Ditemukan",
+      "notFoundDesc": "Data audit KYC yang Anda cari tidak tersedia atau tidak valid.",
+      "reviewTitle": "Audit Pengajuan: {{id}}",
+      "storeMeta": "Toko: {{storeName}} (ID #{{storeId}}) • Diajukan pada {{date}}",
+      "viewStoreProfile": "Lihat Profil Toko",
+      "reviewedMeta": "Ditinjau pada {{date}}",
+      "reviewedBy": "oleh {{name}}",
+      "rejectionReasonTitle": "Alasan Penolakan / Catatan Audit",
+      "checklistTitle": "Checklist Kelengkapan Identitas & Legalitas",
+      "checklist": {
+        "fullName": "Nama Lengkap Pemilik",
+        "identityNumber": "Nomor KTP / Paspor",
+        "taxId": "NPWP / Tax ID",
+        "address": "Alamat Domisili / Usaha"
+      },
+      "comparisonTitle": "Data Pengajuan & Perbandingan Perubahan",
+      "oldValueLabel": "Sebelumnya:",
+      "changedBadge": "Berubah",
+      "ownerSection": "Informasi Pemilik",
+      "businessSection": "Detail Badan Usaha",
+      "fields": {
+        "fullName": "Nama Lengkap",
+        "identityNumber": "Nomor Identitas (KTP/Paspor)",
+        "dateOfBirth": "Tanggal Lahir",
+        "residentialAddress": "Alamat Tempat Tinggal",
+        "businessType": "Jenis Usaha",
+        "legalEntityName": "Nama Badan Hukum",
+        "taxId": "NPWP (Tax ID)",
+        "businessAddress": "Alamat Usaha"
+      },
+      "historyTitle": "Riwayat Audit Terbaru",
+      "rejectSectionTitle": "Alasan Penolakan (Wajib Diisi)",
+      "rejectTemplatesLabel": "Template Cepat Alasan:",
+      "rejectTemplates": [
+        {
+          "label": "NIK Tidak Valid",
+          "text": "Nomor KTP/Paspor belum valid atau belum sesuai dengan nama pemilik. Mohon periksa kembali."
+        },
+        {
+          "label": "NPWP Kosong / Tidak Cocok",
+          "text": "Nomor NPWP belum lengkap atau tidak sesuai dengan entitas bisnis terdaftar."
+        },
+        {
+          "label": "Alamat Tidak Lengkap",
+          "text": "Alamat domisili atau alamat usaha belum mencantumkan detail jalan/kota yang jelas."
+        }
+      ],
+      "rejectPlaceholder": "Jelaskan kekurangan data/dokumen agar seller dapat memperbaikinya...",
+      "buttons": {
+        "approve": "Setujui & Verifikasi",
+        "approving": "Menyimpan...",
+        "reject": "Tolak Pengajuan",
+        "confirmReject": "Konfirmasi Tolak",
+        "submitting": "Mengirim...",
+        "revoke": "Minta Verifikasi Ulang",
+        "cancel": "Batal"
+      },
+      "modals": {
+        "approveTitle": "Setujui & Verifikasi Data KYC Ini?",
+        "approveDesc": "Data identitas pemilik dan detail badan usaha yang diajukan akan disahkan ke profil toko #{{storeId}}.",
+        "approveConfirm": "Ya, Sahkan Data",
+        "revokeTitle": "Minta Verifikasi Ulang Toko Ini?",
+        "revokeDesc": "Status toko #{{storeId}} akan dikembalikan ke antrean 'Menunggu Audit' agar ditinjau atau dilengkapi ulang oleh seller.",
+        "revokeReasonLabel": "Catatan untuk Seller (Opsional)",
+        "revokeReasonPlaceholder": "Contoh: Mohon perbarui nomor NPWP terbaru...",
+        "revokeConfirm": "Kembalikan ke Audit",
+        "cancel": "Batal"
+      },
+      "toasts": {
+        "approved": "Pengajuan KYC berhasil disahkan dan disinkronkan ke profil toko.",
+        "rejected": "Pengajuan KYC ditolak dengan alasan yang tersimpan.",
+        "revoked": "Status toko dikembalikan ke antrean audit KYC.",
+        "reasonRequired": "Mohon isi alasan penolakan terlebih dahulu.",
+        "failed": "Gagal menyimpan keputusan audit KYC."
+      }
+    }
   }
 }

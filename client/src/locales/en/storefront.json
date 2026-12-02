@@ -696,5 +696,21 @@
     "topStoresEmptyTitle": "Top stores will appear here soon.",
     "topStoresEmptyMsg": "Popular products need store metadata before this block can rank stores.",
     "browseProductsBtn": "Browse products"
+  },
+  "maintenance": {
+    "scheduledHeader": "Scheduled System Maintenance",
+    "scopeClient": "Buyer Storefront",
+    "scopeSeller": "Seller Portal",
+    "estimatedEnd": "Estimated Completion",
+    "countdownLabel": "Estimated countdown",
+    "daysUnit": "days",
+    "needHelp": "Need urgent assistance?",
+    "safetyNote": "Your account and order data remain safe.",
+    "checkStatus": "Check Status",
+    "checking": "Checking...",
+    "defaultClientTitle": "Store Under Maintenance",
+    "defaultClientMessage": "We are upgrading our system to improve your shopping experience. Please check back shortly.",
+    "defaultSellerTitle": "Seller Portal Under Maintenance",
+    "defaultSellerMessage": "We are performing scheduled maintenance on the seller portal. Store operations will resume shortly."
   }
 }

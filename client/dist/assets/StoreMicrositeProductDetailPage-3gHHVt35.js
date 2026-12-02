@@ -1,1 +1,0 @@
-import{I as r,j as a,a7 as s}from"./index-2W2b449A.js";function c(){const{productSlug:o}=r(),t=String(o||"").trim(),e=t?`/product/${encodeURIComponent(t)}`:"/shop";return a.jsx(s,{to:e,replace:!0})}export{c as default};

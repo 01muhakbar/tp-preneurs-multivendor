@@ -56,7 +56,11 @@ export default function Seller2026LiveLegalTaxPage() {
   const submitMutation = useMutation({
     mutationFn: (payload) => submitSellerKycRequest(workspaceStoreId, payload),
     onSuccess: () => {
-      toast.success(isId ? "Informasi hukum dan identitas berhasil disimpan ke database" : "Legal identity saved successfully to database");
+      toast.success(
+        isId
+          ? "Pengajuan pembaruan KYC berhasil dikirim dan menunggu verifikasi admin."
+          : "KYC update submitted successfully and is awaiting admin verification."
+      );
       setIsEditing(false);
       queryClient.invalidateQueries({ queryKey: ["seller-kyc", workspaceStoreId] });
       queryClient.invalidateQueries({ queryKey: ["seller2026", "store-profile"] });
@@ -65,7 +69,11 @@ export default function Seller2026LiveLegalTaxPage() {
       queryClient.invalidateQueries({ queryKey: ["admin-kyc-requests"] });
     },
     onError: (error) => {
-      toast.error(error?.message || (isId ? "Gagal mengirim permohonan" : "Failed to submit request"));
+      toast.error(
+        error?.response?.data?.message ||
+          error?.message ||
+          (isId ? "Gagal mengirim permohonan" : "Failed to submit request")
+      );
     }
   });
 
@@ -133,7 +141,10 @@ export default function Seller2026LiveLegalTaxPage() {
                 {kycReq?.reviewReason || (isId ? "Dokumen tidak jelas atau tidak valid." : "Documents unclear or invalid.")}
               </p>
               <button 
-                onClick={() => setIsEditing(true)}
+                onClick={() => {
+                  if (kycReq?.data) setFormData(kycReq.data);
+                  setIsEditing(true);
+                }}
                 className="mt-3 text-sm font-medium text-red-700 hover:text-red-800 dark:text-red-400"
               >
                 {isId ? "Ajukan Permohonan Baru" : "Submit New Request"}
@@ -165,7 +176,7 @@ export default function Seller2026LiveLegalTaxPage() {
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
           <div className="border-b border-slate-200 px-6 py-4 dark:border-slate-800 flex justify-between items-center">
             <h3 className="text-lg font-semibold text-slate-900 dark:text-white">{isId ? "Identitas Bisnis" : "Business Identity"}</h3>
-            {(status === "none" || status === "approved") && (
+            {(status === "none" || status === "incomplete" || status === "approved" || status === "rejected") && (
               <button 
                 onClick={() => {
                   if (kycReq?.data) setFormData(kycReq.data);

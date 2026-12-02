@@ -1897,5 +1897,261 @@
       "unsavedStay": "Keep Editing",
       "unsavedLeave": "Discard Changes"
     }
+  },
+  "maintenance": {
+    "title": "Maintenance Mode",
+    "description": "Manage temporary downtime for the Buyer Storefront and Seller Portal independently. The Admin Workspace always stays online.",
+    "badges": {
+      "adminAlwaysOn": "Admin (/admin): Always Online",
+      "clientPrefix": "Storefront: {{status}}",
+      "sellerPrefix": "Seller: {{status}}",
+      "active": "Maintenance Active",
+      "online": "Online",
+      "onlineNormal": "Online (Normal)",
+      "scheduleExpired": "Schedule Ended (Online)"
+    },
+    "actions": {
+      "openAll": "Open All (Normal Online)",
+      "closeBoth": "Close Buyer & Seller",
+      "editing": "Editing",
+      "configure": "Edit Message & Schedule",
+      "resetTemplate": "Default Template",
+      "clearSchedule": "Clear Schedule",
+      "saveSettings": "Save Message & Schedule",
+      "saving": "Saving...",
+      "verifyPublicEndpoint": "Check API Status",
+      "openStorefront": "Open Storefront",
+      "openSellerPortal": "Open Seller Portal"
+    },
+    "trust": {
+      "prefix": "Anti-Lockout Protection:",
+      "body": "Admin pages (<codeTag>/admin/*</codeTag>) and payment webhooks are never blocked by Maintenance Mode. You can always sign in and disable it anytime.",
+      "lastUpdated": "Last updated: {{date}}",
+      "byActor": "by {{actor}}"
+    },
+    "scopes": {
+      "coverageLabel": "Coverage:",
+      "toggleAria": "Toggle maintenance mode for {{title}}",
+      "client": {
+        "title": "Buyer Side (Storefront)",
+        "subtitle": "Closes public shopping pages, product details, cart, checkout, buyer login, and customer account pages.",
+        "routes": "/, /shop, /product/*, /store/*, /cart, /checkout, /auth/*, /user/*",
+        "shortName": "Buyer Storefront"
+      },
+      "seller": {
+        "title": "Seller Side (Seller Portal)",
+        "subtitle": "Closes seller login, account/store registration, and all merchant operational dashboards.",
+        "routes": "/seller/login, /seller/create-account, /seller/store-application, /seller/stores/*",
+        "shortName": "Seller Portal"
+      }
+    },
+    "editor": {
+      "titlePrefix": "Display Settings:",
+      "subtitle": "Customize multilingual messages, estimated completion time, and emergency contact details.",
+      "tabClient": "Edit Buyer Message",
+      "tabSeller": "Edit Seller Message",
+      "copyLangLabel": "Message Content Language:",
+      "copyLangId": "Indonesian (ID)",
+      "copyLangEn": "English (EN)",
+      "titleLabel": "Maintenance Heading ({{lang}})",
+      "titlePlaceholderId": "Contoh: Toko Sedang Dalam Pemeliharaan",
+      "titlePlaceholderEn": "e.g. Store Under Maintenance",
+      "messageLabel": "Explanation Message ({{lang}})",
+      "messagePlaceholderId": "Jelaskan alasan pemeliharaan dan kapan pengguna bisa mencoba lagi...",
+      "messagePlaceholderEn": "Explain the reason for maintenance and when users should return...",
+      "scheduleLabel": "Estimated Completion (Optional)",
+      "schedulePastWarning": "The selected timestamp is in the past — while 'Auto-reopen' is enabled, this portal remains Online.",
+      "autoDisableText": "<strong>Automatically reopen</strong> this portal once the estimated completion time is reached.",
+      "autoDisableRequiresDate": "Please set a future estimated completion date/time to enable auto-reopen.",
+      "contactLabel": "Emergency Support Contact (WhatsApp / Email / URL — Optional)",
+      "contactPlaceholder": "e.g. +6281234567890 or support@tppreneurs.com",
+      "unsavedIndicator": "You have unsaved message/schedule changes.",
+      "savedIndicator": "All message & schedule changes are saved.",
+      "unsavedDot": "Unsaved"
+    },
+    "preview": {
+      "heading": "User Display Preview",
+      "clientBadge": "Buyer View",
+      "sellerBadge": "Seller View",
+      "langLabel": "Preview Language:"
+    },
+    "modal": {
+      "singleTitle": "Enable Maintenance Mode for {{scope}}?",
+      "singleClientDesc": "Buyers will not be able to open the homepage, catalog, cart, checkout, or customer account pages. Admin Workspace remains online.",
+      "singleSellerDesc": "Sellers will not be able to access /seller/login, store applications, or seller dashboards. Admin Workspace remains online.",
+      "bulkTitle": "Enable Maintenance Mode for Both Buyer & Seller?",
+      "bulkDesc": "Both the Buyer Storefront and Seller Portal will be temporarily closed. The Admin Workspace (/admin) remains fully accessible.",
+      "scheduleSummary": "Scheduled completion: {{date}}",
+      "unsavedToggleHint": "Note: Your unsaved editor draft changes will stay in the form and will not be overwritten by toggling this switch.",
+      "adminSafeNote": "Admin Workspace stays online so you can disable maintenance mode at any time.",
+      "cancel": "Cancel",
+      "confirm": "Yes, Enable Now",
+      "processing": "Processing..."
+    },
+    "states": {
+      "loading": "Loading Maintenance Mode settings...",
+      "loadError": "Failed to load Maintenance Mode configuration."
+    },
+    "toasts": {
+      "saveError": "Failed to save Maintenance Mode settings.",
+      "scopeOnline": "{{scope}} is now back Online (Normal).",
+      "scopeEnabled": "Maintenance Mode enabled for {{scope}}.",
+      "allOnline": "All portals (Buyer & Seller) are now back Online.",
+      "bothEnabled": "Maintenance Mode enabled for both Buyer & Seller.",
+      "copySaved": "Multilingual messages, schedule, and preview saved.",
+      "templateApplied": "Default templates (ID & EN) applied to form. Click Save to publish.",
+      "scheduleInvalid": "Set a future estimated completion time before enabling auto-reopen."
+    },
+    "banner": {
+      "title": "Maintenance Mode Active:",
+      "body": "{{scopes}} temporarily closed. Admin Workspace continues operating normally.",
+      "cta": "Manage / Disable"
+    }
+  },
+  "kycAudit": {
+    "title": "KYC & Store Legal Audit",
+    "subtitle": "Review, compare submitted changes, and verify store owner identity and legal entity compliance.",
+    "refresh": "Refresh",
+    "kpis": {
+      "total": "Total Stores",
+      "pending": "Pending Review",
+      "approved": "Verified",
+      "rejected": "Rejected",
+      "incomplete": "Incomplete"
+    },
+    "tabs": {
+      "all": "All",
+      "pending": "Pending Review",
+      "approved": "Verified",
+      "rejected": "Rejected",
+      "incomplete": "Incomplete"
+    },
+    "statuses": {
+      "pending": "Pending Review",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "incomplete": "Incomplete"
+    },
+    "searchPlaceholder": "Search store, owner name, email, ID/KTP, tax ID, or Store ID...",
+    "clearSearch": "Clear search",
+    "columns": {
+      "requestId": "Request ID",
+      "store": "Store",
+      "owner": "Owner & Contact",
+      "businessType": "Business Type",
+      "documents": "Completeness",
+      "status": "KYC Status",
+      "submitted": "Date",
+      "actions": "Actions"
+    },
+    "docs": {
+      "nikOk": "ID Number Ready",
+      "nikMissing": "Missing ID",
+      "npwpOk": "Tax ID Ready",
+      "npwpMissing": "Missing Tax ID",
+      "legacyTag": "Legacy Data",
+      "score": "{{score}}/{{total}} Fields"
+    },
+    "businessTypes": {
+      "individual": "Individual",
+      "cv": "CV",
+      "pt": "PT"
+    },
+    "actions": {
+      "review": "Review"
+    },
+    "states": {
+      "loading": "Loading KYC audit queue...",
+      "loadError": "Failed to load KYC audit queue.",
+      "retry": "Retry",
+      "emptyTitle": "No KYC Requests Found",
+      "emptyHint": "Try changing the status filter or search keyword.",
+      "resetFilters": "Reset Filters"
+    },
+    "pagination": {
+      "summary": "Showing {{from}}–{{to}} of {{total}} stores",
+      "pageOf": "Page {{page}} of {{totalPages}}",
+      "previous": "Previous",
+      "next": "Next"
+    },
+    "detail": {
+      "backToList": "Back to KYC Audit List",
+      "loading": "Loading KYC request details...",
+      "notFoundTitle": "KYC Request Not Found",
+      "notFoundDesc": "The KYC audit record you requested does not exist or is invalid.",
+      "reviewTitle": "Review Request: {{id}}",
+      "storeMeta": "Store: {{storeName}} (ID #{{storeId}}) • Submitted on {{date}}",
+      "viewStoreProfile": "Open Store Profile",
+      "reviewedMeta": "Reviewed on {{date}}",
+      "reviewedBy": "by {{name}}",
+      "rejectionReasonTitle": "Rejection Reason / Audit Note",
+      "checklistTitle": "Identity & Legal Completeness Checklist",
+      "checklist": {
+        "fullName": "Owner Full Name",
+        "identityNumber": "KTP / Passport Number",
+        "taxId": "NPWP / Tax ID",
+        "address": "Residential / Business Address"
+      },
+      "comparisonTitle": "Submitted Data & Change Comparison",
+      "oldValueLabel": "Previous:",
+      "changedBadge": "Changed",
+      "ownerSection": "Owner Information",
+      "businessSection": "Business Details",
+      "fields": {
+        "fullName": "Full Name",
+        "identityNumber": "Identity Number (KTP/Passport)",
+        "dateOfBirth": "Date of Birth",
+        "residentialAddress": "Residential Address",
+        "businessType": "Business Type",
+        "legalEntityName": "Legal Entity Name",
+        "taxId": "Tax ID (NPWP)",
+        "businessAddress": "Business Address"
+      },
+      "historyTitle": "Recent Audit History",
+      "rejectSectionTitle": "Rejection Reason (Required)",
+      "rejectTemplatesLabel": "Quick Reason Templates:",
+      "rejectTemplates": [
+        {
+          "label": "Invalid ID Number",
+          "text": "The submitted KTP/Passport number is invalid or does not match the owner's full name."
+        },
+        {
+          "label": "Tax ID Mismatch",
+          "text": "The Tax ID (NPWP) is incomplete or does not match the registered business entity."
+        },
+        {
+          "label": "Incomplete Address",
+          "text": "Residential or business address must include complete street and city details."
+        }
+      ],
+      "rejectPlaceholder": "Explain what must be corrected so the seller can resubmit...",
+      "buttons": {
+        "approve": "Approve & Verify",
+        "approving": "Approving...",
+        "reject": "Reject Update",
+        "confirmReject": "Confirm Reject",
+        "submitting": "Submitting...",
+        "revoke": "Request Re-Verification",
+        "cancel": "Cancel"
+      },
+      "modals": {
+        "approveTitle": "Approve & Verify KYC Data?",
+        "approveDesc": "The submitted owner identity and legal business details will be applied to store #{{storeId}}.",
+        "approveConfirm": "Yes, Approve & Verify",
+        "revokeTitle": "Move Store Back to Verification Queue?",
+        "revokeDesc": "Store #{{storeId}} will return to 'Pending Review' status so it can be re-audited or updated by the seller.",
+        "revokeReasonLabel": "Audit Note for Seller (Optional)",
+        "revokeReasonPlaceholder": "e.g. Please provide updated tax ID details...",
+        "revokeConfirm": "Move to Pending",
+        "cancel": "Cancel"
+      },
+      "toasts": {
+        "approved": "KYC approved and synced to the store's legal profile.",
+        "rejected": "KYC request rejected and feedback saved.",
+        "revoked": "Store moved back to the KYC audit queue.",
+        "reasonRequired": "Please provide a reason for rejection first.",
+        "failed": "Failed to save KYC review decision."
+      }
+    }
   }
 }

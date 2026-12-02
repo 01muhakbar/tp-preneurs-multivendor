@@ -34,6 +34,7 @@ export const getEffectiveMaintenanceStatus = async (nowMs = Date.now()) => {
             enabled: effective.client.effectiveEnabled,
             title: effective.client.title,
             message: effective.client.message,
+            translations: effective.client.translations,
             estimatedEndAt: effective.client.estimatedEndAt,
             supportContact: effective.client.supportContact,
         },
@@ -41,6 +42,7 @@ export const getEffectiveMaintenanceStatus = async (nowMs = Date.now()) => {
             enabled: effective.seller.effectiveEnabled,
             title: effective.seller.title,
             message: effective.seller.message,
+            translations: effective.seller.translations,
             estimatedEndAt: effective.seller.estimatedEndAt,
             supportContact: effective.seller.supportContact,
         },
@@ -61,6 +63,7 @@ export const classifyApiMaintenanceScope = (rawUrl) => {
         pathname === "/api/maintenance/status" ||
         pathname === "/api/store/settings" ||
         pathname === "/api/languages" ||
+        pathname === "/api/currencies" ||
         pathname === "/api/auth/me" ||
         pathname === "/api/auth/account/me" ||
         pathname === "/api/auth/seller/me" ||

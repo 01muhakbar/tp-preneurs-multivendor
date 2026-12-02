@@ -59,6 +59,7 @@ import adminLanguagesRouter from "./routes/admin.languages.js";
 import adminCurrenciesRouter from "./routes/admin.currencies.js";
 import adminStoreCustomizationRouter from "./routes/admin.storeCustomization.js";
 import adminStoreProfilesRouter from "./routes/admin.storeProfiles.js";
+import adminKycRouter from "./routes/admin.kyc.js";
 import adminStoreSettingsRouter from "./routes/admin.storeSettings.js";
 import adminMaintenanceRouter from "./routes/admin.maintenance.js";
 import adminSeoRouter from "./routes/admin.seo.js";
@@ -542,6 +543,7 @@ app.use(
   adminStoreCustomizationRouter
 );
 app.use("/api/admin", requireAdmin, adminStoreProfilesRouter);
+app.use("/api/admin", requireAdmin, adminKycRouter);
 app.use("/api/admin/store/settings", requireAdmin, adminStoreSettingsRouter);
 app.use("/api/admin/maintenance", requireAdmin, adminMaintenanceRouter);
 app.use("/api/admin/seo", requireStaffOrAdmin, adminSeoRouter);

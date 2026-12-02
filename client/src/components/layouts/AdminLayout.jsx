@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import Sidebar from "../Layout/Sidebar.jsx";
 import Navbar from "../Layout/Navbar.jsx";
@@ -20,6 +21,7 @@ const readStoredTheme = () => {
 };
 
 export default function AdminLayout() {
+  const { t } = useTranslation("admin");
   const { pathname } = useLocation();
   const { resolvedTheme, setTheme: setGlobalTheme } = useTheme();
   const { clientMaintenance, sellerMaintenance } = useMaintenanceStatus();
@@ -125,21 +127,23 @@ export default function AdminLayout() {
               <div className="flex items-center gap-2">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-[#fe6f05]" />
                 <span>
-                  <strong>Mode Pemeliharaan Aktif:</strong>{" "}
-                  {[
-                    clientMaintenance?.enabled ? "Sisi Pembeli (Storefront)" : "",
-                    sellerMaintenance?.enabled ? "Sisi Penjual (Seller)" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" & ")}{" "}
-                  sedang ditutup sementara. Halaman Admin tetap berjalan normal.
+                  <strong>{t("maintenance.banner.title")}</strong>{" "}
+                  {t("maintenance.banner.body", {
+                    scopes: [
+                      clientMaintenance?.enabled ? t("maintenance.scopes.client.title") : "",
+                      sellerMaintenance?.enabled ? t("maintenance.scopes.seller.title") : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" & "),
+                  })}
                 </span>
               </div>
               <Link
                 to="/admin/store/maintenance"
-                className="inline-flex items-center rounded-lg bg-[#fe6f05] px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:bg-[#e05e00]"
+                style={{ backgroundColor: "#fe6f05", color: "#ffffff" }}
+                className="inline-flex items-center rounded-lg px-3 py-1.5 text-[11px] font-extrabold transition hover:opacity-90"
               >
-                Kelola / Matikan
+                {t("maintenance.banner.cta")}
               </Link>
             </div>
           ) : null}

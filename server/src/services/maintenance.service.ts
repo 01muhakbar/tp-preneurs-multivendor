@@ -7,10 +7,16 @@ import {
 
 export type MaintenanceScope = "client" | "seller";
 
+export type MaintenanceScopeTranslations = {
+  id?: { title?: string; message?: string };
+  en?: { title?: string; message?: string };
+};
+
 export type PublicMaintenanceScopeState = {
   enabled: boolean;
   title: string;
   message: string;
+  translations?: MaintenanceScopeTranslations;
   estimatedEndAt: string;
   supportContact: string;
 };
@@ -65,6 +71,7 @@ export const getEffectiveMaintenanceStatus = async (
       enabled: effective.client.effectiveEnabled,
       title: effective.client.title,
       message: effective.client.message,
+      translations: effective.client.translations,
       estimatedEndAt: effective.client.estimatedEndAt,
       supportContact: effective.client.supportContact,
     },
@@ -72,6 +79,7 @@ export const getEffectiveMaintenanceStatus = async (
       enabled: effective.seller.effectiveEnabled,
       title: effective.seller.title,
       message: effective.seller.message,
+      translations: effective.seller.translations,
       estimatedEndAt: effective.seller.estimatedEndAt,
       supportContact: effective.seller.supportContact,
     },
@@ -97,6 +105,7 @@ export const classifyApiMaintenanceScope = (rawUrl: string): MaintenanceScope | 
     pathname === "/api/maintenance/status" ||
     pathname === "/api/store/settings" ||
     pathname === "/api/languages" ||
+    pathname === "/api/currencies" ||
     pathname === "/api/auth/me" ||
     pathname === "/api/auth/account/me" ||
     pathname === "/api/auth/seller/me" ||

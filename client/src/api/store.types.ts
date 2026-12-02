@@ -412,6 +412,10 @@ export type PublicMaintenanceScopeState = {
   enabled: boolean;
   title: string;
   message: string;
+  translations?: {
+    id?: { title?: string; message?: string };
+    en?: { title?: string; message?: string };
+  };
   estimatedEndAt: string;
   supportContact: string;
 };

@@ -43,7 +43,16 @@ router.get("/store/profiles", async (_req, res) => {
                 ["id", "DESC"],
             ],
         });
-        const items = await Promise.all(stores.map((store) => serializeAdminStoreProfileEntry(store)));
+        const uniqueStores = [];
+        const seenIds = new Set();
+        for (const store of stores) {
+            const sid = Number(store?.get?.("id") ?? store?.id ?? 0);
+            if (sid > 0 && !seenIds.has(sid)) {
+                seenIds.add(sid);
+                uniqueStores.push(store);
+            }
+        }
+        const items = await Promise.all(uniqueStores.map((store) => serializeAdminStoreProfileEntry(store)));
         return res.json({
             success: true,
             data: items,

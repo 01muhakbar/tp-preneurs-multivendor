@@ -64,6 +64,18 @@ export const DEFAULT_STORE_SETTINGS = {
       title: "Toko Sedang Dalam Pemeliharaan",
       message:
         "Kami sedang melakukan pembaruan sistem untuk meningkatkan pengalaman belanja Anda. Silakan kembali beberapa saat lagi.",
+      translations: {
+        id: {
+          title: "Toko Sedang Dalam Pemeliharaan",
+          message:
+            "Kami sedang melakukan pembaruan sistem untuk meningkatkan pengalaman belanja Anda. Silakan kembali beberapa saat lagi.",
+        },
+        en: {
+          title: "Store Under Maintenance",
+          message:
+            "We are upgrading our system to improve your shopping experience. Please check back shortly.",
+        },
+      },
       estimatedEndAt: "",
       autoDisableOnSchedule: false,
       supportContact: "",
@@ -73,6 +85,18 @@ export const DEFAULT_STORE_SETTINGS = {
       title: "Portal Seller Sedang Dalam Pemeliharaan",
       message:
         "Kami sedang melakukan pemeliharaan sistem pada portal penjual. Operasional toko akan segera kembali normal.",
+      translations: {
+        id: {
+          title: "Portal Seller Sedang Dalam Pemeliharaan",
+          message:
+            "Kami sedang melakukan pemeliharaan sistem pada portal penjual. Operasional toko akan segera kembali normal.",
+        },
+        en: {
+          title: "Seller Portal Under Maintenance",
+          message:
+            "We are performing scheduled maintenance on the seller portal. Store operations will resume shortly.",
+        },
+      },
       estimatedEndAt: "",
       autoDisableOnSchedule: false,
       supportContact: "",
@@ -189,12 +213,41 @@ const normalizeMaintenanceTimestamp = (value: unknown) => {
   return new Date(parsed).toISOString();
 };
 
+const sanitizeMaintenanceTranslations = (rawTranslations: unknown, defaultTranslations: Record<string, any>) => {
+  const source = isPlainObject(rawTranslations) ? rawTranslations : {};
+  const fallbackId = isPlainObject(defaultTranslations?.id) ? defaultTranslations.id : {};
+  const fallbackEn = isPlainObject(defaultTranslations?.en) ? defaultTranslations.en : {};
+  const rawId = isPlainObject(source.id) ? source.id : {};
+  const rawEn = isPlainObject(source.en) ? source.en : {};
+
+  return {
+    id: {
+      title: toText(rawId.title, "").slice(0, 140),
+      message: toText(rawId.message, "").slice(0, 600),
+    },
+    en: {
+      title: toText(rawEn.title, toText(fallbackEn.title, "")).slice(0, 140),
+      message: toText(rawEn.message, toText(fallbackEn.message, "")).slice(0, 600),
+    },
+  };
+};
+
 const sanitizeMaintenanceScope = (rawScope: unknown, defaults: Record<string, any>) => {
   const source = isPlainObject(rawScope) ? rawScope : {};
+  const title = toText(source.title, defaults.title).slice(0, 140);
+  const message = toText(source.message, defaults.message).slice(0, 600);
+  const translations = sanitizeMaintenanceTranslations(
+    source.translations,
+    defaults.translations || {}
+  );
+  if (!translations.id.title) translations.id.title = title;
+  if (!translations.id.message) translations.id.message = message;
+
   return {
     enabled: toBool(source.enabled, Boolean(defaults.enabled)),
-    title: toText(source.title, defaults.title).slice(0, 140),
-    message: toText(source.message, defaults.message).slice(0, 600),
+    title,
+    message,
+    translations,
     estimatedEndAt: normalizeMaintenanceTimestamp(source.estimatedEndAt),
     autoDisableOnSchedule: toBool(
       source.autoDisableOnSchedule,

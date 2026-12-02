@@ -696,5 +696,21 @@
     "topStoresEmptyTitle": "Toko teratas akan segera hadir di sini.",
     "topStoresEmptyMsg": "Produk populer memerlukan data toko untuk dapat menampilkan peringkat toko.",
     "browseProductsBtn": "Jelajahi produk"
+  },
+  "maintenance": {
+    "scheduledHeader": "Pemeliharaan Sistem Terjadwal",
+    "scopeClient": "Etalase Pembeli (Storefront)",
+    "scopeSeller": "Portal Penjual (Seller)",
+    "estimatedEnd": "Estimasi Selesai",
+    "countdownLabel": "Perkiraan hitung mundur",
+    "daysUnit": "hari",
+    "needHelp": "Butuh bantuan mendesak?",
+    "safetyNote": "Data akun dan pesanan Anda tetap aman.",
+    "checkStatus": "Periksa Status",
+    "checking": "Memeriksa...",
+    "defaultClientTitle": "Toko Sedang Dalam Pemeliharaan",
+    "defaultClientMessage": "Kami sedang melakukan pembaruan sistem untuk meningkatkan pengalaman belanja Anda. Silakan kembali beberapa saat lagi.",
+    "defaultSellerTitle": "Portal Seller Sedang Dalam Pemeliharaan",
+    "defaultSellerMessage": "Kami sedang melakukan pemeliharaan sistem pada portal penjual. Operasional toko akan segera kembali normal."
   }
 }

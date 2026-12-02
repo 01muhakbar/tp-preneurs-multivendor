@@ -7,6 +7,7 @@ import { READ_ONLY_STORE_PROFILE_FIELDS, SELLER_EDITABLE_STORE_PROFILE_FIELDS, S
 import { mergeSellerShippingSetupPatch } from "../services/sellerShippingSetup.service.js";
 import { buildPublicStoreOperationalReadiness } from "../services/sharedContracts/publicStoreIdentity.js";
 import { STORE_PAYMENT_PROFILE_BASE_ATTRIBUTES } from "../services/sharedContracts/storePaymentProfileCompat.js";
+import { getSellerKycState, submitSellerKycUpdate } from "../services/kycAudit.service.js";
 const router = Router();
 const deactivateStoreIfSellerRequirementsMissing = async (store) => {
     if (!store)
@@ -334,4 +335,47 @@ router.get("/stores/:storeId/profile", requireSellerStoreAccess(["STORE_VIEW"]),
 router.get("/stores/:storeId/store-profile", requireSellerStoreAccess(["STORE_VIEW"]), getSellerStoreProfileResponse);
 router.patch("/stores/:storeId/profile", requireSellerStoreAccess(["STORE_EDIT"]), patchSellerStoreProfileResponse);
 router.patch("/stores/:storeId/store-profile", requireSellerStoreAccess(["STORE_EDIT"]), patchSellerStoreProfileResponse);
+router.get("/stores/:storeId/kyc", requireSellerStoreAccess(["STORE_VIEW"]), async (req, res) => {
+    try {
+        const storeId = Number(req.params.storeId);
+        const data = await getSellerKycState(storeId);
+        if (!data) {
+            return res.status(404).json({ success: false, message: "Store not found." });
+        }
+        return res.json({ success: true, data });
+    }
+    catch (error) {
+        console.error("[seller/kyc:get] error", error);
+        return res.status(500).json({ success: false, message: "Failed to load seller KYC data." });
+    }
+});
+router.post("/stores/:storeId/kyc", requireSellerStoreAccess(["STORE_EDIT"]), async (req, res) => {
+    try {
+        const storeId = Number(req.params.storeId);
+        const body = req.body && typeof req.body === "object" ? req.body : {};
+        const fullName = String(body.fullName || "").trim();
+        const identityNumber = String(body.identityNumber || "").trim();
+        const taxId = String(body.taxId || "").trim();
+        if (!fullName || !identityNumber || !taxId) {
+            return res.status(400).json({
+                success: false,
+                message: "Full name, identity number, and tax ID are required.",
+            });
+        }
+        const actorUserId = req?.user?.id ? Number(req.user.id) : null;
+        const data = await submitSellerKycUpdate({
+            storeId,
+            actorUserId,
+            payload: body,
+        });
+        if (!data) {
+            return res.status(404).json({ success: false, message: "Store not found." });
+        }
+        return res.status(201).json({ success: true, data });
+    }
+    catch (error) {
+        console.error("[seller/kyc:post] error", error);
+        return res.status(500).json({ success: false, message: "Failed to submit KYC request." });
+    }
+});
 export default router;

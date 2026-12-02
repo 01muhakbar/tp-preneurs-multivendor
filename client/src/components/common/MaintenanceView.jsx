@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Clock3,
   Headphones,
@@ -11,17 +12,17 @@ import {
 import useStoreBranding from "../../hooks/useStoreBranding.js";
 import { getClientLogoUrl, getWorkspaceLogoUrl } from "../../lib/branding.js";
 
-const formatEstimatedDate = (isoString) => {
+const formatEstimatedDate = (isoString, langCode = "id") => {
   if (!isoString) return "";
   const date = new Date(isoString);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("id-ID", {
+  return new Intl.DateTimeFormat(langCode === "en" ? "en-US" : "id-ID", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
 };
 
-const formatRemaining = (targetMs, nowMs) => {
+const formatRemaining = (targetMs, nowMs, daysLabel = "hari") => {
   const diff = Math.max(0, targetMs - nowMs);
   if (diff <= 0) return "";
   const totalSeconds = Math.floor(diff / 1000);
@@ -31,7 +32,7 @@ const formatRemaining = (targetMs, nowMs) => {
   const seconds = totalSeconds % 60;
   const pad = (n) => String(n).padStart(2, "0");
   if (days > 0) {
-    return `${days} hari ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+    return `${days} ${daysLabel} ${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
   }
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
 };
@@ -63,10 +64,22 @@ export default function MaintenanceView({
   onRetry,
   isRetrying = false,
   previewMode = false,
+  previewLang = null,
 }) {
+  const { i18n } = useTranslation("storefront");
   const isSeller = scope === "seller";
   const { branding } = useStoreBranding({ enabled: !previewMode });
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const activeLang = useMemo(() => {
+    const source = previewLang || i18n.resolvedLanguage || i18n.language || "id";
+    return String(source).toLowerCase().startsWith("en") ? "en" : "id";
+  }, [previewLang, i18n.resolvedLanguage, i18n.language]);
+
+  const ts = useMemo(
+    () => i18n.getFixedT(activeLang, "storefront"),
+    [i18n, activeLang]
+  );
 
   const estimatedEndAt = String(maintenance?.estimatedEndAt || "").trim();
   const targetMs = useMemo(() => {
@@ -88,21 +101,35 @@ export default function MaintenanceView({
     : getClientLogoUrl(branding?.clientLogoUrl);
 
   const defaultTitle = isSeller
-    ? "Portal Seller Sedang Dalam Pemeliharaan"
-    : "Toko Sedang Dalam Pemeliharaan";
+    ? ts("maintenance.defaultSellerTitle")
+    : ts("maintenance.defaultClientTitle");
   const defaultMessage = isSeller
-    ? "Kami sedang melakukan pemeliharaan sistem pada portal penjual. Operasional toko akan segera kembali normal."
-    : "Kami sedang melakukan pembaruan sistem untuk meningkatkan pengalaman belanja Anda. Silakan kembali beberapa saat lagi.";
+    ? ts("maintenance.defaultSellerMessage")
+    : ts("maintenance.defaultClientMessage");
 
-  const title = String(maintenance?.title || "").trim() || defaultTitle;
-  const message = String(maintenance?.message || "").trim() || defaultMessage;
+  const localizedTitle = String(maintenance?.translations?.[activeLang]?.title || "").trim();
+  const localizedMessage = String(maintenance?.translations?.[activeLang]?.message || "").trim();
+
+  const title =
+    localizedTitle ||
+    (activeLang === "id" ? String(maintenance?.title || "").trim() : "") ||
+    defaultTitle;
+  const message =
+    localizedMessage ||
+    (activeLang === "id" ? String(maintenance?.message || "").trim() : "") ||
+    defaultMessage;
+
   const supportContact = String(maintenance?.supportContact || "").trim();
   const supportHref = resolveSupportHref(supportContact);
-  const formattedEnd = formatEstimatedDate(estimatedEndAt);
-  const countdownText = hasFutureEstimate ? formatRemaining(targetMs, nowMs) : "";
+  const formattedEnd = formatEstimatedDate(estimatedEndAt, activeLang);
+  const countdownText = hasFutureEstimate
+    ? formatRemaining(targetMs, nowMs, ts("maintenance.daysUnit"))
+    : "";
 
   const ScopeIcon = isSeller ? Store : ShoppingBag;
-  const scopeLabel = isSeller ? "Portal Penjual (Seller)" : "Etalase Pembeli (Storefront)";
+  const scopeLabel = isSeller
+    ? ts("maintenance.scopeSeller")
+    : ts("maintenance.scopeClient");
 
   return (
     <div
@@ -132,7 +159,7 @@ export default function MaintenanceView({
             <div>
               <p className="text-sm font-extrabold tracking-wide text-white">{brandName}</p>
               <p className="text-[11px] font-medium text-slate-400">
-                Pemeliharaan Sistem Terjadwal
+                {ts("maintenance.scheduledHeader")}
               </p>
             </div>
           </div>
@@ -161,14 +188,14 @@ export default function MaintenanceView({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
                 <Clock3 className="h-4 w-4 text-[#fe6f05]" />
-                <span>Estimasi Selesai</span>
+                <span>{ts("maintenance.estimatedEnd")}</span>
               </div>
               <span className="text-xs font-bold text-white">{formattedEnd}</span>
             </div>
             {countdownText ? (
               <div className="mt-2.5 flex items-center justify-between border-t border-slate-800/80 pt-2.5">
                 <span className="text-[11px] font-medium text-slate-400">
-                  Perkiraan hitung mundur
+                  {ts("maintenance.countdownLabel")}
                 </span>
                 <span className="font-mono text-sm font-extrabold text-[#ff9547]">
                   {countdownText}
@@ -182,7 +209,7 @@ export default function MaintenanceView({
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-950/50 px-4 py-3 text-xs">
             <div className="flex items-center gap-2 text-slate-300">
               <Headphones className="h-4 w-4 shrink-0 text-emerald-400" />
-              <span>Butuh bantuan mendesak?</span>
+              <span>{ts("maintenance.needHelp")}</span>
             </div>
             {supportHref && !previewMode ? (
               <a
@@ -202,7 +229,7 @@ export default function MaintenanceView({
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-5">
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            <span>Data akun dan pesanan Anda tetap aman.</span>
+            <span>{ts("maintenance.safetyNote")}</span>
           </div>
 
           <button
@@ -216,10 +243,11 @@ export default function MaintenanceView({
                 window.location.reload();
               }
             }}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#fe6f05] px-4 text-xs font-extrabold text-white shadow-md shadow-[#fe6f05]/20 transition hover:bg-[#e05e00] disabled:cursor-default disabled:opacity-80"
+            style={{ backgroundColor: "#fe6f05", color: "#ffffff" }}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-xs font-extrabold shadow-md transition hover:opacity-90 disabled:cursor-default disabled:opacity-80"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isRetrying ? "animate-spin" : ""}`} />
-            <span>{isRetrying ? "Memeriksa..." : "Periksa Status"}</span>
+            <span>{isRetrying ? ts("maintenance.checking") : ts("maintenance.checkStatus")}</span>
           </button>
         </div>
       </div>
