@@ -2152,8 +2152,9 @@
         "reasonRequired": "Please provide a reason for rejection first.",
         "failed": "Failed to save KYC review decision."
       }
-    },
-    "storeSettings": {
+    }
+  },
+  "storeSettings": {
       "eyebrow": "Online Store",
       "title": "Store Settings",
       "subtitle": "Manage checkout payment methods, social authentication, storefront analytics, and live chat.",
@@ -2342,6 +2343,5 @@
         "copied": "URL copied to clipboard.",
         "copyFailed": "Failed to copy URL."
       }
-    }
   }
 }

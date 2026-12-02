@@ -2152,8 +2152,9 @@
         "reasonRequired": "Mohon isi alasan penolakan terlebih dahulu.",
         "failed": "Gagal menyimpan keputusan audit KYC."
       }
-    },
-    "storeSettings": {
+    }
+  },
+  "storeSettings": {
       "eyebrow": "Toko Online",
       "title": "Pengaturan Toko",
       "subtitle": "Kelola metode pembayaran checkout, autentikasi sosial, analitik pengunjung, dan live chat storefront.",
@@ -2342,6 +2343,5 @@
         "copied": "URL berhasil disalin ke clipboard.",
         "copyFailed": "Gagal menyalin URL."
       }
-    }
   }
 }
