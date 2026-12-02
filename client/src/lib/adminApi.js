@@ -1228,6 +1228,11 @@ export const bulkDeleteAdminCurrencies = async (ids) => {
   return data;
 };
 
+export const bulkActionAdminCurrencies = async ({ ids, action }) => {
+  const { data } = await adminApi.post("/admin/currencies/bulk-action", { ids, action });
+  return data;
+};
+
 export const fetchAdminStoreCustomization = async (lang) => {
   const query = {};
   const normalizedLang = String(lang || "").trim().toLowerCase();

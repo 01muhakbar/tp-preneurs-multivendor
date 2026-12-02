@@ -6,6 +6,8 @@ import RequirePerm from "./components/guards/RequirePerm.jsx";
 import AccountGuard from "./components/AccountGuard.jsx";
 import MaintenanceRouteGuard from "./components/guards/MaintenanceRouteGuard.jsx";
 import SeoCustomizationBridge from "./components/SeoCustomizationBridge.jsx";
+import { fetchPublicCurrencies } from "./api/storeCustomizationPublic.ts";
+import { setStoreCurrencyCatalog } from "./utils/storeMoneyFormatters.js";
 import { buildSellerWorkspacePath } from "./utils/sellerWorkspaceRoute.js";
 import { seller2026PreviewRoutes } from "./routes/seller2026RouteConfig.jsx";
 const StoreLayout = lazy(() => import("./components/Layout/StoreLayout.jsx"));
@@ -386,6 +388,16 @@ function ScrollToTopOnRouteChange() {
 }
 
 export default function App() {
+  useEffect(() => {
+    fetchPublicCurrencies()
+      .then((res) => {
+        if (Array.isArray(res?.data)) {
+          setStoreCurrencyCatalog(res.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   return (
     <AuthProvider>
       <ScrollToTopOnRouteChange />

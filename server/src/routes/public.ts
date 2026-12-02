@@ -8,6 +8,7 @@ import bcrypt from "bcrypt";
 import { Category, Product, User, Language, NewsletterSubscriber, sequelize } from "../models/index.js";
 import { QueryTypes } from "sequelize";
 import { ensureLanguagesTableAndDefaults } from "./admin.languages.js";
+import { ensureCurrenciesTableAndDefaults } from "./admin.currencies.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { buildPublicOperationalStoreInclude } from "../services/sharedContracts/publicStoreIdentity.js";
 import { hasStorefrontSellableInventory } from "../services/productVisibility.js";
@@ -286,6 +287,55 @@ router.get("/languages", async (_req: Request, res: Response) => {
         published: Boolean(Number(lang.published)),
         isDefault: Boolean(Number(lang.isDefault ?? 0)),
         direction: String(lang.direction || "ltr").toLowerCase() === "rtl" ? "rtl" : "ltr",
+      })),
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+});
+
+// GET /api/currencies
+router.get("/currencies", async (_req: Request, res: Response) => {
+  try {
+    await ensureCurrenciesTableAndDefaults();
+    const rows = (await sequelize.query(
+      `
+        SELECT id, name, code, symbol, exchange_rate AS exchangeRate, published, isDefault, decimalPlaces, symbolPosition
+        FROM currencies
+        WHERE published = 1
+        ORDER BY isDefault DESC, name ASC, id ASC
+      `,
+      { type: QueryTypes.SELECT }
+    )) as Array<{
+      id: number;
+      name: string;
+      code: string;
+      symbol: string;
+      exchangeRate: string | number;
+      published: number | boolean;
+      isDefault?: number | boolean;
+      decimalPlaces?: number | string;
+      symbolPosition?: string | null;
+    }>;
+
+    res.setHeader("Cache-Control", "public, max-age=30");
+    return res.json({
+      success: true,
+      data: rows.map((curr) => ({
+        id: Number(curr.id),
+        name: String(curr.name),
+        code: String(curr.code).toUpperCase(),
+        symbol: String(curr.symbol),
+        exchangeRate: String(curr.exchangeRate ?? "1"),
+        published: Boolean(Number(curr.published)),
+        isDefault: Boolean(Number(curr.isDefault ?? 0)),
+        decimalPlaces: Number.isInteger(Number(curr.decimalPlaces))
+          ? Number(curr.decimalPlaces)
+          : String(curr.code).toUpperCase() === "IDR"
+            ? 0
+            : 2,
+        symbolPosition:
+          String(curr.symbolPosition || "").toLowerCase() === "right" ? "right" : "left",
       })),
     });
   } catch (error) {

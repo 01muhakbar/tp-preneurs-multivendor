@@ -85,3 +85,8 @@ export const fetchPublicLanguages = async () => {
   const { data } = await api.get("/languages");
   return data;
 };
+
+export const fetchPublicCurrencies = async () => {
+  const { data } = await api.get("/currencies");
+  return data;
+};

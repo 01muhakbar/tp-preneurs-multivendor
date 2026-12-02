@@ -28,6 +28,7 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  fetchAdminCurrencies,
   fetchAdminSettings,
   fetchAdminStoreSettings,
   updateAdminSettings,
@@ -459,6 +460,23 @@ export default function Settings() {
     queryKey: ["admin-store-settings", "branding"],
     queryFn: fetchAdminStoreSettings,
   });
+
+  const currenciesQuery = useQuery({
+    queryKey: ["admin-currencies-settings"],
+    queryFn: () => fetchAdminCurrencies({}),
+  });
+
+  const dynamicCurrencyOptions = (() => {
+    const rows = Array.isArray(currenciesQuery.data?.data) ? currenciesQuery.data.data : [];
+    const activeCodes = rows
+      .filter((item) => item?.published && item?.code)
+      .map((item) => String(item.code).toUpperCase());
+    const merged = activeCodes.length > 0 ? [...activeCodes] : [...CURRENCY_OPTIONS];
+    if (form.defaultCurrency && !merged.includes(form.defaultCurrency)) {
+      merged.push(form.defaultCurrency);
+    }
+    return Array.from(new Set(merged));
+  })();
 
   useEffect(() => {
     if (settingsQuery.data) {
@@ -1012,7 +1030,7 @@ export default function Settings() {
                   value={form.defaultCurrency}
                   onChange={(e) => onInputChange("defaultCurrency", e.target.value)}
                 >
-                  {CURRENCY_OPTIONS.map((curr) => (
+                  {dynamicCurrencyOptions.map((curr) => (
                     <option key={curr} value={curr}>
                       {curr}
                     </option>

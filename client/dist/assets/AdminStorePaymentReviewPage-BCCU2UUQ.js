@@ -1,0 +1,1 @@
+import{a as t,j as s,a7 as o}from"./index-2W2b449A.js";function n(){const a=t(),e={pathname:"/admin/store/payment-profiles",search:a.search,hash:a.hash};return s.jsx(o,{to:e,replace:!0})}export{n as default};
