@@ -6,6 +6,8 @@
 
 import React, { useState, useRef, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "react-hot-toast";
 import {
   Search,
   Globe,
@@ -17,15 +19,22 @@ import {
   Save,
   Rocket,
   CheckCircle2,
-  AlertCircle,
+  AlertTriangle,
+  XCircle,
   ExternalLink,
   Upload,
   X,
   FileCode,
   Tag,
   HelpCircle,
-  Info,
+  RefreshCw,
+  CopyCheck,
+  Gauge,
 } from "lucide-react";
+import {
+  fetchAdminSeoDiagnostics,
+  publishAdminStoreCustomizationDraft,
+} from "../../../lib/adminApi.js";
 import StoreCustomizationTabNav2026 from "./StoreCustomizationTabNav2026.jsx";
 import "./StoreCustomizationSeoSettings2026.css";
 
@@ -34,17 +43,17 @@ const TP_SEO_PRESETS = {
     metaTitle: "TP PRENEURS | Marketplace Edupreneur & Karya Inovasi Kampus",
     metaDescription:
       "Pusat marketplace edupreneur terlengkap di Indonesia. Temukan produk inovasi, media belajar digital, buku berkualitas, dan karya kreatif mahasiswa terpercaya di TP Preneurs.",
-    metaUrl: "https://tppreneurs.com",
+    metaUrl: "https://tppreneurs.com/",
     metaKeywords:
-      "tp preneurs, marketplace mahasiswa, edupreneur, inovasi kampus, media belajar, produk kreatif, belanja unhas",
+      "tp preneurs, marketplace mahasiswa, edupreneur, inovasi kampus, media belajar, produk kreatif",
   },
   en: {
     metaTitle: "TP PRENEURS | Campus Edupreneur & Student Innovation Marketplace",
     metaDescription:
       "The premier student-led innovation marketplace. Discover digital learning tools, published books, and creative works crafted by university edupreneurs at TP Preneurs.",
-    metaUrl: "https://tppreneurs.com",
+    metaUrl: "https://tppreneurs.com/",
     metaKeywords:
-      "tp preneurs, student marketplace, campus edupreneur, university innovation, digital learning media, student products",
+      "tp preneurs, student marketplace, campus edupreneur, university innovation, digital learning media",
   },
 };
 
@@ -56,10 +65,12 @@ export default function StoreCustomizationSeoSettings2026({
   onSeoImageInputChange,
   onDropSeoImage,
   onRemoveSeoImage,
+  onSeoDragStateChange,
   seoDropActive = {},
   seoImageErrors = {},
   seoFaviconPreviewSrc = "/favicon.png",
   seoMetaImagePreviewSrc = "/og-image.png",
+  language = "id",
   onSave,
   onPublish,
   onReset,
@@ -69,25 +80,45 @@ export default function StoreCustomizationSeoSettings2026({
   meta = {},
 }) {
   const { i18n } = useTranslation();
+  const queryClient = useQueryClient();
   const isIndo = Boolean(i18n.language?.toLowerCase().startsWith("id"));
 
-  const [previewDevice, setPreviewDevice] = useState("desktop"); // 'desktop' | 'mobile'
-  const [activePreviewTab, setActivePreviewTab] = useState("google"); // 'google' | 'social'
+  const [previewDevice, setPreviewDevice] = useState("desktop");
+  const [activePreviewTab, setActivePreviewTab] = useState("google");
+  const [isSyncingOppositeLang, setIsSyncingOppositeLang] = useState(false);
 
   const faviconInputRef = useRef(null);
   const metaImageInputRef = useRef(null);
 
-  // Fallback defaults
-  const title = String(seoSettings.metaTitle || "").trim() || (isIndo ? "TP PRENEURS | Marketplace Multivendor" : "TP PRENEURS | Multivendor Marketplace");
-  const description =
-    String(seoSettings.metaDescription || "").trim() ||
-    (isIndo
-      ? "Jual Beli Produk di TP Preneurs. Temukan berbagai karya inovasi kampus dan media belajar unggulan."
-      : "Buy and Sell Products on TP Preneurs. Discover campus innovations and top educational media.");
-  const canonicalUrl = String(seoSettings.metaUrl || "").trim() || "https://tppreneurs.com";
+  const activeContentLang = String(language || "id").toLowerCase().startsWith("en")
+    ? "en"
+    : "id";
+  const oppositeLang = activeContentLang === "id" ? "en" : "id";
+
+  const diagnosticsQuery = useQuery({
+    queryKey: ["admin", "seo", "diagnostics"],
+    queryFn: fetchAdminSeoDiagnostics,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const rawTitle = String(seoSettings.metaTitle || "").trim();
+  const rawDescription = String(seoSettings.metaDescription || "").trim();
+  const rawUrl = String(seoSettings.metaUrl || "").trim();
   const keywords = String(seoSettings.metaKeywords || "").trim();
 
-  // Keyword list for badges
+  const title =
+    rawTitle ||
+    (isIndo
+      ? "TP PRENEURS | Marketplace Edupreneur & Karya Inovasi Kampus"
+      : "TP PRENEURS | Multivendor Marketplace");
+  const description =
+    rawDescription ||
+    (isIndo
+      ? "Pusat marketplace edupreneur terlengkap di Indonesia. Temukan produk inovasi, media belajar digital, dan karya kreatif terpercaya di TP Preneurs."
+      : "Buy and Sell Products on TP Preneurs. Discover campus innovations and top educational media.");
+  const canonicalUrl = rawUrl || "https://tppreneurs.com/";
+
   const keywordTags = useMemo(() => {
     if (!keywords) return [];
     return keywords
@@ -96,33 +127,85 @@ export default function StoreCustomizationSeoSettings2026({
       .filter(Boolean);
   }, [keywords]);
 
-  // Length calculations & status badges
-  const titleLen = (seoSettings.metaTitle || "").length;
-  const descLen = (seoSettings.metaDescription || "").length;
+  const titleLen = rawTitle.length;
+  const descLen = rawDescription.length;
 
   const getTitleStatus = () => {
     if (titleLen === 0) return { label: isIndo ? "Kosong" : "Empty", cls: "is-danger" };
     if (titleLen < 40) return { label: isIndo ? "Terlalu Pendek (<40)" : "Short (<40)", cls: "is-warning" };
-    if (titleLen <= 60) return { label: isIndo ? "Optimal (50-60)" : "Optimal (50-60)", cls: "is-optimal" };
-    if (titleLen <= 70) return { label: isIndo ? "Maksimal (60-70)" : "Borderline (60-70)", cls: "is-warning" };
+    if (titleLen <= 60) return { label: isIndo ? "Optimal (40-60)" : "Optimal (40-60)", cls: "is-optimal" };
+    if (titleLen <= 70) return { label: isIndo ? "Mendekati Batas (61-70)" : "Borderline (61-70)", cls: "is-warning" };
     return { label: isIndo ? "Terlalu Panjang (>70)" : "Too Long (>70)", cls: "is-danger" };
   };
 
   const getDescStatus = () => {
     if (descLen === 0) return { label: isIndo ? "Kosong" : "Empty", cls: "is-danger" };
     if (descLen < 100) return { label: isIndo ? "Terlalu Pendek (<100)" : "Short (<100)", cls: "is-warning" };
-    if (descLen <= 160) return { label: isIndo ? "Optimal (120-160)" : "Optimal (120-160)", cls: "is-optimal" };
+    if (descLen <= 160) return { label: isIndo ? "Optimal (100-160)" : "Optimal (100-160)", cls: "is-optimal" };
     return { label: isIndo ? "Terlalu Panjang (>160)" : "Too Long (>160)", cls: "is-danger" };
   };
 
   const titleStatus = getTitleStatus();
   const descStatus = getDescStatus();
 
-  // Apply TP Preneurs Preset
+  // Compute live SEO Health Score (0-100) from actual form inputs
+  const seoScoreSummary = useMemo(() => {
+    let score = 0;
+    const hints = [];
+
+    if (titleLen >= 40 && titleLen <= 65) {
+      score += 30;
+    } else if (titleLen > 0) {
+      score += 15;
+      hints.push(
+        titleLen < 40
+          ? "Judul masih pendek (<40 karakter). Google bisa menggantinya otomatis."
+          : "Judul terlalu panjang (>65 karakter) dan berisiko terpotong."
+      );
+    } else {
+      hints.push("Meta Title belum diisi.");
+    }
+
+    if (descLen >= 100 && descLen <= 165) {
+      score += 30;
+    } else if (descLen > 0) {
+      score += 12;
+      hints.push(
+        descLen < 100
+          ? "Meta Description terlalu pendek (<100 karakter), sering diabaikan Google."
+          : "Meta Description >165 karakter akan terpotong di hasil pencarian."
+      );
+    } else {
+      hints.push("Meta Description belum diisi.");
+    }
+
+    if (/^https?:\/\//i.test(rawUrl)) {
+      score += 15;
+    } else {
+      hints.push("Alamat Utama (Canonical URL) sebaiknya diawali https://tppreneurs.com/");
+    }
+
+    if (seoSettings.faviconDataUrl) {
+      score += 15;
+    } else {
+      score += 8;
+      hints.push("Masih memakai favicon bawaan. Unggah ikon khusus (min. 48x48 px) jika ingin ikon baru di Google.");
+    }
+
+    if (seoSettings.metaImageDataUrl) {
+      score += 10;
+    } else {
+      score += 4;
+      hints.push("Unggah Banner Media Sosial (1200x630 px) agar tautan tampil rapi saat dibagikan ke WhatsApp.");
+    }
+
+    return { score, hints };
+  }, [descLen, rawUrl, seoSettings.faviconDataUrl, seoSettings.metaImageDataUrl, titleLen]);
+
   const handleApplyPreset = () => {
-    const preset = isIndo ? TP_SEO_PRESETS.id : TP_SEO_PRESETS.en;
+    const preset = TP_SEO_PRESETS[activeContentLang] || TP_SEO_PRESETS.id;
     const confirmMsg = isIndo
-      ? "Terapkan preset SEO rekomendasi resmi TP Preneurs?"
+      ? "Terapkan preset SEO rekomendasi resmi TP Preneurs ke formulir?"
       : "Apply official TP Preneurs recommended SEO preset?";
     if (window.confirm(confirmMsg)) {
       onChangeSeoField("metaTitle", preset.metaTitle);
@@ -131,6 +214,36 @@ export default function StoreCustomizationSeoSettings2026({
       onChangeSeoField("metaKeywords", preset.metaKeywords);
     }
   };
+
+  const handleSyncToOppositeLanguage = async () => {
+    try {
+      setIsSyncingOppositeLang(true);
+      await publishAdminStoreCustomizationDraft(oppositeLang, {
+        seoSettings: {
+          faviconDataUrl: seoSettings.faviconDataUrl || "",
+          metaTitle: seoSettings.metaTitle || "",
+          metaDescription: seoSettings.metaDescription || "",
+          metaUrl: seoSettings.metaUrl || "",
+          metaKeywords: seoSettings.metaKeywords || "",
+          metaImageDataUrl: seoSettings.metaImageDataUrl || "",
+        },
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin", "seo", "diagnostics"] });
+      await queryClient.invalidateQueries({ queryKey: ["store-customization"] });
+      toast.success(
+        `Pengaturan SEO berhasil disalin & diterbitkan ke bahasa ${oppositeLang.toUpperCase()}.`
+      );
+    } catch (error) {
+      toast.error(
+        error?.response?.data?.message || "Gagal menyinkronkan SEO ke bahasa lain."
+      );
+    } finally {
+      setIsSyncingOppositeLang(false);
+    }
+  };
+
+  const diagnostics = diagnosticsQuery.data || null;
+  const liveChecks = Array.isArray(diagnostics?.checks) ? diagnostics.checks : [];
 
   return (
     <div className="se26-wrap">
@@ -147,13 +260,28 @@ export default function StoreCustomizationSeoSettings2026({
               </h1>
               <p className="se26-subtitle">
                 {isIndo
-                  ? "Kelola metadata search engine, favicon browser, dan pratinjau sosial media tppreneurs.com."
-                  : "Manage search engine metadata, browser favicon, and social media previews for tppreneurs.com."}
+                  ? `Atur tampilan judul, deskripsi Google, favicon, dan kartu share untuk tppreneurs.com (Bahasa aktif: ${activeContentLang.toUpperCase()}).`
+                  : `Manage search engine metadata, browser favicon, and social share previews (Active language: ${activeContentLang.toUpperCase()}).`}
               </p>
             </div>
           </div>
 
           <div className="se26-header-actions">
+            <button
+              type="button"
+              onClick={handleSyncToOppositeLanguage}
+              disabled={isSyncingOppositeLang || isLoading}
+              className="se26-btn-preset"
+              title="Samakan SEO antara versi Bahasa Indonesia & Inggris"
+            >
+              <CopyCheck className="h-3.5 w-3.5" />
+              <span>
+                {isSyncingOppositeLang
+                  ? "Menyalin..."
+                  : `Samakan ke ${oppositeLang.toUpperCase()}`}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={handleApplyPreset}
@@ -166,11 +294,53 @@ export default function StoreCustomizationSeoSettings2026({
           </div>
         </div>
 
-        {/* Unified Tab Navigation Bar */}
         <StoreCustomizationTabNav2026
           activeTab={activeTab}
           onTabChange={onTabChange}
         />
+      </div>
+
+      {/* SEO Health Score & Draft Publish Reminder */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-11 w-11 items-center justify-center rounded-xl font-extrabold text-sm ${
+                seoScoreSummary.score >= 85
+                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                  : seoScoreSummary.score >= 60
+                    ? "bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                    : "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800"
+              }`}
+            >
+              {seoScoreSummary.score}
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <Gauge className="h-4 w-4 text-[#034c85] dark:text-sky-400" />
+                <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Skor Kesiapan SEO Beranda: {seoScoreSummary.score}/100
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {seoScoreSummary.hints[0] ||
+                  "Metadata beranda sudah optimal dan siap untuk Google Search."}
+              </p>
+            </div>
+          </div>
+
+          {meta?.hasUnpublishedChanges ? (
+            <button
+              type="button"
+              onClick={onPublish}
+              disabled={isPublishing || isSaving}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#fe6f05] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#e05e00] disabled:opacity-50"
+            >
+              <Rocket className="h-3.5 w-3.5" />
+              <span>Draf Belum Terbit • Publikasikan Sekarang</span>
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* Main 2-Column Grid */}
@@ -186,7 +356,7 @@ export default function StoreCustomizationSeoSettings2026({
                 </div>
                 <div>
                   <h2 className="se26-card-title">
-                    {isIndo ? "Informasi Metadata Halaman" : "Page Metadata Fields"}
+                    {isIndo ? "Informasi Metadata Halaman Utama" : "Homepage Metadata Fields"}
                   </h2>
                 </div>
               </div>
@@ -196,7 +366,7 @@ export default function StoreCustomizationSeoSettings2026({
             <div className="se26-form-group">
               <div className="se26-label-row">
                 <label htmlFor="se26-meta-title" className="se26-label">
-                  Meta Title
+                  Meta Title (Judul di Google & Tab Browser)
                 </label>
                 <span className={`se26-counter ${titleStatus.cls}`}>
                   {titleLen}/60 &bull; {titleStatus.label}
@@ -210,13 +380,16 @@ export default function StoreCustomizationSeoSettings2026({
                 placeholder="TP PRENEURS | Marketplace Edupreneur & Karya Inovasi Kampus"
                 className="se26-input"
               />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Disarankan <strong>40–60 karakter</strong>. Jika terlalu singkat (misal hanya nama merek), Google dapat menggantinya dengan judul otomatis.
+              </p>
             </div>
 
             {/* Meta Description */}
             <div className="se26-form-group">
               <div className="se26-label-row">
                 <label htmlFor="se26-meta-desc" className="se26-label">
-                  Meta Description
+                  Meta Description (Ringkasan di Bawah Judul Google)
                 </label>
                 <span className={`se26-counter ${descStatus.cls}`}>
                   {descLen}/160 &bull; {descStatus.label}
@@ -228,23 +401,30 @@ export default function StoreCustomizationSeoSettings2026({
                 onChange={(e) => onChangeSeoField("metaDescription", e.target.value)}
                 placeholder={
                   isIndo
-                    ? "Ringkasan konten halaman untuk hasil pencarian Google (120-160 karakter)..."
+                    ? "Pusat marketplace edupreneur terlengkap di Indonesia. Temukan produk inovasi, media belajar, dan karya kreatif..."
                     : "Page summary snippet displayed on Google search results (120-160 characters)..."
                 }
                 className="se26-textarea"
                 rows={3}
               />
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Tulis kalimat ajakan lengkap <strong>100–160 karakter</strong>. Halaman produk & toko penjual dibuat otomatis dari deskripsi masing-masing.
+              </p>
             </div>
 
             {/* Canonical Meta URL */}
             <div className="se26-form-group">
               <div className="se26-label-row">
                 <label htmlFor="se26-meta-url" className="se26-label">
-                  {isIndo ? "Canonical URL (Alamat Asli)" : "Canonical URL"}
+                  {isIndo ? "Alamat Utama Beranda (Canonical URL)" : "Homepage Canonical URL"}
                 </label>
-                <span className="text-[11px] text-slate-400">
-                  {isIndo ? "Mencegah duplikasi konten" : "Prevents duplicate content"}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => onChangeSeoField("metaUrl", "https://tppreneurs.com/")}
+                  className="text-[11px] font-semibold text-[#034c85] hover:underline dark:text-sky-400"
+                >
+                  Pakai https://tppreneurs.com/
+                </button>
               </div>
               <div className="relative">
                 <input
@@ -252,21 +432,24 @@ export default function StoreCustomizationSeoSettings2026({
                   type="url"
                   value={seoSettings.metaUrl || ""}
                   onChange={(e) => onChangeSeoField("metaUrl", e.target.value)}
-                  placeholder="https://tppreneurs.com"
+                  placeholder="https://tppreneurs.com/"
                   className="se26-input pr-8"
                 />
                 <Globe className="absolute right-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
               </div>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                Berlaku khusus untuk beranda (<code>/</code>). Halaman <code>/shop</code>, <code>/store/:slug</code>, dan <code>/product/:slug</code> otomatis memakai alamat masing-masing.
+              </p>
             </div>
 
             {/* Meta Keywords */}
             <div className="se26-form-group">
               <div className="se26-label-row">
                 <label htmlFor="se26-meta-keywords" className="se26-label">
-                  Meta Keywords
+                  Meta Keywords (Pendukung)
                 </label>
                 <span className="text-[11px] text-slate-400">
-                  {isIndo ? "Pisahkan dengan tanda koma" : "Separate with commas"}
+                  {isIndo ? "Pisahkan dengan koma" : "Separate with commas"}
                 </span>
               </div>
               <textarea
@@ -312,7 +495,7 @@ export default function StoreCustomizationSeoSettings2026({
               {/* Favicon Asset */}
               <div className="flex flex-col gap-2">
                 <div className="se26-label-row">
-                  <span className="se26-label">Favicon</span>
+                  <span className="se26-label">Favicon (Ikon Tab & Google)</span>
                   <span className="text-[11px] text-slate-400">.ico, .png, .webp</span>
                 </div>
 
@@ -328,10 +511,10 @@ export default function StoreCustomizationSeoSettings2026({
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
-                    seoDropActive.faviconDataUrl = true;
+                    onSeoDragStateChange?.("faviconDataUrl", true);
                   }}
                   onDragLeave={() => {
-                    seoDropActive.faviconDataUrl = false;
+                    onSeoDragStateChange?.("faviconDataUrl", false);
                   }}
                   onDrop={(e) => onDropSeoImage("faviconDataUrl", e)}
                   onClick={() => faviconInputRef.current?.click()}
@@ -344,7 +527,7 @@ export default function StoreCustomizationSeoSettings2026({
                     {isIndo ? "Klik atau seret favicon ke sini" : "Click or drag favicon here"}
                   </span>
                   <span className="se26-dropzone-spec">
-                    32x32, 64x64, 192x192 &bull; Maks 5MB
+                    Minimal 48x48 px (disarankan 192x192) &bull; Maks 1MB
                   </span>
                 </div>
 
@@ -370,11 +553,11 @@ export default function StoreCustomizationSeoSettings2026({
                     </div>
                     <div>
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
-                        {isIndo ? "Favicon Aktif" : "Active Favicon"}
+                        {seoSettings.faviconDataUrl ? "Favicon Kustom Aktif" : "Favicon Bawaan"}
                       </span>
                       <span className="text-[10px] text-emerald-600 font-medium flex items-center gap-1">
                         <CheckCircle2 className="h-3 w-3" />
-                        {isIndo ? "Tampil di Tab & Google" : "Synced to Tab & Search"}
+                        Disajikan di /favicon.ico
                       </span>
                     </div>
                   </div>
@@ -396,7 +579,7 @@ export default function StoreCustomizationSeoSettings2026({
               <div className="flex flex-col gap-2">
                 <div className="se26-label-row">
                   <span className="se26-label">
-                    {isIndo ? "Banner Media Sosial" : "Social Share Image"}
+                    {isIndo ? "Banner Media Sosial (OpenGraph)" : "Social Share Image"}
                   </span>
                   <span className="text-[11px] text-slate-400">1200 x 630 px</span>
                 </div>
@@ -413,10 +596,10 @@ export default function StoreCustomizationSeoSettings2026({
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
-                    seoDropActive.metaImageDataUrl = true;
+                    onSeoDragStateChange?.("metaImageDataUrl", true);
                   }}
                   onDragLeave={() => {
-                    seoDropActive.metaImageDataUrl = false;
+                    onSeoDragStateChange?.("metaImageDataUrl", false);
                   }}
                   onDrop={(e) => onDropSeoImage("metaImageDataUrl", e)}
                   onClick={() => metaImageInputRef.current?.click()}
@@ -429,7 +612,7 @@ export default function StoreCustomizationSeoSettings2026({
                     {isIndo ? "Klik atau seret banner ke sini" : "Click or drag banner here"}
                   </span>
                   <span className="se26-dropzone-spec">
-                    OpenGraph &bull; 1200x630 px &bull; Maks 5MB
+                    PNG / JPG / WEBP &bull; 1200x630 px &bull; Maks 2MB
                   </span>
                 </div>
 
@@ -455,10 +638,10 @@ export default function StoreCustomizationSeoSettings2026({
                     </div>
                     <div className="truncate">
                       <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block truncate">
-                        {isIndo ? "Banner OpenGraph" : "OpenGraph Banner"}
+                        {seoSettings.metaImageDataUrl ? "Banner Kustom Aktif" : "Banner Bawaan"}
                       </span>
                       <span className="text-[10px] text-slate-500">
-                        {isIndo ? "Untuk WA, FB, Twitter" : "For WA, FB, X"}
+                        {isIndo ? "Untuk WA, FB, X, Telegram" : "For WA, FB, X"}
                       </span>
                     </div>
                   </div>
@@ -479,7 +662,7 @@ export default function StoreCustomizationSeoSettings2026({
           </div>
         </div>
 
-        {/* Right Column: 1:1 Live Preview Simulators & Google Indexing Diagnostics */}
+        {/* Right Column: Live Previews & Real Live SEO Diagnostics */}
         <div className="space-y-6">
           {/* Section 3: Live Preview Simulation Card */}
           <div className="se26-card">
@@ -495,7 +678,6 @@ export default function StoreCustomizationSeoSettings2026({
                 </div>
               </div>
 
-              {/* View Selector (Google SERP vs Social Card) */}
               <div className="flex items-center gap-1.5">
                 <div className="se26-device-group">
                   <button
@@ -520,10 +702,8 @@ export default function StoreCustomizationSeoSettings2026({
               </div>
             </div>
 
-            {/* Google SERP Preview Mode */}
             {activePreviewTab === "google" ? (
               <div className="space-y-4">
-                {/* Device switch for Google */}
                 <div className="flex items-center justify-between text-xs text-slate-500">
                   <span className="font-semibold uppercase tracking-wider text-[11px] text-slate-400">
                     Google Search Result (SERP)
@@ -552,7 +732,6 @@ export default function StoreCustomizationSeoSettings2026({
                   </div>
                 </div>
 
-                {/* Realistic Google SERP Mockup */}
                 <div className={`se26-serp-box ${previewDevice === "mobile" ? "is-mobile" : ""}`}>
                   <div className="se26-serp-top-row">
                     <div className="se26-serp-favicon-wrap">
@@ -584,7 +763,6 @@ export default function StoreCustomizationSeoSettings2026({
                   <p className="se26-serp-snippet">{description}</p>
                 </div>
 
-                {/* Browser Tab Simulation */}
                 <div className="pt-2">
                   <span className="font-semibold uppercase tracking-wider text-[11px] text-slate-400 block mb-2">
                     {isIndo ? "Simulasi Tab Browser Google Chrome" : "Browser Tab Simulation"}
@@ -615,7 +793,6 @@ export default function StoreCustomizationSeoSettings2026({
                 </div>
               </div>
             ) : (
-              /* Social Media (OpenGraph) Card Simulation */
               <div className="space-y-3">
                 <span className="font-semibold uppercase tracking-wider text-[11px] text-slate-400 block">
                   {isIndo
@@ -645,80 +822,128 @@ export default function StoreCustomizationSeoSettings2026({
             )}
           </div>
 
-          {/* Section 4: Audit & Google Indexing Diagnostics (Directly answering user's inquiry from Image 4) */}
+          {/* Section 4: Real Live SEO Diagnostics */}
           <div className="se26-card">
             <div className="se26-card-header">
               <div className="se26-card-title-group">
-                <div className="se26-card-icon" style={{ background: "rgba(254, 111, 5, 0.12)", color: "#fe6f05" }}>
+                <div
+                  className="se26-card-icon"
+                  style={{ background: "rgba(254, 111, 5, 0.12)", color: "#fe6f05" }}
+                >
                   <HelpCircle className="h-4 w-4" />
                 </div>
                 <div>
                   <h2 className="se26-card-title">
                     {isIndo
-                      ? "Diagnostik Sinkronisasi Google Search"
-                      : "Google Search Sync Diagnostics"}
+                      ? "Diagnostik Live HTML Server & Google"
+                      : "Live Server SEO Diagnostics"}
                   </h2>
                 </div>
               </div>
 
-              <a
-                href="https://search.google.com/search-console"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--se26-navy)] hover:underline dark:text-sky-400"
-              >
-                <span>Google Search Console</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-
-            <div className="se26-diag-box">
-              <div className="se26-diag-item">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold text-slate-800 dark:text-slate-100 block">
-                    {isIndo
-                      ? "Teks Judul & Deskripsi Sudah Singkron"
-                      : "Title & Snippet Text Already In-Sync"}
-                  </span>
-                  <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isIndo
-                      ? "Hasil Google pada lampiran gambar 4 telah menampilkan teks judul 'TP PRENEURS | Marketplace Multivendor' dan deskripsi 'Jual Beli Produk di TP Preneurs.' yang bersumber dari pengaturan admin."
-                      : "Google search in attachment 4 already displays the exact title 'TP PRENEURS | Marketplace Multivendor' and snippet description saved in admin."}
-                  </p>
-                </div>
-              </div>
-
-              <div className="se26-diag-item">
-                <Info className="h-4 w-4 text-[var(--se26-orange)] flex-shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold text-slate-800 dark:text-slate-100 block">
-                    {isIndo
-                      ? "Mengapa Ikon Favicon Google Masih Memerlukan Waktu?"
-                      : "Why Favicon Takes Time to Update in Google?"}
-                  </span>
-                  <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isIndo
-                      ? "Google menggunakan crawler khusus (Googlebot-Image) yang bekerja terpisah dari crawler halaman teks. Server kini telah dikonfigurasi untuk menyajikan /favicon.ico langsung (HTTP 200 OK) beserta Schema.org JSON-LD."
-                      : "Googlebot-Image crawls favicons in independent slow cycles. The server now serves /favicon.ico directly with HTTP 200 OK alongside Schema.org JSON-LD."}
-                  </p>
-                </div>
-              </div>
-
-              <div className="se26-diag-item">
-                <Rocket className="h-4 w-4 text-[var(--se26-navy)] flex-shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold text-slate-800 dark:text-slate-100 block">
-                    {isIndo ? "Langkah Mempercepat Pembaruan:" : "Expedited Indexing Step:"}
-                  </span>
-                  <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isIndo
-                      ? "Buka Google Search Console > Tempel URL https://tppreneurs.com/ pada bilah inspeksi URL > Klik tombol 'Minta Pengindeksan' (Request Indexing)."
-                      : "Open Google Search Console > Enter https://tppreneurs.com/ in the URL Inspection bar > Click 'Request Indexing'."}
-                  </p>
-                </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => diagnosticsQuery.refetch()}
+                  disabled={diagnosticsQuery.isFetching}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${diagnosticsQuery.isFetching ? "animate-spin" : ""}`}
+                  />
+                  <span>Cek Ulang Live</span>
+                </button>
+                <a
+                  href="https://search.google.com/search-console"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--se26-navy)] hover:underline dark:text-sky-400"
+                >
+                  <span>Search Console</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
             </div>
+
+            {diagnosticsQuery.isLoading ? (
+              <p className="text-xs text-slate-500">Memeriksa metadata server...</p>
+            ) : diagnosticsQuery.isError ? (
+              <p className="text-xs text-rose-600">
+                Gagal memuat diagnostik live. Klik &quot;Cek Ulang Live&quot; untuk mencoba lagi.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-800">
+                    <span className="font-bold text-slate-800 dark:text-slate-100">
+                      Yang Saat Ini Dikirim Server ke Googlebot (/)
+                    </span>
+                    <span className="rounded-full bg-[#034c85]/10 px-2 py-0.5 text-[10px] font-bold text-[#034c85] dark:bg-sky-900/40 dark:text-sky-300">
+                      Sumber: {String(diagnostics?.effectiveSourceLang || "default").toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="mt-2 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                    <p className="truncate">
+                      <strong>Title:</strong> {diagnostics?.ssrHome?.metaTitle || "-"}
+                    </p>
+                    <p className="line-clamp-2">
+                      <strong>Description:</strong> {diagnostics?.ssrHome?.metaDescription || "-"}
+                    </p>
+                    <p className="truncate">
+                      <strong>Canonical:</strong> {diagnostics?.ssrHome?.canonicalUrl || "-"}
+                    </p>
+                    <div className="flex flex-wrap gap-3 pt-1">
+                      <a
+                        href="/sitemap.xml"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#034c85] hover:underline dark:text-sky-400"
+                      >
+                        <span>Buka /sitemap.xml ({diagnostics?.sitemap?.totalUrls || 0} URL)</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      <a
+                        href="/favicon.ico"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#034c85] hover:underline dark:text-sky-400"
+                      >
+                        <span>Cek /favicon.ico</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="se26-diag-box">
+                  {liveChecks.map((item) => {
+                    const StatusIcon =
+                      item.status === "ok"
+                        ? CheckCircle2
+                        : item.status === "warning"
+                          ? AlertTriangle
+                          : XCircle;
+                    const iconColor =
+                      item.status === "ok"
+                        ? "text-emerald-600"
+                        : item.status === "warning"
+                          ? "text-[#fe6f05]"
+                          : "text-rose-600";
+                    return (
+                      <div key={item.id} className="se26-diag-item">
+                        <StatusIcon className={`h-4 w-4 flex-shrink-0 mt-0.5 ${iconColor}`} />
+                        <div>
+                          <span className="font-semibold text-slate-800 dark:text-slate-100 block">
+                            {item.title}
+                          </span>
+                          <p className="text-slate-500 dark:text-slate-400 mt-0.5">{item.detail}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -729,16 +954,19 @@ export default function StoreCustomizationSeoSettings2026({
           <div className="se26-bottom-status">
             <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             <span>
-              {meta?.updatedAt
+              {meta?.publishedAt
                 ? isIndo
-                  ? `Terakhir diperbarui: ${new Date(meta.updatedAt).toLocaleDateString("id-ID", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}`
-                  : `Last updated: ${new Date(meta.updatedAt).toLocaleDateString("en-US", {
+                  ? `Terakhir dipublikasikan: ${new Date(meta.publishedAt).toLocaleDateString(
+                      "id-ID",
+                      {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      }
+                    )}`
+                  : `Last published: ${new Date(meta.publishedAt).toLocaleDateString("en-US", {
                       month: "short",
                       day: "numeric",
                       year: "numeric",
@@ -746,8 +974,8 @@ export default function StoreCustomizationSeoSettings2026({
                       minute: "2-digit",
                     })}`
                 : isIndo
-                ? "Draf siap disimpan atau dipublikasikan"
-                : "Draft ready to save or publish"}
+                  ? "Draf siap disimpan atau dipublikasikan"
+                  : "Draft ready to save or publish"}
             </span>
           </div>
 
@@ -772,7 +1000,15 @@ export default function StoreCustomizationSeoSettings2026({
               className="se26-btn-save"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>{isSaving ? (isIndo ? "Menyimpan..." : "Saving...") : isIndo ? "Simpan Draf" : "Save Draft"}</span>
+              <span>
+                {isSaving
+                  ? isIndo
+                    ? "Menyimpan..."
+                    : "Saving..."
+                  : isIndo
+                    ? "Simpan Draf"
+                    : "Save Draft"}
+              </span>
             </button>
 
             <button
@@ -782,7 +1018,15 @@ export default function StoreCustomizationSeoSettings2026({
               className="se26-btn-publish"
             >
               <Rocket className="h-3.5 w-3.5" />
-              <span>{isPublishing ? (isIndo ? "Menerbitkan..." : "Publishing...") : isIndo ? "Publikasikan" : "Publish Draft"}</span>
+              <span>
+                {isPublishing
+                  ? isIndo
+                    ? "Menerbitkan..."
+                    : "Publishing..."
+                  : isIndo
+                    ? "Publikasikan"
+                    : "Publish Draft"}
+              </span>
             </button>
           </div>
         </div>
@@ -790,4 +1034,3 @@ export default function StoreCustomizationSeoSettings2026({
     </div>
   );
 }
-

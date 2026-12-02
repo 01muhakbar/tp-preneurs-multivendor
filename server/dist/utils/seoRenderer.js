@@ -1,10 +1,11 @@
 import fs from "fs";
 import path from "path";
-import { sequelize, Product, Store } from "../models/index.js";
+import { Product, Store } from "../models/index.js";
 import { getRuntimePublicOrigin } from "../config/deploymentOrigin.js";
 import { isMissingUploadAsset } from "./uploadAsset.js";
-const DEFAULT_TITLE = "TP PRENEURS | Marketplace Multivendor";
-const DEFAULT_DESCRIPTION = "Temukan dan jual produk berkualitas di TP PRENEURS, platform marketplace multivendor andalan Anda.";
+import { STATIC_ROUTE_SEO_DEFAULTS, loadPublishedSeoSettings, resolveIconMimeType, stripHtmlToSnippet, } from "../services/seoMetadata.service.js";
+const DEFAULT_TITLE = "TP PRENEURS | Marketplace Edupreneur & Karya Inovasi Kampus";
+const DEFAULT_DESCRIPTION = "Temukan produk inovasi, media pembelajaran digital, buku berkualitas, dan karya kreatif mahasiswa terpercaya di TP PRENEURS Marketplace Multivendor.";
 const DEFAULT_IMAGE_PATH = "/og-image.png";
 const DEFAULT_FAVICON_PATH = "/favicon.png";
 const isHttpUrl = (value) => /^https?:\/\//i.test(value);
@@ -27,7 +28,19 @@ const stripExistingSeoTags = (html) => html
     .replace(/<meta\s+[^>]*name=["']twitter:[^"']+["'][^>]*>\s*/gi, "")
     .replace(/<link\s+[^>]*rel=["']canonical["'][^>]*>\s*/gi, "")
     .replace(/<link\s+[^>]*rel=["']icon["'][^>]*>\s*/gi, "")
+    .replace(/<link\s+[^>]*rel=["']shortcut icon["'][^>]*>\s*/gi, "")
     .replace(/<link\s+[^>]*rel=["']apple-touch-icon["'][^>]*>\s*/gi, "");
+const resolveOrigin = (req) => {
+    const host = String(req.get("host") || "").trim();
+    if (host) {
+        const forwardedProto = String(req.get("x-forwarded-proto") || "")
+            .split(",")[0]
+            ?.trim();
+        const protocol = forwardedProto || req.protocol || (req.secure ? "https" : "http");
+        return `${protocol}://${host}`;
+    }
+    return getRuntimePublicOrigin() || "https://tppreneurs.com";
+};
 const resolveAssetAbsoluteUrl = (req, assetUrl) => {
     const asset = String(assetUrl || "").trim();
     if (!asset)
@@ -41,17 +54,17 @@ const resolveAssetAbsoluteUrl = (req, assetUrl) => {
     if (isHttpUrl(asset)) {
         return asset;
     }
-    const origin = getRuntimePublicOrigin() || `https://${req.hostname}`;
+    const origin = resolveOrigin(req);
     const leadingSlash = asset.startsWith("/") ? "" : "/";
     return `${origin}${leadingSlash}${asset}`;
 };
 const resolveSeoAssetAbsoluteUrl = (req, assetUrl, fallbackPath) => resolveAssetAbsoluteUrl(req, assetUrl) ||
     resolveAssetAbsoluteUrl(req, fallbackPath);
-const resolveCanonicalUrl = (req, rawUrl) => {
+const resolveCanonicalUrl = (req, rawUrl, fallbackPath) => {
     const configured = toText(rawUrl);
-    const fallbackPath = req.originalUrl || "/";
-    const target = configured || fallbackPath;
-    return resolveAssetAbsoluteUrl(req, target) || resolveAssetAbsoluteUrl(req, fallbackPath);
+    const effectiveFallback = fallbackPath || req.path || "/";
+    const target = configured || effectiveFallback;
+    return resolveAssetAbsoluteUrl(req, target) || resolveAssetAbsoluteUrl(req, effectiveFallback);
 };
 const isPrivateRoute = (pathname) => [
     "/admin",
@@ -60,35 +73,197 @@ const isPrivateRoute = (pathname) => [
     "/cart",
     "/checkout",
     "/wishlist",
+    "/auth",
+    "/account",
 ].some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
-const parseCustomizationSeo = (publishedData) => {
-    if (!publishedData)
-        return {};
-    try {
-        const parsed = typeof publishedData === "string"
-            ? JSON.parse(publishedData)
-            : publishedData;
-        return parsed?.seoSettings || parsed?.seo || {};
-    }
-    catch {
-        return {};
-    }
+const normalizeRoutePath = (pathname) => {
+    const clean = String(pathname || "/").split("?")[0].trim();
+    if (clean.length > 1 && clean.endsWith("/"))
+        return clean.slice(0, -1);
+    return clean || "/";
 };
-const loadPublishedSeoSettings = async () => {
-    try {
-        const rows = (await sequelize.query("SELECT lang, publishedData FROM store_customizations WHERE lang IN ('en', 'id') ORDER BY CASE WHEN lang = 'en' THEN 0 WHEN lang = 'id' THEN 1 ELSE 2 END LIMIT 2", { type: "SELECT" }));
-        for (const row of rows) {
-            const seo = parseCustomizationSeo(row?.publishedData);
-            if (Object.keys(seo).length > 0) {
-                return seo;
+export async function resolveSeoHeadForRequest(req, overridePath) {
+    const pathname = normalizeRoutePath(overridePath || req.path || "/");
+    const globalSeo = await loadPublishedSeoSettings();
+    let metaTitle = DEFAULT_TITLE;
+    let metaDescription = DEFAULT_DESCRIPTION;
+    let metaKeywords = toText(globalSeo?.metaKeywords);
+    let metaImage = resolveSeoAssetAbsoluteUrl(req, globalSeo?.metaImageDataUrl, DEFAULT_IMAGE_PATH);
+    let favicon = resolveSeoAssetAbsoluteUrl(req, globalSeo?.faviconDataUrl, DEFAULT_FAVICON_PATH);
+    let canonicalUrl = resolveCanonicalUrl(req, pathname, pathname);
+    let ogType = "website";
+    let extraSchemaNodes = [];
+    const robots = isPrivateRoute(pathname)
+        ? "noindex,nofollow,noarchive"
+        : "index,follow";
+    const storeMatch = pathname.match(/^\/store\/([^/?#]+)$/i);
+    const productMatch = pathname.match(/^\/product\/([^/?#]+)$/i);
+    const isHomeRoute = pathname === "/";
+    if (storeMatch && storeMatch[1]) {
+        const rawSlug = decodeURIComponent(storeMatch[1]).trim().toLowerCase();
+        try {
+            const store = await Store.findOne({
+                where: { slug: rawSlug },
+            });
+            if (store && String(store.status).toUpperCase() === "ACTIVE") {
+                const storeName = toText(store.name, "Toko Resmi");
+                metaTitle = `${storeName} - Toko Resmi | TP PRENEURS`;
+                const snippet = stripHtmlToSnippet(store.description, 170);
+                metaDescription = snippet
+                    ? `${storeName} adalah toko resmi di TP PRENEURS. ${snippet}`
+                    : `Kunjungi toko online resmi ${storeName} di TP PRENEURS. Temukan produk berkualitas, penawaran terbaik, dan kemudahan belanja terpercaya.`;
+                canonicalUrl = resolveCanonicalUrl(req, `/store/${store.slug}`, `/store/${store.slug}`);
+                if (store.logoUrl) {
+                    metaImage = resolveSeoAssetAbsoluteUrl(req, store.logoUrl, DEFAULT_IMAGE_PATH);
+                }
+                else if (store.bannerUrl) {
+                    metaImage = resolveSeoAssetAbsoluteUrl(req, store.bannerUrl, DEFAULT_IMAGE_PATH);
+                }
+                extraSchemaNodes.push({
+                    "@type": "Store",
+                    "@id": `${canonicalUrl}#store`,
+                    name: storeName,
+                    url: canonicalUrl,
+                    description: metaDescription,
+                    image: metaImage,
+                });
             }
         }
+        catch (err) {
+            console.error("[seoRenderer] Store lookup failed:", err);
+        }
     }
-    catch (e) {
-        console.error("[seoRenderer] Failed to fetch store_customizations:", e);
+    else if (productMatch && productMatch[1]) {
+        const slug = decodeURIComponent(productMatch[1]).trim().toLowerCase();
+        try {
+            const product = await Product.findOne({
+                where: { slug, status: "active", isPublished: true },
+                include: [
+                    {
+                        model: Store,
+                        as: "store",
+                        attributes: ["name", "slug", "status"],
+                        required: false,
+                    },
+                ],
+            });
+            if (product) {
+                const productSeo = product.seo && typeof product.seo === "object" ? product.seo : {};
+                const storeName = toText(product?.store?.name);
+                metaTitle = toText(productSeo.metaTitle, storeName ? `${product.name} - ${storeName} | TP PRENEURS` : `${product.name} | TP PRENEURS`);
+                const cleanDesc = stripHtmlToSnippet(productSeo.metaDescription || product.description, 160);
+                metaDescription =
+                    cleanDesc ||
+                        `Beli ${product.name} berkualitas${storeName ? ` dari ${storeName}` : ""} di TP PRENEURS.`;
+                canonicalUrl = resolveCanonicalUrl(req, `/product/${product.slug}`, `/product/${product.slug}`);
+                ogType = "product";
+                const rawImages = Array.isArray(product.imagePaths) ? product.imagePaths : [];
+                const primaryImage = toText(product.promoImagePath, toText(rawImages[0]));
+                if (primaryImage) {
+                    metaImage = resolveSeoAssetAbsoluteUrl(req, primaryImage, DEFAULT_IMAGE_PATH);
+                }
+                const effectivePrice = Number(product.salePrice) > 0 && Number(product.salePrice) < Number(product.price)
+                    ? Number(product.salePrice)
+                    : Number(product.price || 0);
+                extraSchemaNodes.push({
+                    "@type": "Product",
+                    "@id": `${canonicalUrl}#product`,
+                    name: product.name,
+                    description: metaDescription,
+                    image: metaImage,
+                    sku: product.sku || undefined,
+                    url: canonicalUrl,
+                    offers: {
+                        "@type": "Offer",
+                        priceCurrency: "IDR",
+                        price: Number.isFinite(effectivePrice) ? effectivePrice : 0,
+                        availability: Number(product.stock || 0) > 0
+                            ? "https://schema.org/InStock"
+                            : "https://schema.org/OutOfStock",
+                        url: canonicalUrl,
+                    },
+                });
+            }
+        }
+        catch (err) {
+            console.error("[seoRenderer] Product lookup failed:", err);
+        }
     }
-    return {};
-};
+    else if (isHomeRoute) {
+        metaTitle = toText(globalSeo?.metaTitle, DEFAULT_TITLE);
+        metaDescription = toText(globalSeo?.metaDescription, DEFAULT_DESCRIPTION);
+        canonicalUrl = resolveCanonicalUrl(req, globalSeo?.metaUrl || "/", "/");
+    }
+    else {
+        const staticRoute = STATIC_ROUTE_SEO_DEFAULTS[pathname];
+        if (staticRoute) {
+            metaTitle = staticRoute.title;
+            metaDescription = staticRoute.description;
+            canonicalUrl = resolveCanonicalUrl(req, staticRoute.canonicalPath, staticRoute.canonicalPath);
+        }
+        else if (isPrivateRoute(pathname)) {
+            metaTitle = pathname.startsWith("/admin")
+                ? "TP PRENEURS | Admin Workspace"
+                : pathname.startsWith("/seller")
+                    ? "TP PRENEURS | Seller Workspace"
+                    : toText(globalSeo?.metaTitle, DEFAULT_TITLE);
+            canonicalUrl = resolveCanonicalUrl(req, pathname, pathname);
+        }
+        else {
+            metaTitle = toText(globalSeo?.metaTitle, DEFAULT_TITLE);
+            metaDescription = toText(globalSeo?.metaDescription, DEFAULT_DESCRIPTION);
+            canonicalUrl = resolveCanonicalUrl(req, pathname, pathname);
+        }
+    }
+    const origin = resolveOrigin(req);
+    const faviconMime = resolveIconMimeType(favicon);
+    const appleTouchIcon = resolveSeoAssetAbsoluteUrl(req, globalSeo?.faviconDataUrl || "/apple-touch-icon.png", DEFAULT_FAVICON_PATH);
+    const schemaGraph = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebSite",
+                "@id": `${origin}/#website`,
+                url: `${origin}/`,
+                name: "TP PRENEURS",
+                description: toText(globalSeo?.metaDescription, DEFAULT_DESCRIPTION),
+                potentialAction: {
+                    "@type": "SearchAction",
+                    target: `${origin}/shop?q={search_term_string}`,
+                    "query-input": "required name=search_term_string",
+                },
+                publisher: {
+                    "@id": `${origin}/#organization`,
+                },
+            },
+            {
+                "@type": "Organization",
+                "@id": `${origin}/#organization`,
+                name: "TP PRENEURS",
+                url: `${origin}/`,
+                logo: {
+                    "@type": "ImageObject",
+                    url: favicon,
+                },
+            },
+            ...extraSchemaNodes,
+        ],
+    };
+    return {
+        pathname,
+        metaTitle,
+        metaDescription,
+        metaKeywords,
+        metaImage,
+        favicon,
+        faviconMime,
+        appleTouchIcon,
+        canonicalUrl,
+        robots,
+        ogType,
+        schemaGraph,
+    };
+}
 export const seoRenderer = (clientDistDir) => {
     const indexHtmlPath = path.join(clientDistDir, "index.html");
     return async (req, res, next) => {
@@ -97,143 +272,41 @@ export const seoRenderer = (clientDistDir) => {
                 return next();
             }
             let html = stripExistingSeoTags(await fs.promises.readFile(indexHtmlPath, "utf8"));
-            let metaTitle = DEFAULT_TITLE;
-            let metaDescription = DEFAULT_DESCRIPTION;
-            let metaImage = resolveSeoAssetAbsoluteUrl(req, DEFAULT_IMAGE_PATH, DEFAULT_IMAGE_PATH);
-            let favicon = resolveSeoAssetAbsoluteUrl(req, DEFAULT_FAVICON_PATH, DEFAULT_FAVICON_PATH);
-            let canonicalUrl = resolveCanonicalUrl(req, req.originalUrl);
-            let metaKeywords = "";
-            const robots = isPrivateRoute(req.path)
-                ? "noindex,nofollow,noarchive"
-                : "index,follow";
-            const storeMatch = req.path.match(/^\/store\/([^/?#]+)\/?$/i);
-            const productMatch = req.path.match(/^\/product\/([^/?#]+)\/?$/i);
-            if (storeMatch && storeMatch[1]) {
-                const rawSlug = decodeURIComponent(storeMatch[1]).trim().toLowerCase();
-                try {
-                    const store = await Store.findOne({
-                        where: { slug: rawSlug },
-                    });
-                    if (store && String(store.status).toUpperCase() === "ACTIVE") {
-                        const storeName = toText(store.name, "Store");
-                        metaTitle = `Toko Online ${storeName} | TP Preneurs`;
-                        const rawDesc = toText(store.description);
-                        if (rawDesc) {
-                            const cleanDesc = rawDesc
-                                .replace(/<[^>]*>/g, " ")
-                                .replace(/\s+/g, " ")
-                                .trim();
-                            const snippet = cleanDesc.length > 170 ? `${cleanDesc.slice(0, 167)}...` : cleanDesc;
-                            metaDescription = `${storeName} adalah toko online resmi di TP Preneurs. ${snippet}`;
-                        }
-                        else {
-                            metaDescription = `Kunjungi toko online resmi ${storeName} di TP Preneurs. Temukan produk berkualitas, penawaran terbaik, dan kemudahan belanja online terpercaya.`;
-                        }
-                        canonicalUrl = resolveCanonicalUrl(req, `/store/${store.slug}`);
-                        if (store.logoUrl) {
-                            metaImage = resolveSeoAssetAbsoluteUrl(req, store.logoUrl, DEFAULT_IMAGE_PATH);
-                        }
-                        else if (store.bannerUrl) {
-                            metaImage = resolveSeoAssetAbsoluteUrl(req, store.bannerUrl, DEFAULT_IMAGE_PATH);
-                        }
-                    }
-                    else {
-                        const seo = await loadPublishedSeoSettings();
-                        metaTitle = toText(seo?.metaTitle, metaTitle);
-                        metaDescription = toText(seo?.metaDescription, metaDescription);
-                        metaKeywords = toText(seo?.metaKeywords);
-                        canonicalUrl = resolveCanonicalUrl(req, seo?.metaUrl || req.originalUrl);
-                        metaImage = resolveSeoAssetAbsoluteUrl(req, seo?.metaImageDataUrl, DEFAULT_IMAGE_PATH);
-                        favicon = resolveSeoAssetAbsoluteUrl(req, seo?.faviconDataUrl, DEFAULT_FAVICON_PATH);
-                    }
-                }
-                catch (err) {
-                    console.error("[seoRenderer] Store lookup failed:", err);
-                }
-            }
-            else if (productMatch && productMatch[1]) {
-                const slug = decodeURIComponent(productMatch[1]).trim().toLowerCase();
-                const product = await Product.findOne({ where: { slug, status: "active", isPublished: true } });
-                if (product) {
-                    metaTitle = `${product.name} - TP PRENEURS`;
-                    metaDescription = product.description ? product.description.slice(0, 155) + "..." : metaDescription;
-                    if (product.promoImagePath) {
-                        metaImage = resolveSeoAssetAbsoluteUrl(req, product.promoImagePath, DEFAULT_IMAGE_PATH);
-                    }
-                    else if (product.imagePaths && product.imagePaths.length > 0) {
-                        metaImage = resolveSeoAssetAbsoluteUrl(req, product.imagePaths[0], DEFAULT_IMAGE_PATH);
-                    }
-                }
-            }
-            else {
-                const seo = await loadPublishedSeoSettings();
-                metaTitle = toText(seo?.metaTitle, metaTitle);
-                metaDescription = toText(seo?.metaDescription, metaDescription);
-                metaKeywords = toText(seo?.metaKeywords);
-                canonicalUrl = resolveCanonicalUrl(req, seo?.metaUrl || req.originalUrl);
-                metaImage = resolveSeoAssetAbsoluteUrl(req, seo?.metaImageDataUrl, DEFAULT_IMAGE_PATH);
-                favicon = resolveSeoAssetAbsoluteUrl(req, seo?.faviconDataUrl, DEFAULT_FAVICON_PATH);
-            }
+            const seoHead = await resolveSeoHeadForRequest(req);
             const ogTags = `
-        <title>${escapeHtml(metaTitle)}</title>
-        <meta name="description" content="${escapeHtml(metaDescription)}" />
-        ${metaKeywords ? `<meta name="keywords" content="${escapeHtml(metaKeywords)}" />` : ""}
-        <meta name="robots" content="${robots}" />
-        <link rel="canonical" href="${escapeHtml(canonicalUrl)}" />
-        <link rel="icon" type="image/png" href="${escapeHtml(favicon)}" />
-        <link rel="shortcut icon" href="${escapeHtml(favicon)}" />
-        <link rel="apple-touch-icon" href="${escapeHtml(resolveSeoAssetAbsoluteUrl(req, "/apple-touch-icon.png", DEFAULT_FAVICON_PATH))}" />
+        <title>${escapeHtml(seoHead.metaTitle)}</title>
+        <meta name="description" content="${escapeHtml(seoHead.metaDescription)}" />
+        ${seoHead.metaKeywords ? `<meta name="keywords" content="${escapeHtml(seoHead.metaKeywords)}" />` : ""}
+        <meta name="robots" content="${seoHead.robots}" />
+        <link rel="canonical" href="${escapeHtml(seoHead.canonicalUrl)}" />
+        <link rel="icon" type="${escapeHtml(seoHead.faviconMime)}" href="${escapeHtml(seoHead.favicon)}" />
+        <link rel="shortcut icon" href="${escapeHtml(seoHead.favicon)}" />
+        <link rel="apple-touch-icon" href="${escapeHtml(seoHead.appleTouchIcon)}" />
         <meta property="og:site_name" content="TP Preneurs" />
-        <meta property="og:type" content="website" />
+        <meta property="og:type" content="${escapeHtml(seoHead.ogType)}" />
         <meta property="og:locale" content="id_ID" />
-        <meta property="og:title" content="${escapeHtml(metaTitle)}" />
-        <meta property="og:description" content="${escapeHtml(metaDescription)}" />
-        <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />
-        <meta property="og:image" content="${escapeHtml(metaImage)}" />
-        <meta property="og:image:secure_url" content="${escapeHtml(metaImage)}" />
+        <meta property="og:title" content="${escapeHtml(seoHead.metaTitle)}" />
+        <meta property="og:description" content="${escapeHtml(seoHead.metaDescription)}" />
+        <meta property="og:url" content="${escapeHtml(seoHead.canonicalUrl)}" />
+        <meta property="og:image" content="${escapeHtml(seoHead.metaImage)}" />
+        <meta property="og:image:secure_url" content="${escapeHtml(seoHead.metaImage)}" />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
-        <meta property="og:image:alt" content="${escapeHtml(metaTitle)}" />
+        <meta property="og:image:alt" content="${escapeHtml(seoHead.metaTitle)}" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:site" content="@tppreneurs" />
-        <meta name="twitter:title" content="${escapeHtml(metaTitle)}" />
-        <meta name="twitter:description" content="${escapeHtml(metaDescription)}" />
-        <meta name="twitter:image" content="${escapeHtml(metaImage)}" />
-        <meta name="twitter:image:alt" content="${escapeHtml(metaTitle)}" />
-        <script type="application/ld+json">
-          ${JSON.stringify({
-                "@context": "https://schema.org",
-                "@graph": [
-                    {
-                        "@type": "WebSite",
-                        "@id": `${canonicalUrl}#website`,
-                        url: canonicalUrl,
-                        name: "TP Preneurs",
-                        description: metaDescription,
-                        publisher: {
-                            "@id": `${canonicalUrl}#organization`,
-                        },
-                    },
-                    {
-                        "@type": "Organization",
-                        "@id": `${canonicalUrl}#organization`,
-                        name: "TP Preneurs",
-                        url: canonicalUrl,
-                        logo: {
-                            "@type": "ImageObject",
-                            url: favicon,
-                        },
-                    },
-                ],
-            })}
-        </script>
+        <meta name="twitter:title" content="${escapeHtml(seoHead.metaTitle)}" />
+        <meta name="twitter:description" content="${escapeHtml(seoHead.metaDescription)}" />
+        <meta name="twitter:image" content="${escapeHtml(seoHead.metaImage)}" />
+        <meta name="twitter:image:alt" content="${escapeHtml(seoHead.metaTitle)}" />
+        <script type="application/ld+json">${JSON.stringify(seoHead.schemaGraph)}</script>
       `;
             html = html.replace("</head>", `${ogTags}</head>`);
-            res.send(html);
+            return res.send(html);
         }
         catch (error) {
             console.error("[seoRenderer] Error rendering HTML:", error);
-            res.sendFile(indexHtmlPath);
+            return res.sendFile(indexHtmlPath);
         }
     };
 };

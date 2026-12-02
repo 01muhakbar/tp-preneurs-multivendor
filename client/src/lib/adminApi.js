@@ -1293,6 +1293,11 @@ export const updateAdminMaintenance = async (payload) => {
   return data?.data ?? data;
 };
 
+export const fetchAdminSeoDiagnostics = async () => {
+  const { data } = await adminApi.get("/admin/seo/diagnostics");
+  return data?.data ?? data;
+};
+
 export const uploadAdminBrandingLogo = async (target, file) => {
   const normalizedTarget = String(target || "").trim().toLowerCase();
   const formData = new FormData();

@@ -32,6 +32,7 @@ import {
 import {
   fileToDataUrl,
   validateCustomizationLogoFile,
+  validateSeoAssetFile,
 } from "../../utils/fileToDataUrl.js";
 import {
   AdminOpsErrorState,
@@ -4309,6 +4310,9 @@ export default function StoreCustomizationPage() {
       await queryClient.invalidateQueries({
         queryKey: ["store-customization"],
       });
+      await queryClient.invalidateQueries({
+        queryKey: ["admin", "seo", "diagnostics"],
+      });
     },
     onError: (error, _variables, context) => {
       const serverMessage =
@@ -5919,7 +5923,7 @@ export default function StoreCustomizationPage() {
 
   const onHandleSeoImage = async (fieldKey, file) => {
     if (!file) return;
-    const validation = validateCustomizationLogoFile(file);
+    const validation = validateSeoAssetFile(file, fieldKey);
     if (!validation.valid) {
       setSeoImageErrors((prev) => ({
         ...prev,
@@ -9489,10 +9493,12 @@ export default function StoreCustomizationPage() {
           onSeoImageInputChange={onSeoImageInputChange}
           onDropSeoImage={onDropSeoImage}
           onRemoveSeoImage={onRemoveSeoImage}
+          onSeoDragStateChange={setSeoDropActiveField}
           seoDropActive={seoDropActive}
           seoImageErrors={seoImageErrors}
           seoFaviconPreviewSrc={seoFaviconPreviewSrc}
           seoMetaImagePreviewSrc={seoMetaImagePreviewSrc}
+          language={lang}
           onSave={onSave}
           onPublish={onPublish}
           onReset={onResetSeoSetting}

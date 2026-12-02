@@ -52,9 +52,11 @@ import adminStoreCustomizationRouter from "./routes/admin.storeCustomization.js"
 import adminStoreProfilesRouter from "./routes/admin.storeProfiles.js";
 import adminStoreSettingsRouter from "./routes/admin.storeSettings.js";
 import adminMaintenanceRouter from "./routes/admin.maintenance.js";
+import adminSeoRouter from "./routes/admin.seo.js";
 import adminNotificationsRouter from "./routes/admin.notifications.js";
 import { maintenanceGateMiddleware } from "./middleware/maintenanceGate.js";
 import { getEffectiveMaintenanceStatus } from "./services/maintenance.service.js";
+import { buildDynamicSitemap, loadPublishedSeoSettings, resolveIconMimeType, resolveUploadAssetFileOnDisk, } from "./services/seoMetadata.service.js";
 import adminStorePaymentProfilesRouter from "./routes/admin.storePaymentProfiles.js";
 import adminStoreApplicationsRouter from "./routes/admin.storeApplications.js";
 import adminPaymentsAuditRouter from "./routes/admin.payments.audit.js";
@@ -146,31 +148,39 @@ app.get("/robots.txt", (req, res) => {
         "",
     ].join("\n"));
 });
-app.get("/sitemap.xml", (req, res) => {
-    const origin = getPublicOrigin(req);
-    const lastmod = new Date().toISOString();
-    const urls = [
-        { loc: "/", changefreq: "daily", priority: "1.0" },
-        { loc: "/shop", changefreq: "daily", priority: "0.8" },
-        { loc: "/search", changefreq: "weekly", priority: "0.6" },
-    ];
-    const body = [
-        '<?xml version="1.0" encoding="UTF-8"?>',
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-        ...urls.map((url) => [
-            "  <url>",
-            `    <loc>${origin}${url.loc}</loc>`,
-            `    <lastmod>${lastmod}</lastmod>`,
-            `    <changefreq>${url.changefreq}</changefreq>`,
-            `    <priority>${url.priority}</priority>`,
-            "  </url>",
-        ].join("\n")),
-        "</urlset>",
-        "",
-    ].join("\n");
-    res.type("application/xml").send(body);
+app.get("/sitemap.xml", async (req, res) => {
+    try {
+        const origin = getPublicOrigin(req);
+        const sitemap = await buildDynamicSitemap(origin);
+        res.setHeader("Cache-Control", "public, max-age=300");
+        return res.type("application/xml").send(sitemap.xml);
+    }
+    catch (error) {
+        console.error("[sitemap.xml] failed:", error);
+        const origin = getPublicOrigin(req);
+        return res
+            .type("application/xml")
+            .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc></url>\n</urlset>\n`);
+    }
 });
-app.get(["/favicon.ico", "/favicon.svg"], (_req, res) => {
+app.get(["/favicon.ico", "/favicon.svg"], async (_req, res) => {
+    try {
+        const publishedSeo = await loadPublishedSeoSettings();
+        const customFavicon = String(publishedSeo?.faviconDataUrl || "").trim();
+        if (customFavicon) {
+            if (/^https?:\/\//i.test(customFavicon)) {
+                return res.redirect(302, customFavicon);
+            }
+            const onDisk = resolveUploadAssetFileOnDisk(customFavicon);
+            if (onDisk) {
+                res.setHeader("Cache-Control", "public, max-age=300");
+                return res.type(resolveIconMimeType(customFavicon)).sendFile(onDisk);
+            }
+        }
+    }
+    catch (error) {
+        console.error("[favicon] custom lookup failed:", error);
+    }
     const clientDistDir = resolveClientDistDir();
     const candidates = [
         clientDistDir ? path.join(clientDistDir, "favicon.ico") : "",
@@ -180,6 +190,7 @@ app.get(["/favicon.ico", "/favicon.svg"], (_req, res) => {
     ].filter(Boolean);
     const matched = candidates.find((filePath) => fs.existsSync(filePath));
     if (matched) {
+        res.setHeader("Cache-Control", "public, max-age=300");
         res.type(matched.endsWith(".ico") ? "image/x-icon" : "image/png").sendFile(matched);
         return;
     }
@@ -464,6 +475,7 @@ app.use("/api/admin/store/customization", requireAdmin, adminStoreCustomizationR
 app.use("/api/admin", requireAdmin, adminStoreProfilesRouter);
 app.use("/api/admin/store/settings", requireAdmin, adminStoreSettingsRouter);
 app.use("/api/admin/maintenance", requireAdmin, adminMaintenanceRouter);
+app.use("/api/admin/seo", requireStaffOrAdmin, adminSeoRouter);
 app.use("/api/admin/stores", requireAdmin, adminStorePaymentProfilesRouter);
 app.use("/api/admin", requireAdmin, adminStoreApplicationsRouter);
 app.use("/api/admin", requireAdmin, adminAttributeValuesRouter);

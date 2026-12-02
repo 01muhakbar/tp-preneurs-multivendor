@@ -814,6 +814,13 @@ export default function StoreProductDetailPage2026() {
 
   const storeInfo = product?.sellerInfo || product?.store || {};
   const storeName = text(storeInfo?.name, product?.storeName, "Toko Penjual");
+
+  useEffect(() => {
+    if (typeof document === "undefined" || !product?.name) return;
+    const productSeoTitle = text(product?.seo?.metaTitle);
+    document.title =
+      productSeoTitle || `${product.name}${storeName ? ` - ${storeName}` : ""} | TP PRENEURS`;
+  }, [product?.name, product?.seo?.metaTitle, storeName]);
   const storeSlug = text(storeInfo?.slug, product?.storeSlug, product?.store?.slug);
   const storeCity = text(product?.store?.city, storeInfo?.city, "Kota Makassar");
   const storeLogo = resolveAssetUrl(storeInfo?.logoUrl || product?.store?.logoUrl);

@@ -12,6 +12,8 @@ const ALLOWED_UPLOAD_MIME_TYPES = new Set([
     "image/jpeg",
     "image/png",
     "image/webp",
+    "image/x-icon",
+    "image/vnd.microsoft.icon",
 ]);
 const storage = multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, uploadDir),
@@ -25,8 +27,11 @@ const upload = multer({
     storage,
     limits: { fileSize: MAX_UPLOAD_BYTES },
     fileFilter: (_req, file, cb) => {
-        if (!ALLOWED_UPLOAD_MIME_TYPES.has(String(file.mimetype || "").toLowerCase())) {
-            cb(new Error("Only .jpeg, .png, and .webp files are allowed."));
+        const mime = String(file.mimetype || "").toLowerCase();
+        const ext = path.extname(file.originalname || "").toLowerCase();
+        const isIcoOctetStream = ext === ".ico" && mime === "application/octet-stream";
+        if (!ALLOWED_UPLOAD_MIME_TYPES.has(mime) && !isIcoOctetStream) {
+            cb(new Error("Only .ico, .jpeg, .png, and .webp files are allowed."));
             return;
         }
         cb(null, true);
