@@ -10,6 +10,7 @@ import {
   sanitizeStoreSettings,
   upsertStoreSettings,
 } from "../services/storeSettings.js";
+import { invalidateMaintenanceCache } from "../services/maintenance.service.js";
 
 const router = Router();
 
@@ -108,6 +109,7 @@ router.put("/", async (req: Request, res: Response) => {
         : req.body;
     const storeSettings = mergeStoreSettingsForUpdate(existing, incomingRaw);
     await upsertStoreSettings(storeSettings);
+    invalidateMaintenanceCache();
 
     const contract = buildStoreSettingsContracts(storeSettings);
     return res.json({

@@ -82,6 +82,7 @@ const pageTitleFromPath = (pathname) => {
   }
   if (pathname.startsWith("/admin/all-accounts")) return "All Accounts";
   if (pathname.startsWith("/admin/our-staff")) return "All Accounts";
+  if (pathname.startsWith("/admin/store/maintenance")) return "Maintenance Mode";
   if (pathname.startsWith("/admin/settings")) return "Settings";
   if (
     pathname.startsWith("/admin/international/languages") ||

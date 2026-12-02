@@ -52,6 +52,27 @@ export const DEFAULT_STORE_SETTINGS = {
         adminCreateAccountHeroUrl: "",
         workspaceBrandName: "TP PRENEURS",
     },
+    maintenance: {
+        client: {
+            enabled: false,
+            title: "Toko Sedang Dalam Pemeliharaan",
+            message: "Kami sedang melakukan pembaruan sistem untuk meningkatkan pengalaman belanja Anda. Silakan kembali beberapa saat lagi.",
+            estimatedEndAt: "",
+            autoDisableOnSchedule: false,
+            supportContact: "",
+        },
+        seller: {
+            enabled: false,
+            title: "Portal Seller Sedang Dalam Pemeliharaan",
+            message: "Kami sedang melakukan pemeliharaan sistem pada portal penjual. Operasional toko akan segera kembali normal.",
+            estimatedEndAt: "",
+            autoDisableOnSchedule: false,
+            supportContact: "",
+        },
+        updatedAt: "",
+        updatedByName: "",
+        updatedByEmail: "",
+    },
 };
 const PAYMENT_RUNTIME_SUPPORTED = {
     COD: true,
@@ -140,6 +161,56 @@ const normalizeTawkId = (value) => {
     const normalized = toText(value, "");
     return TAWK_ID_REGEX.test(normalized) ? normalized : "";
 };
+const normalizeMaintenanceTimestamp = (value) => {
+    const raw = toText(value, "");
+    if (!raw)
+        return "";
+    const parsed = Date.parse(raw);
+    if (!Number.isFinite(parsed))
+        return "";
+    return new Date(parsed).toISOString();
+};
+const sanitizeMaintenanceScope = (rawScope, defaults) => {
+    const source = isPlainObject(rawScope) ? rawScope : {};
+    return {
+        enabled: toBool(source.enabled, Boolean(defaults.enabled)),
+        title: toText(source.title, defaults.title).slice(0, 140),
+        message: toText(source.message, defaults.message).slice(0, 600),
+        estimatedEndAt: normalizeMaintenanceTimestamp(source.estimatedEndAt),
+        autoDisableOnSchedule: toBool(source.autoDisableOnSchedule, Boolean(defaults.autoDisableOnSchedule)),
+        supportContact: toText(source.supportContact, "").slice(0, 160),
+    };
+};
+export const isMaintenanceScopeEffectivelyActive = (scope, nowMs = Date.now()) => {
+    if (!isPlainObject(scope) || !scope.enabled)
+        return false;
+    if (scope.autoDisableOnSchedule && scope.estimatedEndAt) {
+        const endMs = Date.parse(String(scope.estimatedEndAt));
+        if (Number.isFinite(endMs) && nowMs >= endMs) {
+            return false;
+        }
+    }
+    return true;
+};
+export const resolveEffectiveMaintenanceContracts = (maintenanceRaw, nowMs = Date.now()) => {
+    const defaults = DEFAULT_STORE_SETTINGS.maintenance;
+    const source = isPlainObject(maintenanceRaw) ? maintenanceRaw : {};
+    const client = sanitizeMaintenanceScope(source.client, defaults.client);
+    const seller = sanitizeMaintenanceScope(source.seller, defaults.seller);
+    const clientActive = isMaintenanceScopeEffectivelyActive(client, nowMs);
+    const sellerActive = isMaintenanceScopeEffectivelyActive(seller, nowMs);
+    return {
+        client: {
+            ...client,
+            effectiveEnabled: clientActive,
+        },
+        seller: {
+            ...seller,
+            effectiveEnabled: sellerActive,
+        },
+        updatedAt: normalizeMaintenanceTimestamp(source.updatedAt),
+    };
+};
 const buildStatus = (input) => {
     const requestedEnabled = Boolean(input.requestedEnabled);
     const configured = Boolean(input.configured);
@@ -220,6 +291,7 @@ export const sanitizeStoreSettings = (rawData) => {
     const analyticsSource = isPlainObject(source.analytics) ? source.analytics : {};
     const chatSource = isPlainObject(source.chat) ? source.chat : {};
     const brandingSource = isPlainObject(source.branding) ? source.branding : {};
+    const maintenanceSource = isPlainObject(source.maintenance) ? source.maintenance : {};
     const duitkuEnvironment = normalizeDuitkuEnvironment(paymentsSource.duitkuEnvironment ??
         duitkuMethodSource.environment ??
         source.duitkuEnvironment, defaults.payments.duitkuEnvironment);
@@ -310,6 +382,13 @@ export const sanitizeStoreSettings = (rawData) => {
             adminForgotPasswordHeroUrl: toText(brandingSource.adminForgotPasswordHeroUrl, defaults.branding.adminForgotPasswordHeroUrl),
             adminCreateAccountHeroUrl: toText(brandingSource.adminCreateAccountHeroUrl, defaults.branding.adminCreateAccountHeroUrl),
             workspaceBrandName: toText(brandingSource.workspaceBrandName, defaults.branding.workspaceBrandName),
+        },
+        maintenance: {
+            client: sanitizeMaintenanceScope(maintenanceSource.client, defaults.maintenance.client),
+            seller: sanitizeMaintenanceScope(maintenanceSource.seller, defaults.maintenance.seller),
+            updatedAt: normalizeMaintenanceTimestamp(maintenanceSource.updatedAt),
+            updatedByName: toText(maintenanceSource.updatedByName, "").slice(0, 120),
+            updatedByEmail: toText(maintenanceSource.updatedByEmail, "").slice(0, 160),
         },
     };
     if (!sanitized.paymentMethods) {
@@ -817,6 +896,26 @@ export const buildStoreSettingsContracts = (rawSettings) => {
                     adminCreateAccountHeroUrl: toText(settings.branding.adminCreateAccountHeroUrl, ""),
                     workspaceBrandName: toText(settings.branding.workspaceBrandName, "TP PRENEURS"),
                 },
+                maintenance: (() => {
+                    const effective = resolveEffectiveMaintenanceContracts(settings.maintenance);
+                    return {
+                        client: {
+                            enabled: effective.client.effectiveEnabled,
+                            title: effective.client.title,
+                            message: effective.client.message,
+                            estimatedEndAt: effective.client.estimatedEndAt,
+                            supportContact: effective.client.supportContact,
+                        },
+                        seller: {
+                            enabled: effective.seller.effectiveEnabled,
+                            title: effective.seller.title,
+                            message: effective.seller.message,
+                            estimatedEndAt: effective.seller.estimatedEndAt,
+                            supportContact: effective.seller.supportContact,
+                        },
+                        updatedAt: effective.updatedAt,
+                    };
+                })(),
             },
         },
     };

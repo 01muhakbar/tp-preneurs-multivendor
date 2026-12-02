@@ -60,7 +60,10 @@ import adminCurrenciesRouter from "./routes/admin.currencies.js";
 import adminStoreCustomizationRouter from "./routes/admin.storeCustomization.js";
 import adminStoreProfilesRouter from "./routes/admin.storeProfiles.js";
 import adminStoreSettingsRouter from "./routes/admin.storeSettings.js";
+import adminMaintenanceRouter from "./routes/admin.maintenance.js";
 import adminNotificationsRouter from "./routes/admin.notifications.js";
+import { maintenanceGateMiddleware } from "./middleware/maintenanceGate.js";
+import { getEffectiveMaintenanceStatus } from "./services/maintenance.service.js";
 import adminStorePaymentProfilesRouter from "./routes/admin.storePaymentProfiles.js";
 import adminStoreApplicationsRouter from "./routes/admin.storeApplications.js";
 import adminPaymentsAuditRouter from "./routes/admin.payments.audit.js";
@@ -351,6 +354,28 @@ app.use(
 app.use(authFromCookie);
 
 app.use("/api", healthRouter);
+app.get("/api/maintenance/status", async (_req, res) => {
+  try {
+    const status = await getEffectiveMaintenanceStatus();
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      success: true,
+      data: status,
+    });
+  } catch (error) {
+    console.error("[api/maintenance/status] failed:", error);
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      success: true,
+      data: {
+        client: { enabled: false, title: "", message: "", estimatedEndAt: "", supportContact: "" },
+        seller: { enabled: false, title: "", message: "", estimatedEndAt: "", supportContact: "" },
+        updatedAt: "",
+      },
+    });
+  }
+});
+app.use("/api", maintenanceGateMiddleware);
 
 // public
 app.use("/api", publicRouter);
@@ -503,6 +528,7 @@ app.use(
 );
 app.use("/api/admin", requireAdmin, adminStoreProfilesRouter);
 app.use("/api/admin/store/settings", requireAdmin, adminStoreSettingsRouter);
+app.use("/api/admin/maintenance", requireAdmin, adminMaintenanceRouter);
 app.use("/api/admin/stores", requireAdmin, adminStorePaymentProfilesRouter);
 app.use("/api/admin", requireAdmin, adminStoreApplicationsRouter);
 app.use("/api/admin", requireAdmin, adminAttributeValuesRouter);

@@ -3,6 +3,7 @@ import path from "node:path";
 import multer from "multer";
 import { Router } from "express";
 import { buildStoreSettingsContracts, ensureSettingsTable, getPersistedStoreSettings, mergeStoreSettingsForUpdate, sanitizeStoreSettings, upsertStoreSettings, } from "../services/storeSettings.js";
+import { invalidateMaintenanceCache } from "../services/maintenance.service.js";
 const router = Router();
 const BRANDING_UPLOAD_DIR = path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads", "branding");
 const BRANDING_UPLOAD_LIMIT_BYTES = 5 * 1024 * 1024;
@@ -85,6 +86,7 @@ router.put("/", async (req, res) => {
             : req.body;
         const storeSettings = mergeStoreSettingsForUpdate(existing, incomingRaw);
         await upsertStoreSettings(storeSettings);
+        invalidateMaintenanceCache();
         const contract = buildStoreSettingsContracts(storeSettings);
         return res.json({
             success: true,

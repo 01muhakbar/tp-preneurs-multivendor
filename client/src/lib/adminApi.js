@@ -1283,6 +1283,16 @@ export const updateAdminStoreSettings = async (payload) => {
   return data?.data ?? data;
 };
 
+export const fetchAdminMaintenance = async () => {
+  const { data } = await adminApi.get("/admin/maintenance");
+  return data?.data ?? data;
+};
+
+export const updateAdminMaintenance = async (payload) => {
+  const { data } = await adminApi.put("/admin/maintenance", payload);
+  return data?.data ?? data;
+};
+
 export const uploadAdminBrandingLogo = async (target, file) => {
   const normalizedTarget = String(target || "").trim().toLowerCase();
   const formData = new FormData();

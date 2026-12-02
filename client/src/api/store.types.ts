@@ -405,6 +405,26 @@ export type PublicStoreSettings = {
     adminCreateAccountHeroUrl: string;
     workspaceBrandName: string;
   };
+  maintenance?: PublicMaintenanceStatus;
+};
+
+export type PublicMaintenanceScopeState = {
+  enabled: boolean;
+  title: string;
+  message: string;
+  estimatedEndAt: string;
+  supportContact: string;
+};
+
+export type PublicMaintenanceStatus = {
+  client: PublicMaintenanceScopeState;
+  seller: PublicMaintenanceScopeState;
+  updatedAt: string;
+};
+
+export type MaintenanceStatusResponse = {
+  success: boolean;
+  data?: PublicMaintenanceStatus;
 };
 
 export type StoreSettingsResponse = {

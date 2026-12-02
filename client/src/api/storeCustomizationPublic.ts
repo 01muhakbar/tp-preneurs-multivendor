@@ -1,5 +1,6 @@
 import { api } from "./axios";
 import type {
+  MaintenanceStatusResponse,
   StoreCustomizationResponse,
   StoreHeaderCustomizationResponse,
   StoreMicrositeRichAboutResponse,
@@ -8,6 +9,9 @@ import type {
 
 export type {
   EffectiveStoreMicrositeRichAbout,
+  MaintenanceStatusResponse,
+  PublicMaintenanceScopeState,
+  PublicMaintenanceStatus,
   PublicStoreSettings,
   StoreCustomizationResponse,
   StoreHeaderCustomization,
@@ -67,6 +71,13 @@ export const getStoreMicrositeRichAboutBySlug = async (
 
 export const getStoreSettings = async () => {
   const { data } = await api.get<StoreSettingsResponse>("/store/settings");
+  return data;
+};
+
+export const getMaintenanceStatus = async () => {
+  const { data } = await api.get<MaintenanceStatusResponse>("/maintenance/status", {
+    headers: { "Cache-Control": "no-cache" },
+  });
   return data;
 };
 

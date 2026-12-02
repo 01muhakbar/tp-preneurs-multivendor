@@ -4,6 +4,7 @@ import { AuthProvider } from "./auth/AuthContext.jsx";
 import AdminGuard from "./components/AdminGuard.jsx";
 import RequirePerm from "./components/guards/RequirePerm.jsx";
 import AccountGuard from "./components/AccountGuard.jsx";
+import MaintenanceRouteGuard from "./components/guards/MaintenanceRouteGuard.jsx";
 import SeoCustomizationBridge from "./components/SeoCustomizationBridge.jsx";
 import { buildSellerWorkspacePath } from "./utils/sellerWorkspaceRoute.js";
 import { seller2026PreviewRoutes } from "./routes/seller2026RouteConfig.jsx";
@@ -97,6 +98,9 @@ const AdminStoreCustomizationRedirectPage = lazy(() =>
 const StoreSettingsPage = lazy(() => import("./pages/admin/StoreSettings.jsx"));
 const AdminStoreSettingsRedirectPage = lazy(() =>
   import("./pages/admin/AdminStoreSettingsRedirectPage.jsx")
+);
+const AdminMaintenancePage = lazy(() =>
+  import("./pages/admin/AdminMaintenancePage.jsx")
 );
 const AdminStaffPage = lazy(() => import("./pages/admin/Staff.jsx"));
 const AdminCreateStaffPage = lazy(() =>
@@ -402,12 +406,13 @@ export default function App() {
               )
             }
           />
-          <Route
-            path="/store/:slug/products/:productSlug"
-            element={<LegacyStoreMicrositeProductRedirect />}
-          />
-          <Route path="/store/:slug" element={<StoreMicrositePage />} />
-          <Route path="/" element={<StoreLayout />}>
+          <Route element={<MaintenanceRouteGuard scope="client" />}>
+            <Route
+              path="/store/:slug/products/:productSlug"
+              element={<LegacyStoreMicrositeProductRedirect />}
+            />
+            <Route path="/store/:slug" element={<StoreMicrositePage />} />
+            <Route path="/" element={<StoreLayout />}>
             <Route index element={<TPPreneurHomePage />} />
             <Route path="shop" element={<StoreSearchPage />} />
             <Route path="search" element={<StoreSearchPage />} />
@@ -489,8 +494,11 @@ export default function App() {
               element={<Navigate to="/user/store-invitations" replace />}
             />
           </Route>
+          </Route>
 
-          {seller2026PreviewRoutes}
+          <Route element={<MaintenanceRouteGuard scope="seller" />}>
+            {seller2026PreviewRoutes}
+          </Route>
 
           <Route path="/admin/login" element={<AdminLoginPage />} />
           <Route path="/admin/create-account" element={<AdminCreateAccountPage />} />
@@ -499,6 +507,7 @@ export default function App() {
           <Route path="/admin/forgot-password" element={<AdminForgotPasswordPage />} />
           <Route path="/admin/reset-password" element={<AdminResetPasswordPage />} />
           <Route path="/admin/forbidden" element={<AdminForbiddenPage />} />
+          <Route element={<MaintenanceRouteGuard scope="seller" />}>
           <Route path="/seller" element={<Navigate to="/seller/login" replace />} />
           <Route path="/seller/login" element={<SellerLoginPage />} />
           <Route path="/seller/create-account" element={<SellerCreateAccountPage />} />
@@ -573,6 +582,7 @@ export default function App() {
             <Route path="coupons/new" element={<LegacySellerCouponsRedirect isCreate={true} />} />
             <Route path="catalog/coupons" element={<Seller2026LiveCouponsPage />} />
             <Route path="catalog/coupons/new" element={<Seller2026LiveCouponsPage initialCreateOpen={true} />} />
+          </Route>
           </Route>
           <Route path="/admin" element={<AdminGuard />}>
             <Route element={<AdminLayout />}>
@@ -1077,6 +1087,22 @@ export default function App() {
                 element={
                   <RequirePerm perm="SETTINGS_MANAGE">
                     <StoreSettingsPage />
+                  </RequirePerm>
+                }
+              />
+              <Route
+                path="store/maintenance"
+                element={
+                  <RequirePerm perm="SETTINGS_MANAGE">
+                    <AdminMaintenancePage />
+                  </RequirePerm>
+                }
+              />
+              <Route
+                path="maintenance"
+                element={
+                  <RequirePerm perm="SETTINGS_MANAGE">
+                    <Navigate to="/admin/store/maintenance" replace />
                   </RequirePerm>
                 }
               />

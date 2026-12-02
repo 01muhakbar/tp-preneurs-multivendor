@@ -1,5 +1,6 @@
 import axios, { AxiosHeaders } from "axios";
 import { triggerUnauthorized } from "../auth/authEvents.ts";
+import { dispatchMaintenanceTriggered } from "../hooks/useMaintenanceStatus.ts";
 
 export const api = axios.create({
   baseURL: "/api",
@@ -97,6 +98,9 @@ api.interceptors.response.use(
         "/auth/admin/logout",
       ].some((path) => url.includes(path));
     const msg = err?.response?.data || err.message;
+    if (status === 503 && err?.response?.data?.code === "MAINTENANCE_MODE") {
+      dispatchMaintenanceTriggered(err?.response?.data?.data || err?.response?.data);
+    }
     if (
       status === 401 &&
       !isAuthMe &&

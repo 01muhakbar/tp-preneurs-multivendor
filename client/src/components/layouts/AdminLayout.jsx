@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
+import { AlertTriangle } from "lucide-react";
 import Sidebar from "../Layout/Sidebar.jsx";
 import Navbar from "../Layout/Navbar.jsx";
 import AdminSearchPalette from "../admin/AdminSearchPalette.jsx";
 import ErrorBoundary from "../common/ErrorBoundary.js";
 import useStoredBoolean from "../../hooks/useStoredBoolean.js";
+import useMaintenanceStatus from "../../hooks/useMaintenanceStatus.ts";
 import { useTheme } from "../../theme/ThemeProvider.jsx";
 import "../Layout/MainLayout.css";
 
@@ -20,6 +22,7 @@ const readStoredTheme = () => {
 export default function AdminLayout() {
   const { pathname } = useLocation();
   const { resolvedTheme, setTheme: setGlobalTheme } = useTheme();
+  const { clientMaintenance, sellerMaintenance } = useMaintenanceStatus();
   const initialAdminThemeRef = useRef(readStoredTheme());
 
   const [searchPaletteOpen, setSearchPaletteOpen] = useState(false);
@@ -116,6 +119,30 @@ export default function AdminLayout() {
           onOpenSearchPalette={() => setSearchPaletteOpen(true)}
         />
         <main className="layout__page admin-page-shell">
+          {(clientMaintenance?.enabled || sellerMaintenance?.enabled) &&
+          !pathname.startsWith("/admin/store/maintenance") ? (
+            <div className="mx-auto mb-4 flex w-full max-w-[1280px] flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 shadow-xs dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#fe6f05]" />
+                <span>
+                  <strong>Mode Pemeliharaan Aktif:</strong>{" "}
+                  {[
+                    clientMaintenance?.enabled ? "Sisi Pembeli (Storefront)" : "",
+                    sellerMaintenance?.enabled ? "Sisi Penjual (Seller)" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" & ")}{" "}
+                  sedang ditutup sementara. Halaman Admin tetap berjalan normal.
+                </span>
+              </div>
+              <Link
+                to="/admin/store/maintenance"
+                className="inline-flex items-center rounded-lg bg-[#fe6f05] px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:bg-[#e05e00]"
+              >
+                Kelola / Matikan
+              </Link>
+            </div>
+          ) : null}
           <ErrorBoundary key={pathname} resetKey={pathname}>
             <Outlet />
           </ErrorBoundary>

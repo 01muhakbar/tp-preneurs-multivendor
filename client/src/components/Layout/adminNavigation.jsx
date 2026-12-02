@@ -244,6 +244,11 @@ export const ADMIN_NAVIGATION = [
         perm: "SETTINGS_MANAGE",
       },
       {
+        label: "Maintenance Mode",
+        to: "/admin/store/maintenance",
+        perm: "SETTINGS_MANAGE",
+      },
+      {
         label: "Store Payment",
         to: "/admin/store/payment-profiles",
         perm: "SETTINGS_MANAGE",
