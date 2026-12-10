@@ -41,6 +41,7 @@ import {
   buildTaskerCurlSnippet,
 } from "../../utils/bridgeSetupTemplates.js";
 import {
+  exportAdminDirectBridgeCredentials,
   fetchAdminDirectBridgeEvents,
   fetchAdminStoreSettings,
   generateAdminDirectBridgeKeys,
@@ -1000,12 +1001,90 @@ export default function StoreSettingsPage() {
     },
   });
 
+  const [copyingBridgeAction, setCopyingBridgeAction] = useState("");
+
   const copyPlainText = async (value, successMsg) => {
     try {
       await navigator.clipboard.writeText(String(value || ""));
       toast.success(successMsg || t("storeSettings.toasts.copied"));
     } catch {
       toast.error(t("storeSettings.toasts.copyFailed"));
+    }
+  };
+
+  const resolveBridgeKeysForCopy = async () => {
+    let apiKey = String(form.platformDirectBridgeApiKey || "").trim();
+    let webhookSecret = String(form.platformDirectBridgeWebhookSecret || "").trim();
+
+    if ((!apiKey && directBridgeKeyConfigured) || (!webhookSecret && directBridgeSecretConfigured)) {
+      const exported = await exportAdminDirectBridgeCredentials();
+      if (!apiKey && exported?.bridgeApiKey) apiKey = String(exported.bridgeApiKey).trim();
+      if (!webhookSecret && exported?.bridgeWebhookSecret) {
+        webhookSecret = String(exported.bridgeWebhookSecret).trim();
+      }
+    }
+
+    return { apiKey, webhookSecret };
+  };
+
+  const handleCopyBridgeCredential = async (which) => {
+    setCopyingBridgeAction(which);
+    try {
+      const { apiKey, webhookSecret } = await resolveBridgeKeysForCopy();
+      const targetVal = which === "apiKey" ? apiKey : webhookSecret;
+      if (!targetVal) {
+        toast.error(t("storeSettings.providers.platformDirect.bridgeKeysMissing"));
+        return;
+      }
+      await copyPlainText(
+        targetVal,
+        which === "apiKey"
+          ? t("storeSettings.providers.platformDirect.copiedBridgeApiKey")
+          : t("storeSettings.providers.platformDirect.copiedBridgeSecret")
+      );
+    } catch (err) {
+      toast.error(
+        err?.response?.data?.message ||
+          err?.message ||
+          t("storeSettings.toasts.copyFailed")
+      );
+    } finally {
+      setCopyingBridgeAction("");
+    }
+  };
+
+  const handleCopyBridgeScript = async (kind) => {
+    setCopyingBridgeAction(kind);
+    try {
+      const { apiKey, webhookSecret } = await resolveBridgeKeysForCopy();
+      if (!apiKey || !webhookSecret) {
+        toast.error(t("storeSettings.providers.platformDirect.bridgeKeysMissing"));
+        return;
+      }
+      if (kind === "gmail") {
+        const script = buildGoogleAppsScriptTemplate({
+          webhookUrl: directBridgeWebhookUrl,
+          heartbeatUrl: directBridgeHeartbeatUrl,
+          apiKey,
+          webhookSecret,
+        });
+        await copyPlainText(script, t("storeSettings.providers.platformDirect.scriptCopiedWithKeys"));
+      } else {
+        const snippet = buildTaskerCurlSnippet({
+          webhookUrl: directBridgeWebhookUrl,
+          apiKey,
+          webhookSecret,
+        });
+        await copyPlainText(snippet, "Snippet HMAC-SHA256 (dengan kunci asli) disalin!");
+      }
+    } catch (err) {
+      toast.error(
+        err?.response?.data?.message ||
+          err?.message ||
+          t("storeSettings.toasts.copyFailed")
+      );
+    } finally {
+      setCopyingBridgeAction("");
     }
   };
 
@@ -2642,6 +2721,36 @@ export default function StoreSettingsPage() {
                       <KeyRound size={14} aria-hidden="true" />
                       <span>{t("storeSettings.providers.platformDirect.generateKeys")}</span>
                     </button>
+                    {(directBridgeKeyConfigured || form.platformDirectBridgeApiKey) ? (
+                      <button
+                        type="button"
+                        className="store-settings-secondary store-settings-test-btn"
+                        disabled={
+                          !form.platformDirectEnabled || copyingBridgeAction === "apiKey"
+                        }
+                        onClick={() => handleCopyBridgeCredential("apiKey")}
+                      >
+                        <Copy size={14} aria-hidden="true" />
+                        <span>
+                          {t("storeSettings.providers.platformDirect.copyBridgeApiKeyBtn")}
+                        </span>
+                      </button>
+                    ) : null}
+                    {(directBridgeSecretConfigured || form.platformDirectBridgeWebhookSecret) ? (
+                      <button
+                        type="button"
+                        className="store-settings-secondary store-settings-test-btn"
+                        disabled={
+                          !form.platformDirectEnabled || copyingBridgeAction === "secret"
+                        }
+                        onClick={() => handleCopyBridgeCredential("secret")}
+                      >
+                        <Copy size={14} aria-hidden="true" />
+                        <span>
+                          {t("storeSettings.providers.platformDirect.copyBridgeSecretBtn")}
+                        </span>
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="store-settings-secondary store-settings-test-btn"
@@ -2716,21 +2825,14 @@ export default function StoreSettingsPage() {
                             <button
                               type="button"
                               className="store-settings-secondary store-settings-test-btn"
-                              onClick={() =>
-                                copyPlainText(
-                                  buildGoogleAppsScriptTemplate({
-                                    webhookUrl: directBridgeWebhookUrl,
-                                    heartbeatUrl: directBridgeHeartbeatUrl,
-                                    apiKey: form.platformDirectBridgeApiKey,
-                                    webhookSecret: form.platformDirectBridgeWebhookSecret,
-                                  }),
-                                  t("storeSettings.providers.platformDirect.scriptCopied")
-                                )
-                              }
+                              disabled={copyingBridgeAction === "gmail"}
+                              onClick={() => handleCopyBridgeScript("gmail")}
                             >
                               <Copy size={14} aria-hidden="true" />
                               <span>
-                                {t("storeSettings.providers.platformDirect.copyGmailScript")}
+                                {copyingBridgeAction === "gmail"
+                                  ? t("storeSettings.providers.platformDirect.copyingScript")
+                                  : t("storeSettings.providers.platformDirect.copyGmailScript")}
                               </span>
                             </button>
                           </div>
@@ -2805,19 +2907,11 @@ export default function StoreSettingsPage() {
                             <button
                               type="button"
                               className="store-settings-secondary store-settings-test-btn"
-                              onClick={() =>
-                                copyPlainText(
-                                  buildTaskerCurlSnippet({
-                                    webhookUrl: directBridgeWebhookUrl,
-                                    apiKey: form.platformDirectBridgeApiKey,
-                                    webhookSecret: form.platformDirectBridgeWebhookSecret,
-                                  }),
-                                  "Snippet HMAC-SHA256 disalin!"
-                                )
-                              }
+                              disabled={copyingBridgeAction === "custom"}
+                              onClick={() => handleCopyBridgeScript("custom")}
                             >
                               <Copy size={14} aria-hidden="true" />
-                              <span>Salin Snippet HMAC-SHA256</span>
+                              <span>Salin Snippet HMAC-SHA256 (Otomatis Isi Kunci)</span>
                             </button>
                           </div>
                         </div>

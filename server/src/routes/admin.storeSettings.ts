@@ -237,6 +237,40 @@ router.post("/direct-pay/generate-bridge-keys", async (_req: Request, res: Respo
   });
 });
 
+/**
+ * On-demand admin-only export of saved Bridge credentials so Admin can copy
+ * the ready-to-paste Google Apps Script / MacroDroid headers anytime without
+ * rotating keys, while keeping GET /admin/store/settings strictly redacted.
+ */
+router.post("/direct-pay/export-bridge-credentials", async (_req: Request, res: Response) => {
+  try {
+    await ensureSettingsTable();
+    const existing = await getPersistedStoreSettings();
+    const config = resolveDirectPayConfig(process.env, existing, { bypassRouting: true });
+    if (!config.bridgeApiKey && !config.bridgeWebhookSecret) {
+      return res.status(404).json({
+        success: false,
+        message: "Kunci Bridge belum dibuat. Klik Generate Kunci Bridge Baru terlebih dahulu.",
+      });
+    }
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    return res.json({
+      success: true,
+      data: {
+        bridgeApiKey: config.bridgeApiKey || "",
+        bridgeWebhookSecret: config.bridgeWebhookSecret || "",
+        bridgeAuthMode: config.bridgeAuthMode,
+      },
+    });
+  } catch (error: any) {
+    console.error("[admin.storeSettings][export-bridge-credentials] failed:", error);
+    return res.status(500).json({
+      success: false,
+      message: error?.message || "Gagal mengambil kredensial Bridge tersimpan.",
+    });
+  }
+});
+
 router.post("/direct-pay/test-bridge", async (req: Request, res: Response) => {
   try {
     await ensureSettingsTable();

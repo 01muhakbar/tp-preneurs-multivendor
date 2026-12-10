@@ -1310,6 +1310,11 @@ export const generateAdminDirectBridgeKeys = async () => {
   return data?.data ?? data;
 };
 
+export const exportAdminDirectBridgeCredentials = async () => {
+  const { data } = await adminApi.post("/admin/store/settings/direct-pay/export-bridge-credentials");
+  return data?.data ?? data;
+};
+
 export const testAdminDirectBridge = async (payload = {}) => {
   const { data } = await adminApi.post("/admin/store/settings/direct-pay/test-bridge", payload);
   return data?.data ?? data;
