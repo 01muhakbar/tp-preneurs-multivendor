@@ -43,15 +43,23 @@ const normalizeCollection = (...sources) => {
   };
 };
 
-const isDuitkuCollection = (collection, payment) => {
+const isHostedGatewayCollection = (collection, payment) => {
   const rail = text(collection?.collectionRail).toUpperCase();
   const channel = text(payment?.paymentChannel).toUpperCase();
   const type = text(payment?.paymentType || payment?.method).toUpperCase();
-  return rail === "DUITKU_POP" || channel === "DUITKU" || type === "DUITKU_POP" || Boolean(collection?.paymentUrl);
+  return (
+    rail === "DUITKU_POP" ||
+    rail === "IPAYMU" ||
+    channel === "DUITKU" ||
+    channel === "IPAYMU" ||
+    type === "DUITKU_POP" ||
+    type.startsWith("IPAYMU") ||
+    Boolean(collection?.paymentUrl)
+  );
 };
 
 const isQrisCollection = (collection, payment) => {
-  if (isDuitkuCollection(collection, payment)) return false;
+  if (isHostedGatewayCollection(collection, payment)) return false;
   const channel = text(payment?.paymentChannel || payment?.method).toUpperCase();
   const type = text(payment?.paymentType || payment?.method).toUpperCase();
   return channel === "QRIS" || type === "QRIS_STATIC";
@@ -257,7 +265,7 @@ const normalizeGroup = (value, index, orderReference, detailedPayment) => {
     payment.internalReference || payment.externalReference || group.suborderNumber
   );
   const hasPaymentProof = Boolean(payment.proofSubmitted || payment.proof);
-  const hostedPayment = isDuitkuCollection(collection, payment);
+  const hostedPayment = isHostedGatewayCollection(collection, payment);
   const qrisProofPayment = isQrisCollection(collection, payment);
   const canNotifyStore = laneStatus === "PAID" || hasPaymentProof;
   const storeContact =
@@ -293,7 +301,7 @@ const normalizeGroup = (value, index, orderReference, detailedPayment) => {
           payment.paymentMethodLabel ||
             group.paymentMethodLabel ||
             collection.paymentMethodLabel,
-          "Duitku POP"
+          text(collection?.collectionRail).toUpperCase() === "IPAYMU" ? "iPaymu" : "Duitku POP"
         )
       : text(payment.paymentType || payment.paymentChannel || group.paymentMethod, "QRIS"),
     collection,

@@ -20,8 +20,10 @@ export const createMultiStoreCheckoutOrder = async (payload?: {
     storeId: number;
     couponCode: string;
   }> | null;
-  paymentMethod?: "DUITKU" | "QRIS" | string | null;
+  paymentMethod?: "DUITKU" | "IPAYMU" | "QRIS" | string | null;
   duitkuPaymentMethod?: string | null;
+  ipaymuPaymentMethod?: string | null;
+  ipaymuPaymentChannel?: string | null;
 }) => {
   const { data } = await api.post("/checkout/create-multi-store", payload ?? {}, {
     withCredentials: true,
@@ -50,4 +52,11 @@ export const previewCheckoutByStore = async (payload?: {
     ...response.data,
     __httpStatus: response.status,
   };
+};
+
+export const fetchIpaymuPaymentChannels = async () => {
+  const { data } = await api.get("/payments/ipaymu/channels", {
+    withCredentials: true,
+  });
+  return data?.data ?? data;
 };

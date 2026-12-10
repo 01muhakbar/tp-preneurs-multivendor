@@ -5,6 +5,10 @@ import { z } from "zod";
 import { Category, Order, OrderItem, Payment, Product, ProductReview, Shipment, Store, Suborder, SuborderItem, TrackingEvent, User, NewsletterSubscriber, OrderPaymentAttempt, StoreShowcase, sequelize, } from "../models/index.js";
 import { cancelOrderAndRestoreStock, expireOrderIfOverdue, resolveOrderExpiryMinutes, } from "../services/orderCancellation.service.js";
 import { resolveDuitkuConfig, buildDuitkuCreateInvoiceUrl, } from "../services/duitku/duitkuConfig.service.js";
+import { resolveIpaymuConfig } from "../services/ipaymu/ipaymuConfig.service.js";
+import { IpaymuClient } from "../services/ipaymu/ipaymuClient.service.js";
+import { persistIpaymuCreatePaymentAttempt } from "../services/ipaymu/ipaymuAttemptPersistence.service.js";
+import { parseIpaymuCompoundChannelCode, resolveIpaymuPaymentMethodDisplay, } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
 import { buildDuitkuCreateInvoiceRequest, normalizeDuitkuCreateInvoiceResponse, } from "../services/duitku/duitkuClient.service.js";
 import { persistDuitkuCreateInvoiceAttempt } from "../services/duitku/duitkuAttemptPersistence.service.js";
 import { buildDuitkuCreateInvoiceHeaders } from "../services/duitku/duitkuSigner.service.js";
@@ -3114,7 +3118,7 @@ router.post("/orders/my/:id/pay", protect, async (req, res, next) => {
                 });
             }
         }
-        // Create new Duitku invoice session
+        // Resolve active gateway config (supports both Duitku POP and iPaymu)
         const dbSettings = await getPersistedStoreSettings();
         const protocol = req.headers["x-forwarded-proto"]?.split(",")[0].trim() || req.protocol;
         const reqOrigin = req.get("host") ? `${protocol}://${req.get("host")}` : "";
@@ -3127,7 +3131,146 @@ router.post("/orders/my/:id/pay", protect, async (req, res, next) => {
             PUBLIC_BASE_URL: finalBaseUrl,
         };
         const duitkuConfig = resolveDuitkuConfig(syntheticEnv, dbSettings);
-        if (!duitkuConfig.enabled) {
+        const ipaymuConfig = resolveIpaymuConfig(syntheticEnv, dbSettings);
+        const requestedGateway = String(req.body?.gateway || req.body?.provider || "")
+            .trim()
+            .toUpperCase();
+        const orderMethodUpper = String(order.paymentMethod || "").toUpperCase();
+        const wantsIpaymu = requestedGateway === "IPAYMU" ||
+            (requestedGateway !== "DUITKU" &&
+                (orderMethodUpper.includes("IPAYMU") || (!duitkuConfig.enabled && ipaymuConfig.enabled)));
+        if (wantsIpaymu) {
+            if (!ipaymuConfig.enabled && !ipaymuConfig.webhookEnabled) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Gerbang pembayaran iPaymu belum diaktifkan.",
+                });
+            }
+            let user = null;
+            try {
+                user = await User.findByPk(userId, { attributes: ["id", "name", "email", "phoneNumber"] });
+            }
+            catch {
+                try {
+                    user = await User.findByPk(userId, { attributes: ["id", "name", "email"] });
+                }
+                catch {
+                    user = null;
+                }
+            }
+            const customerEmail = String(user?.email || "customer@tppreneurs.com").trim();
+            const baseInvoiceNo = String(order.invoiceNo || `ORDER-${orderId}`);
+            const orderExpiryMinutes = resolveOrderExpiryMinutes();
+            const compactOrderRef = formatCompactOrderNumber(baseInvoiceNo, Number(orderId), order.createdAt);
+            const parsedIpaymu = parseIpaymuCompoundChannelCode(req.body?.ipaymuPaymentChannel || req.body?.paymentChannel || "");
+            const ipaymuMethod = String(req.body?.ipaymuPaymentMethod || parsedIpaymu.paymentMethod || "").trim() ||
+                undefined;
+            const ipaymuChannel = parsedIpaymu.paymentChannel || undefined;
+            const attemptSuffix = `-IP-${Date.now().toString().slice(-4)}`;
+            const attemptReferenceId = compactOrderRef.length + attemptSuffix.length > 50
+                ? `${compactOrderRef.slice(0, 50 - attemptSuffix.length)}${attemptSuffix}`
+                : `${compactOrderRef}${attemptSuffix}`;
+            const buildUrlWithParams = (base, params) => {
+                try {
+                    const u = new URL(base);
+                    for (const [k, v] of Object.entries(params))
+                        u.searchParams.set(k, v);
+                    return u.toString();
+                }
+                catch {
+                    const sep = base.includes("?") ? "&" : "?";
+                    return `${base}${sep}${new URLSearchParams(params).toString()}`;
+                }
+            };
+            const finalAmount = Math.max(1, Math.floor(Number(order.totalAmount || 0)));
+            const ipaymuClient = new IpaymuClient({ config: ipaymuConfig });
+            const { request: ipaymuReq, response: ipaymuRes } = await ipaymuClient.createRedirectPayment({
+                referenceId: attemptReferenceId,
+                amount: finalAmount,
+                product: [`Pesanan ${compactOrderRef} (TP Preneurs)`],
+                qty: ["1"],
+                price: [String(finalAmount)],
+                buyerName: String(order.customerName || user?.name || "Customer").slice(0, 80),
+                buyerEmail: customerEmail,
+                buyerPhone: String(order.customerPhone || user?.phoneNumber || "").trim() ||
+                    undefined,
+                paymentMethod: ipaymuMethod,
+                paymentChannel: ipaymuChannel,
+                returnUrl: buildUrlWithParams(ipaymuConfig.returnUrl, {
+                    provider: "ipaymu",
+                    orderId: String(orderId),
+                    referenceId: attemptReferenceId,
+                }),
+                cancelUrl: buildUrlWithParams(ipaymuConfig.cancelUrl, {
+                    provider: "ipaymu",
+                    orderId: String(orderId),
+                    referenceId: attemptReferenceId,
+                }),
+                notifyUrl: ipaymuConfig.callbackUrl,
+                expired: orderExpiryMinutes,
+                expiredType: "minutes",
+                comments: `Pesanan ${compactOrderRef} (TP Preneurs)`,
+            });
+            if (ipaymuRes.ok && ipaymuRes.paymentUrl) {
+                const updatedLabel = resolveIpaymuPaymentMethodDisplay({
+                    via: ipaymuMethod,
+                    channel: ipaymuChannel,
+                    fallback: "iPaymu",
+                });
+                try {
+                    const persisted = await persistIpaymuCreatePaymentAttempt({
+                        orderId,
+                        createdByUserId: userId,
+                        merchantOrderId: attemptReferenceId,
+                        amount: finalAmount,
+                        expiryPeriodMinutes: orderExpiryMinutes,
+                        idempotencyKey: `ipaymu-retry-${orderId}-${Date.now()}`,
+                        request: ipaymuReq,
+                        response: ipaymuRes,
+                        createdAtProvider: new Date(),
+                    });
+                    const persistedAttemptId = Number(persisted?.attempt?.id || 0);
+                    if (persistedAttemptId > 0) {
+                        const OrderCollectionClaimModel = order.sequelize?.models?.OrderCollectionClaim;
+                        if (OrderCollectionClaimModel) {
+                            const existingClaim = await OrderCollectionClaimModel.findOne({ where: { orderId } });
+                            if (existingClaim && String(existingClaim.claimState || "").toUpperCase() !== "PAID") {
+                                await existingClaim.update({
+                                    rail: "IPAYMU",
+                                    claimState: "CLAIMED",
+                                    claimSource: "IPAYMU_CREATE_PAYMENT",
+                                    orderPaymentAttemptId: persistedAttemptId,
+                                });
+                            }
+                            else if (!existingClaim) {
+                                await OrderCollectionClaimModel.create({
+                                    orderId,
+                                    rail: "IPAYMU",
+                                    claimState: "CLAIMED",
+                                    claimSource: "IPAYMU_CREATE_PAYMENT",
+                                    orderPaymentAttemptId: persistedAttemptId,
+                                });
+                            }
+                        }
+                    }
+                }
+                catch (persistErr) {
+                    console.warn("[store/orders/my/:id/pay] Failed to persist iPaymu retry attempt", persistErr);
+                }
+                return res.json({
+                    success: true,
+                    paymentUrl: ipaymuRes.paymentUrl,
+                    reference: ipaymuRes.sessionId,
+                    paymentMethod: updatedLabel,
+                    provider: "IPAYMU",
+                });
+            }
+            return res.status(502).json({
+                success: false,
+                message: ipaymuRes.message || "Gagal membuat sesi pembayaran iPaymu.",
+            });
+        }
+        if (!duitkuConfig.enabled && !duitkuConfig.webhookEnabled) {
             return res.status(400).json({
                 success: false,
                 message: "Gerbang pembayaran Duitku belum diaktifkan.",
@@ -3218,7 +3361,7 @@ router.post("/orders/my/:id/pay", protect, async (req, res, next) => {
         const normalized = normalizeDuitkuCreateInvoiceResponse(rawResponse);
         if (normalized.ok && normalized.paymentUrl) {
             try {
-                await persistDuitkuCreateInvoiceAttempt({
+                const persisted = await persistDuitkuCreateInvoiceAttempt({
                     orderId,
                     createdByUserId: userId,
                     merchantOrderId: attemptMerchantOrderId,
@@ -3227,6 +3370,30 @@ router.post("/orders/my/:id/pay", protect, async (req, res, next) => {
                     response: normalized,
                     createdAtProvider: new Date(),
                 });
+                const persistedAttemptId = Number(persisted?.attempt?.id || 0);
+                if (persistedAttemptId > 0) {
+                    const OrderCollectionClaimModel = order.sequelize?.models?.OrderCollectionClaim;
+                    if (OrderCollectionClaimModel) {
+                        const existingClaim = await OrderCollectionClaimModel.findOne({ where: { orderId } });
+                        if (existingClaim && String(existingClaim.claimState || "").toUpperCase() !== "PAID") {
+                            await existingClaim.update({
+                                rail: "DUITKU_POP",
+                                claimState: "CLAIMED",
+                                claimSource: "DUITKU_CREATE_INVOICE",
+                                orderPaymentAttemptId: persistedAttemptId,
+                            });
+                        }
+                        else if (!existingClaim) {
+                            await OrderCollectionClaimModel.create({
+                                orderId,
+                                rail: "DUITKU_POP",
+                                claimState: "CLAIMED",
+                                claimSource: "DUITKU_CREATE_INVOICE",
+                                orderPaymentAttemptId: persistedAttemptId,
+                            });
+                        }
+                    }
+                }
             }
             catch (persistErr) {
                 console.warn("[store/orders/my/:id/pay] Failed to persist attempt", persistErr);

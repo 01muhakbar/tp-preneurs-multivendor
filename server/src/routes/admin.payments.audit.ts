@@ -666,7 +666,10 @@ const summarizeAuditRow = (order: any) => {
   const isBlocked = (val: unknown) => blockedLikeSet.has(toUpper(val));
   const railUpper = toUpper(collection.collectionRail, "");
   const isGateway =
-    railUpper.includes("DUITKU") || railUpper.includes("STRIPE") || railUpper.includes("MIDTRANS");
+    railUpper.includes("DUITKU") ||
+    railUpper.includes("IPAYMU") ||
+    railUpper.includes("STRIPE") ||
+    railUpper.includes("MIDTRANS");
   const isTerminalUnpaid =
     !isPaid(paymentStatus) &&
     (toUpper(orderStatus) === "CANCELLED" ||

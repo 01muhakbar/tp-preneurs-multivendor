@@ -1,4 +1,5 @@
 import { normalizeDuitkuPaymentCode, resolveDuitkuPaymentMethodDisplay, } from "../duitku/duitkuPaymentMethodDisplay.service.js";
+import { resolveIpaymuPaymentMethodDisplay } from "../ipaymu/ipaymuPaymentChannels.service.js";
 const getAttr = (row, key) => row?.getDataValue?.(key) ?? row?.get?.(key) ?? row?.dataValues?.[key];
 const toNumber = (value, fallback = 0) => {
     const parsed = Number(value);
@@ -11,7 +12,11 @@ const latestByDate = (rows, key) => [...rows].sort((left, right) => {
     return rightTime - leftTime;
 })[0] ?? null;
 const readPaymentAttempts = (order) => asArray(order?.paymentAttempts ?? order?.get?.("paymentAttempts"));
-const readCallbackRows = (attempt) => asArray(attempt?.callbackInboxRows ?? attempt?.get?.("callbackInboxRows"));
+const readCallbackRows = (attempt) => {
+    const duitkuRows = asArray(attempt?.callbackInboxRows ?? attempt?.get?.("callbackInboxRows"));
+    const ipaymuRows = asArray(attempt?.ipaymuCallbackInboxRows ?? attempt?.get?.("ipaymuCallbackInboxRows"));
+    return [...duitkuRows, ...ipaymuRows];
+};
 const readAttemptEvents = (attempt) => asArray(attempt?.events ?? attempt?.get?.("events"));
 export const buildPaymentCollectionDto = (input = {}) => {
     const order = input.order || null;
@@ -23,7 +28,29 @@ export const buildPaymentCollectionDto = (input = {}) => {
     const latestCallback = latestByDate(callbacks, "updatedAt") || latestByDate(callbacks, "lastReceivedAt");
     const latestEventWithPaymentCode = latestByDate(events.filter((event) => getAttr(event, "paymentCode")), "lastReceivedAt") ||
         latestByDate(events.filter((event) => getAttr(event, "paymentCode")), "updatedAt");
-    const paymentCode = normalizeDuitkuPaymentCode(getAttr(latestEventWithPaymentCode, "paymentCode") || getAttr(latestCallback, "paymentCodeRaw"));
+    const latestProvider = String(getAttr(latestAttempt, "provider") || "").toUpperCase();
+    const isIpaymu = latestProvider === "IPAYMU" ||
+        String(getAttr(claim, "rail") || "").toUpperCase() === "IPAYMU";
+    const rawPaymentCode = getAttr(latestEventWithPaymentCode, "paymentCode") ||
+        getAttr(latestCallback, "paymentCodeRaw") ||
+        (getAttr(latestCallback, "viaRaw") && getAttr(latestCallback, "channelRaw")
+            ? `${getAttr(latestCallback, "viaRaw")}:${getAttr(latestCallback, "channelRaw")}`
+            : getAttr(latestCallback, "channelRaw"));
+    const paymentCode = isIpaymu
+        ? (String(rawPaymentCode || "").trim() || null)
+        : normalizeDuitkuPaymentCode(rawPaymentCode);
+    const paymentMethodLabel = isIpaymu
+        ? resolveIpaymuPaymentMethodDisplay({
+            paymentCode,
+            via: getAttr(latestCallback, "viaRaw") || null,
+            channel: getAttr(latestCallback, "channelRaw") || null,
+            fallback: "iPaymu",
+        })
+        : resolveDuitkuPaymentMethodDisplay({
+            paymentMethod: latestProvider ? "DUITKU" : null,
+            paymentCode,
+            fallback: latestProvider ? "Duitku POP" : undefined,
+        });
     const callbackProcessingResult = String(getAttr(latestCallback, "processingResult") || "").toUpperCase();
     const callbackBindingState = String(getAttr(latestCallback, "bindingState") || "").toUpperCase();
     const callbackState = latestCallback
@@ -40,12 +67,9 @@ export const buildPaymentCollectionDto = (input = {}) => {
         claimState: getAttr(claim, "claimState") ? String(getAttr(claim, "claimState")) : null,
         claimSource: getAttr(claim, "claimSource") ? String(getAttr(claim, "claimSource")) : null,
         attemptStatus: getAttr(latestAttempt, "status") ? String(getAttr(latestAttempt, "status")) : null,
+        provider: latestProvider || null,
         paymentCode,
-        paymentMethodLabel: resolveDuitkuPaymentMethodDisplay({
-            paymentMethod: getAttr(latestAttempt, "provider") ? "DUITKU" : null,
-            paymentCode,
-            fallback: getAttr(latestAttempt, "provider") ? "Duitku POP" : undefined,
-        }),
+        paymentMethodLabel,
         paymentUrl: getAttr(latestAttempt, "paymentUrl") ? String(getAttr(latestAttempt, "paymentUrl")) : null,
         callbackState,
         manualReviewReason: getAttr(latestAttempt, "manualReviewReason")

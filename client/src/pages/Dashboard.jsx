@@ -13,10 +13,17 @@ import {
   normalizeSeries,
 } from "./admin/dashboard2026/dashboard2026Adapter.js";
 
+const toLocalYmd = (date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
+
 const getStartDate = (days) => {
   const date = new Date();
   date.setDate(date.getDate() - (days - 1));
-  return date.toISOString().slice(0, 10);
+  return toLocalYmd(date);
 };
 
 export default function Dashboard() {
@@ -33,7 +40,7 @@ export default function Dashboard() {
   });
 
   const weeklyQuery = useQuery({
-    queryKey: ["admin-dashboard-2026", "weekly", range, metric],
+    queryKey: ["admin-dashboard-2026", "weekly", range],
     queryFn: () => analyticsService.getWeeklySales(range),
     select: normalizeSeries,
   });
@@ -41,7 +48,7 @@ export default function Dashboard() {
   const bestSellersQuery = useQuery({
     queryKey: ["admin-dashboard-2026", "best-sellers", range],
     queryFn: () => analyticsService.getBestSelling(range, 5),
-    select: normalizeBestSellers,
+    select: (data) => normalizeBestSellers(data, t("dashboard.Unnamed product")),
   });
 
   const recentOrdersQuery = useQuery({
@@ -49,12 +56,12 @@ export default function Dashboard() {
     queryFn: () =>
       orderService.listOrders({
         page: 1,
-        pageSize: 5,
+        pageSize: 6,
         sort: "createdAt",
         order: "desc",
         startDate: getStartDate(range),
       }),
-    select: normalizeRecentOrders,
+    select: (data) => normalizeRecentOrders(data, t("dashboard.Guest")),
   });
 
   const quickActions = useMemo(
@@ -96,6 +103,36 @@ export default function Dashboard() {
     [user, t]
   );
 
+  const triageItems = useMemo(() => {
+    const actionRequired = overviewQuery.data?.actionRequired || {};
+    return [
+      {
+        key: "orders",
+        label: t("dashboard.triage.ordersToProcess"),
+        count: Number(actionRequired.ordersToProcess || 0),
+        to: "/admin/orders",
+        permission: "ORDERS_VIEW",
+        tone: "orange",
+      },
+      {
+        key: "stores",
+        label: t("dashboard.triage.storeApplications"),
+        count: Number(actionRequired.storeApplications || 0),
+        to: "/admin/store/applications",
+        permission: "STORE_APPLICATIONS_REVIEW",
+        tone: "blue",
+      },
+      {
+        key: "withdrawals",
+        label: t("dashboard.triage.withdrawals"),
+        count: Number(actionRequired.withdrawals || 0),
+        to: "/admin/withdrawals",
+        permission: "DASHBOARD_VIEW",
+        tone: "purple",
+      },
+    ].filter((item) => can(user, item.permission));
+  }, [overviewQuery.data, user, t]);
+
   const queries = [overviewQuery, weeklyQuery, bestSellersQuery, recentOrdersQuery];
   const handleRefresh = () => Promise.all(queries.map((query) => query.refetch()));
 
@@ -116,6 +153,7 @@ export default function Dashboard() {
       recentOrders={recentOrdersQuery.data || []}
       recentOrdersState={recentOrdersQuery}
       quickActions={quickActions}
+      triageItems={triageItems}
       formatMoney={formatMoney}
       formatDateTime={formatDateTime}
     />

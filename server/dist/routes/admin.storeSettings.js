@@ -4,6 +4,9 @@ import multer from "multer";
 import { Router } from "express";
 import { buildStoreSettingsContracts, ensureSettingsTable, getPersistedStoreSettings, mergeStoreSettingsForUpdate, sanitizeStoreSettings, upsertStoreSettings, } from "../services/storeSettings.js";
 import { invalidateMaintenanceCache } from "../services/maintenance.service.js";
+import { resolveIpaymuConfig } from "../services/ipaymu/ipaymuConfig.service.js";
+import { IpaymuClient } from "../services/ipaymu/ipaymuClient.service.js";
+import { clearIpaymuChannelCache } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
 const router = Router();
 const BRANDING_UPLOAD_DIR = path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads", "branding");
 const BRANDING_UPLOAD_LIMIT_BYTES = 5 * 1024 * 1024;
@@ -87,6 +90,7 @@ router.put("/", async (req, res) => {
         const storeSettings = mergeStoreSettingsForUpdate(existing, incomingRaw);
         await upsertStoreSettings(storeSettings);
         invalidateMaintenanceCache();
+        clearIpaymuChannelCache();
         const contract = buildStoreSettingsContracts(storeSettings);
         return res.json({
             success: true,
@@ -99,6 +103,57 @@ router.put("/", async (req, res) => {
     catch (error) {
         console.error("[admin.storeSettings][PUT] failed:", error);
         return res.status(500).json({ success: false, message: "Failed to update store settings." });
+    }
+});
+router.post("/ipaymu/test", async (req, res) => {
+    try {
+        await ensureSettingsTable();
+        const existing = await getPersistedStoreSettings();
+        const body = req.body && typeof req.body === "object" ? req.body : {};
+        const environment = String(body.environment || existing?.payments?.ipaymuEnvironment || "sandbox")
+            .trim()
+            .toLowerCase() === "production"
+            ? "production"
+            : "sandbox";
+        const vaOverride = typeof body.va === "string" ? body.va.trim() : "";
+        const apiKeyOverride = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+        const config = resolveIpaymuConfig(process.env, existing, {
+            environment,
+            va: vaOverride || undefined,
+            apiKey: apiKeyOverride || undefined,
+            bypassRouting: true,
+        });
+        if (!config.va || !config.apiKey) {
+            return res.status(400).json({
+                success: false,
+                message: "Nomor VA dan API Key iPaymu wajib diisi terlebih dahulu.",
+            });
+        }
+        const client = new IpaymuClient({ config });
+        const { channels } = await client.fetchPaymentChannels({
+            bypassCache: true,
+            allowFallback: false,
+        });
+        return res.json({
+            success: true,
+            data: {
+                environment: config.environment,
+                baseUrl: config.baseUrl,
+                channelCount: channels.length,
+                channels: channels.slice(0, 12).map((ch) => ({
+                    code: ch.code,
+                    label: ch.label,
+                    category: ch.category,
+                })),
+            },
+        });
+    }
+    catch (error) {
+        console.error("[admin.storeSettings][ipaymu/test] failed:", error);
+        return res.status(400).json({
+            success: false,
+            message: error?.message || "Gagal menguji koneksi ke API iPaymu.",
+        });
     }
 });
 router.post("/branding/:target/logo", (req, res, next) => {

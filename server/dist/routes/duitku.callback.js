@@ -17,7 +17,7 @@ router.post("/callback", rawFormParser, async (req, res, next) => {
     try {
         const dbSettings = await getPersistedStoreSettings();
         const config = resolveDuitkuConfig(process.env, dbSettings);
-        if (!config.enabled) {
+        if (!config.enabled && !config.webhookEnabled) {
             return res.status(503).json({
                 success: false,
                 message: "Duitku callback parser is disabled.",

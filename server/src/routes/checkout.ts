@@ -35,6 +35,14 @@ import {
   buildDuitkuCreateInvoiceUrl,
 } from "../services/duitku/duitkuConfig.service.js";
 import { getPersistedStoreSettings } from "../services/storeSettings.js";
+import { resolveIpaymuConfig } from "../services/ipaymu/ipaymuConfig.service.js";
+import { IpaymuClient } from "../services/ipaymu/ipaymuClient.service.js";
+import { persistIpaymuCreatePaymentAttempt } from "../services/ipaymu/ipaymuAttemptPersistence.service.js";
+import {
+  normalizeIpaymuChannel,
+  normalizeIpaymuMethod,
+  parseIpaymuCompoundChannelCode,
+} from "../services/ipaymu/ipaymuPaymentChannels.service.js";
 import {
   buildDuitkuCreateInvoiceRequest,
   normalizeDuitkuCreateInvoiceResponse,
@@ -218,8 +226,10 @@ const createMultiStoreSchema = z.object({
     .max(20)
     .optional()
     .nullable(),
-  paymentMethod: z.enum(["DUITKU", "QRIS"]).optional().nullable(),
+  paymentMethod: z.enum(["DUITKU", "IPAYMU", "QRIS"]).optional().nullable(),
   duitkuPaymentMethod: z.string().trim().max(20).optional().nullable(),
+  ipaymuPaymentMethod: z.string().trim().max(32).optional().nullable(),
+  ipaymuPaymentChannel: z.string().trim().max(32).optional().nullable(),
 });
 
 const SHIPPING_REQUIRED_FIELDS = [
@@ -2963,7 +2973,9 @@ router.post("/preview", checkoutPreviewRateLimit, async (req, res) => {
     }
 
     const dbSettings = await getPersistedStoreSettings();
-    const isDuitkuEnabled = Boolean(dbSettings?.payments?.duitkuEnabled);
+    const duitkuPreviewConfig = resolveDuitkuConfig(process.env, dbSettings);
+    const ipaymuPreviewConfig = resolveIpaymuConfig(process.env, dbSettings);
+    const isDuitkuEnabled = Boolean(duitkuPreviewConfig.enabled || ipaymuPreviewConfig.enabled);
     const platformGovernance = await resolvePlatformShippingGovernance();
     const destination = parsed.data.destination || {
       city: parsed.data.city || null,
@@ -3018,12 +3030,33 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
     }
 
     const isDuitkuRequested = parsed.data.paymentMethod === "DUITKU";
+    const isIpaymuRequested = parsed.data.paymentMethod === "IPAYMU";
+    const isPlatformGatewayRequested = isDuitkuRequested || isIpaymuRequested;
+
+    if (isDuitkuRequested && (parsed.data.ipaymuPaymentChannel || parsed.data.ipaymuPaymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        message: "Conflicting payment channel parameters for Duitku checkout.",
+        code: "PAYMENT_GATEWAY_CONFLICT",
+      });
+    }
+    if (isIpaymuRequested && parsed.data.duitkuPaymentMethod) {
+      return res.status(400).json({
+        success: false,
+        message: "Conflicting payment channel parameters for iPaymu checkout.",
+        code: "PAYMENT_GATEWAY_CONFLICT",
+      });
+    }
+
     let duitkuPaymentMethod: string | null = null;
     let duitkuConfig: any = null;
-    if (isDuitkuRequested) {
-      duitkuPaymentMethod = requireSupportedDuitkuPaymentMethodCode(parsed.data.duitkuPaymentMethod);
+    let ipaymuConfig: any = null;
+    let ipaymuPaymentMethod: string | null = null;
+    let ipaymuPaymentChannel: string | null = null;
+
+    if (isPlatformGatewayRequested) {
       const dbSettings = await getPersistedStoreSettings();
-      const protocol = (req.headers["x-forwarded-proto"] as string)?.split(',')[0].trim() || req.protocol;
+      const protocol = (req.headers["x-forwarded-proto"] as string)?.split(",")[0].trim() || req.protocol;
       const reqOrigin = req.get("host") ? `${protocol}://${req.get("host")}` : "";
       let finalBaseUrl = process.env.PUBLIC_BASE_URL || reqOrigin;
       if (finalBaseUrl && !/^https?:\/\//i.test(finalBaseUrl)) {
@@ -3033,13 +3066,38 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         ...process.env,
         PUBLIC_BASE_URL: finalBaseUrl,
       };
-      duitkuConfig = resolveDuitkuConfig(syntheticEnv, dbSettings);
-      if (!duitkuConfig.enabled) {
-        return res.status(400).json({
-          success: false,
-          message: "Duitku payment is currently disabled.",
-          code: "DUITKU_DISABLED",
-        });
+
+      if (isDuitkuRequested) {
+        duitkuPaymentMethod = requireSupportedDuitkuPaymentMethodCode(parsed.data.duitkuPaymentMethod);
+        duitkuConfig = resolveDuitkuConfig(syntheticEnv, dbSettings);
+        if (!duitkuConfig.enabled) {
+          return res.status(400).json({
+            success: false,
+            message: "Duitku payment is currently disabled or not selected as active gateway.",
+            code: "DUITKU_DISABLED",
+          });
+        }
+      }
+
+      if (isIpaymuRequested) {
+        ipaymuConfig = resolveIpaymuConfig(syntheticEnv, dbSettings);
+        if (!ipaymuConfig.enabled) {
+          return res.status(400).json({
+            success: false,
+            message: "iPaymu payment is currently disabled or not selected as active gateway.",
+            code: "IPAYMU_DISABLED",
+          });
+        }
+        const rawChannel = String(parsed.data.ipaymuPaymentChannel || "").trim();
+        const rawMethod = String(parsed.data.ipaymuPaymentMethod || "").trim();
+        if (rawChannel.includes(":")) {
+          const parsedCompound = parseIpaymuCompoundChannelCode(rawChannel);
+          ipaymuPaymentMethod = parsedCompound.paymentMethod;
+          ipaymuPaymentChannel = parsedCompound.paymentChannel;
+        } else {
+          ipaymuPaymentMethod = normalizeIpaymuMethod(rawMethod);
+          ipaymuPaymentChannel = normalizeIpaymuChannel(rawChannel);
+        }
       }
     }
 
@@ -3234,7 +3292,10 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
       const prepared = prepareCartGroups(
         await attachStoreSnapshotsToProducts(lockedCartItems, tx),
         {
-          isDuitkuEnabled: isDuitkuRequested || Boolean(duitkuConfig?.enabled),
+          isDuitkuEnabled:
+            isPlatformGatewayRequested ||
+            Boolean(duitkuConfig?.enabled) ||
+            Boolean(ipaymuConfig?.enabled),
           destination: {
             city: shippingDetails?.city || null,
             province: shippingDetails?.province || null,
@@ -3268,7 +3329,7 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
       }
 
       const inactiveGroups = prepared.groups.filter((group: any) => !group.paymentAvailable);
-      if (inactiveGroups.length > 0 && !isDuitkuRequested) {
+      if (inactiveGroups.length > 0 && !isPlatformGatewayRequested) {
         await tx.rollback();
         return res.status(409).json({
           success: false,
@@ -3464,7 +3525,7 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
           customerPhone: resolvedCustomer.phone,
           customerAddress: resolvedCustomer.address,
           customerNotes: resolvedCustomer.notes,
-          paymentMethod: isDuitkuRequested ? "DUITKU" : "QRIS",
+          paymentMethod: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS",
           totalAmount: discountedGrandTotal,
           couponCode:
             appliedCouponQuote?.code ||
@@ -3483,9 +3544,13 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         await OrderCollectionClaim.create(
           {
             orderId: parentOrder.id,
-            rail: isDuitkuRequested ? "DUITKU_POP" : "QRIS_STATIC",
+            rail: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU_POP" : "QRIS_STATIC",
             claimState: "CLAIMED",
-            claimSource: isDuitkuRequested ? "DUITKU_CREATE_INVOICE" : "QRIS_FALLBACK",
+            claimSource: isIpaymuRequested
+              ? "IPAYMU_CREATE_PAYMENT"
+              : isDuitkuRequested
+                ? "DUITKU_CREATE_INVOICE"
+                : "QRIS_FALLBACK",
           },
           { transaction: tx }
         );
@@ -3554,7 +3619,7 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             shippingAmount: group.shippingAmount,
             serviceFeeAmount: 0,
             totalAmount: discountedGroupTotal,
-            paymentMethod: isDuitkuRequested ? "DUITKU" : "QRIS",
+            paymentMethod: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS",
             paymentStatus: "UNPAID",
             fulfillmentStatus: "UNFULFILLED",
             expiresAt,
@@ -3602,8 +3667,12 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             suborderId: suborder.id,
             storeId: group.storeId,
             storePaymentProfileId: paymentProfile?.id ? Number(paymentProfile.id) : null,
-            paymentChannel: isDuitkuRequested ? "DUITKU" : "QRIS",
-            paymentType: isDuitkuRequested ? "DUITKU_POP" : "QRIS_STATIC",
+            paymentChannel: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS",
+            paymentType: isIpaymuRequested
+              ? "IPAYMU_REDIRECT"
+              : isDuitkuRequested
+                ? "DUITKU_POP"
+                : "QRIS_STATIC",
             internalReference: buildInternalPaymentReference(suborderNumber),
             amount: discountedGroupTotal,
             qrImageUrl: String(paymentProfile?.qrisImageUrl || ""),
@@ -3809,12 +3878,136 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             (err as any).statusCode = 400;
             throw err;
           }
-        } catch (duitkuError: any) {
+          } catch (duitkuError: any) {
            console.error("[checkout/create-multi-store] Duitku Create Invoice failed:", duitkuError);
            if (!duitkuError.statusCode) {
              duitkuError.statusCode = 400;
            }
            throw duitkuError;
+        }
+      } else if (isIpaymuRequested && ipaymuConfig) {
+        try {
+          const orderExpiryMinutes = resolveOrderExpiryMinutes();
+          const compactOrderRef = canonicalOrderNo;
+          const ipaymuReferenceId = compactOrderRef;
+          const buildUrlWithParams = (base: string, params: Record<string, string>) => {
+            try {
+              const u = new URL(base);
+              for (const [k, v] of Object.entries(params)) {
+                u.searchParams.set(k, v);
+              }
+              return u.toString();
+            } catch {
+              const sep = base.includes("?") ? "&" : "?";
+              const q = new URLSearchParams(params).toString();
+              return `${base}${sep}${q}`;
+            }
+          };
+
+          const returnUrlWithOrderId = buildUrlWithParams(ipaymuConfig.returnUrl, {
+            provider: "ipaymu",
+            orderId: String(parentOrder.id),
+            referenceId: ipaymuReferenceId,
+          });
+          const cancelUrlWithOrderId = buildUrlWithParams(ipaymuConfig.cancelUrl, {
+            provider: "ipaymu",
+            orderId: String(parentOrder.id),
+            referenceId: ipaymuReferenceId,
+          });
+
+          const finalPayAmount = Math.max(1, Math.floor(discountedGrandTotal));
+          const rawItemSum = prepared.groups
+            .flatMap((g: any) => g.items)
+            .reduce((sum: number, it: any) => sum + Math.floor(it.price) * (Number(it.qty) || 1), 0);
+          const hasDiscountOrAdjustment = rawItemSum !== finalPayAmount;
+
+          const productsArr = hasDiscountOrAdjustment
+            ? [`Pesanan ${compactOrderRef} (TP Preneurs)`]
+            : prepared.groups.flatMap((g: any) =>
+                g.items.map((item: any) =>
+                  String(item.productName || item.product?.title || "Produk").slice(0, 120)
+                )
+              );
+          const qtyArr = hasDiscountOrAdjustment
+            ? ["1"]
+            : prepared.groups.flatMap((g: any) =>
+                g.items.map((item: any) => String(Math.max(1, Number(item.qty) || 1)))
+              );
+          const priceArr = hasDiscountOrAdjustment
+            ? [String(finalPayAmount)]
+            : prepared.groups.flatMap((g: any) =>
+                g.items.map((item: any) => String(Math.max(1, Math.floor(item.price))))
+              );
+
+          const ipaymuClient = new IpaymuClient({ config: ipaymuConfig });
+          const { request: ipaymuReq, response: ipaymuRes } = await ipaymuClient.createRedirectPayment({
+            referenceId: ipaymuReferenceId,
+            amount: finalPayAmount,
+            product: productsArr,
+            qty: qtyArr,
+            price: priceArr,
+            buyerName: String(resolvedCustomer.name || "Customer").slice(0, 80),
+            buyerEmail: authUserEmail,
+            buyerPhone: resolvedCustomer.phone || undefined,
+            paymentMethod: ipaymuPaymentMethod || undefined,
+            paymentChannel: ipaymuPaymentChannel || undefined,
+            returnUrl: returnUrlWithOrderId,
+            notifyUrl: ipaymuConfig.callbackUrl,
+            cancelUrl: cancelUrlWithOrderId,
+            expired: orderExpiryMinutes,
+            expiredType: "minutes",
+            comments: `Pesanan ${compactOrderRef} (TP Preneurs)`,
+          });
+
+          try {
+            const persistedAttempt = await persistIpaymuCreatePaymentAttempt({
+              orderId: parentOrder.id,
+              createdByUserId: authUser.id,
+              merchantOrderId: ipaymuReferenceId,
+              amount: finalPayAmount,
+              expiryPeriodMinutes: orderExpiryMinutes,
+              idempotencyKey: idempotentInvoiceNo || invoiceNo,
+              request: ipaymuReq,
+              response: ipaymuRes,
+              createdAtProvider: new Date(),
+            });
+            const persistedAttemptId = Number((persistedAttempt.attempt as any)?.id || 0);
+            if (persistedAttemptId > 0) {
+              const OrderCollectionClaimModel = (parentOrder as any).sequelize.models.OrderCollectionClaim;
+              if (OrderCollectionClaimModel) {
+                await OrderCollectionClaimModel.update(
+                  { orderPaymentAttemptId: persistedAttemptId },
+                  {
+                    where: {
+                      orderId: parentOrder.id,
+                      rail: "IPAYMU",
+                      claimState: "CLAIMED",
+                    },
+                  }
+                );
+              }
+            }
+          } catch (persistErr: any) {
+            console.error(
+              "[checkout/create-multi-store] WARNING: Failed to persist iPaymu attempt audit. " +
+                "Run addIpaymuTables.sql on DB to ensure ENUMs & tables are up to date.",
+              persistErr?.message || persistErr
+            );
+          }
+
+          if (ipaymuRes.ok && ipaymuRes.paymentUrl) {
+            paymentUrl = ipaymuRes.paymentUrl;
+          } else {
+            const err = new Error(`iPaymu error: ${ipaymuRes.message || "Payment rejected"}`);
+            (err as any).statusCode = 400;
+            throw err;
+          }
+        } catch (ipaymuError: any) {
+          console.error("[checkout/create-multi-store] iPaymu Create Payment failed:", ipaymuError);
+          if (!ipaymuError.statusCode) {
+            ipaymuError.statusCode = 400;
+          }
+          throw ipaymuError;
         }
       }
 
@@ -3849,10 +4042,16 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
               currency: "IDR",
               maximumFractionDigits: 0,
             }).format(Number(suborder.totalAmount || 0));
+            const gatewayDisplay = isIpaymuRequested
+              ? "iPaymu"
+              : isDuitkuRequested
+                ? "Duitku"
+                : "Manual Transfer (QRIS)";
+            const gatewayCode = isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS";
             return createSellerNotificationsForStoreRecipients({
               storeId: suborder.storeId,
               type: "SELLER_SUBORDER_CREATED",
-              title: `Pesanan Baru: ${invoiceNo} (${formattedSubAmount}) • Menunggu Pembayaran via Duitku`,
+              title: `Pesanan Baru: ${invoiceNo} (${formattedSubAmount}) • Menunggu Pembayaran via ${gatewayDisplay}`,
               actionCode: "SELLER_SUBORDER_CREATED",
               orderId: Number(parentOrder.id || 0),
               suborderId: suborder.suborderId,
@@ -3860,13 +4059,13 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
                 suborder.storeSlug && suborder.suborderId
                   ? `/seller/stores/${encodeURIComponent(suborder.storeSlug)}/orders/${suborder.suborderId}`
                   : null,
-              message: `${suborder.storeName} menerima pesanan baru dari checkout ${invoiceNo}. Menunggu pembayaran pembeli melalui Payment Gateway Duitku.`,
+              message: `${suborder.storeName} menerima pesanan baru dari checkout ${invoiceNo}. Menunggu pembayaran pembeli melalui ${gatewayDisplay}.`,
               meta: {
                 invoiceNo,
                 amount: suborder.totalAmount,
                 suborderNumber: suborder.suborderNumber,
                 paymentStatus: "UNPAID",
-                paymentGateway: "DUITKU",
+                paymentGateway: gatewayCode,
                 fulfillmentStatus: "UNFULFILLED",
               },
             });
@@ -3896,7 +4095,7 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
               checkoutMode: prepared.checkoutMode,
               paymentStatus: "UNPAID",
               orderStatus: "pending",
-              paymentMethod: isDuitkuRequested ? "DUITKU" : "QRIS",
+              paymentMethod: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS",
               paymentUrl,
               ...(idempotentInvoiceNo
                 ? {

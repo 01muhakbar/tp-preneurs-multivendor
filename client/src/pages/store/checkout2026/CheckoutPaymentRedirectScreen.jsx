@@ -22,6 +22,9 @@ export default function CheckoutPaymentRedirectScreen({
   isIndo = true,
   duitkuMethod = "SP",
   duitkuMethods = [],
+  paymentProvider = null,
+  ipaymuChannel = "",
+  ipaymuChannels = [],
 }) {
   const [countdown, setCountdown] = useState(1);
   const [isRedirecting, setIsRedirecting] = useState(false);
@@ -38,8 +41,33 @@ export default function CheckoutPaymentRedirectScreen({
   const displayOrderRef = cleanOrderRef.startsWith("#") ? cleanOrderRef.slice(1) : cleanOrderRef;
   const displayTotal = Number(orderInfo?.amount || grandTotal || 0);
 
+  const resolvedProvider = String(
+    orderInfo?.provider || paymentProvider || "DUITKU"
+  )
+    .trim()
+    .toUpperCase();
+  const isIpaymu = resolvedProvider === "IPAYMU";
+  const providerName = isIpaymu ? "iPaymu" : "Duitku";
+
   // Resolve payment channel name & category
   const paymentDetails = useMemo(() => {
+    if (isIpaymu) {
+      const code = String(orderInfo?.ipaymuChannel || ipaymuChannel || "").trim().toLowerCase();
+      const matched = Array.isArray(ipaymuChannels)
+        ? ipaymuChannels.find((m) => m?.code === code || m?.paymentChannel === code)
+        : null;
+      const category = matched?.category || "Gateway";
+      let icon = <CreditCard className="w-4 h-4 text-blue-400" />;
+      let label = matched?.label || "iPaymu Checkout";
+      if (category === "QRIS" || code.includes("qris")) {
+        icon = <QrCode className="w-4 h-4 text-[#fe6f05]" />;
+        label = matched?.label || "QRIS (iPaymu)";
+      } else if (category === "E-Wallet") {
+        icon = <WalletCards className="w-4 h-4 text-emerald-400" />;
+      }
+      return { code, label, category, icon };
+    }
+
     const code = String(orderInfo?.paymentMethod || duitkuMethod || "SP").trim();
     const matched = Array.isArray(duitkuMethods)
       ? duitkuMethods.find((m) => m?.code === code)
@@ -61,7 +89,7 @@ export default function CheckoutPaymentRedirectScreen({
     }
 
     return { code, label, category, icon };
-  }, [orderInfo?.paymentMethod, duitkuMethod, duitkuMethods]);
+  }, [isIpaymu, orderInfo?.ipaymuChannel, orderInfo?.paymentMethod, ipaymuChannel, ipaymuChannels, duitkuMethod, duitkuMethods]);
 
   // Execute redirection
   const handleRedirect = useCallback(() => {
@@ -106,49 +134,49 @@ export default function CheckoutPaymentRedirectScreen({
     ? {
         badge: "Pesanan Siap Dibayar",
         title: "Pesanan Berhasil Dibuat!",
-        subtitle:
-          "Sistem sedang menghubungkan Anda ke gateway pembayaran resmi Duitku...",
+        subtitle: `Sistem sedang menghubungkan Anda ke gateway pembayaran resmi ${providerName}...`,
         orderNo: "No. Pesanan",
         copied: "Disalin!",
         paymentMethod: "Metode Pembayaran",
         totalAmount: "Total Pembayaran",
         autoRedirect: (sec) =>
           sec <= 0
-            ? "Mengalihkan ke gateway Duitku..."
+            ? `Mengalihkan ke gateway ${providerName}...`
             : "Mengalihkan otomatis dalam 1 detik...",
         btnContinue: "Lanjutkan ke Pembayaran",
-        btnConnecting: "Menghubungkan ke Duitku...",
+        btnConnecting: `Menghubungkan ke ${providerName}...`,
         fallbackHint:
           "Jika Anda tidak dialihkan secara otomatis, silakan klik tombol di atas.",
-        duitkuCloseTip:
-          "💡 Tips: Setelah transaksi sukses di Duitku, tekan tombol \"Tutup\" untuk kembali otomatis ke Rincian Pesanan TP Preneurs.",
+        duitkuCloseTip: isIpaymu
+          ? "💡 Tips: Setelah transaksi sukses di halaman iPaymu, Anda akan kembali otomatis ke Rincian Pesanan TP Preneurs."
+          : "💡 Tips: Setelah transaksi sukses di Duitku, tekan tombol \"Tutup\" untuk kembali otomatis ke Rincian Pesanan TP Preneurs.",
         viewOrders: "Lihat Daftar Pesanan",
         sslSecure: "Enkripsi SSL 256-Bit",
-        duitkuCertified: "Duitku Payment Gateway",
+        duitkuCertified: `${providerName} Payment Gateway`,
         bankIndonesia: "Diawasi Bank Indonesia",
       }
     : {
         badge: "Ready for Payment",
         title: "Order Created Successfully!",
-        subtitle:
-          "Connecting you securely to the official Duitku payment gateway...",
+        subtitle: `Connecting you securely to the official ${providerName} payment gateway...`,
         orderNo: "Order No.",
         copied: "Copied!",
         paymentMethod: "Payment Method",
         totalAmount: "Total Amount",
         autoRedirect: (sec) =>
           sec <= 0
-            ? "Connecting to Duitku gateway..."
+            ? `Connecting to ${providerName} gateway...`
             : "Redirecting automatically in 1s...",
         btnContinue: "Continue to Payment",
-        btnConnecting: "Connecting to Duitku...",
+        btnConnecting: `Connecting to ${providerName}...`,
         fallbackHint:
           "If you are not redirected automatically, please click the button above.",
-        duitkuCloseTip:
-          "💡 Tip: After completing payment in Duitku, click the \"Tutup\" (Close) button to automatically return to your TP Preneurs Order Details.",
+        duitkuCloseTip: isIpaymu
+          ? "💡 Tip: After completing payment on iPaymu, you will be redirected back to your TP Preneurs Order Details automatically."
+          : "💡 Tip: After completing payment in Duitku, click the \"Tutup\" (Close) button to automatically return to your TP Preneurs Order Details.",
         viewOrders: "View Order List",
         sslSecure: "256-Bit SSL Encryption",
-        duitkuCertified: "Duitku Payment Gateway",
+        duitkuCertified: `${providerName} Payment Gateway`,
         bankIndonesia: "Bank Indonesia Licensed",
       };
 

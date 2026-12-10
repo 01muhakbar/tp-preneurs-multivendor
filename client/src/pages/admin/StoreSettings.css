@@ -930,3 +930,21 @@
     flex-direction: column;
   }
 }
+
+.store-settings-routing-panel {
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+.store-settings-action-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.store-settings-test-btn {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+  gap: 7px;
+}

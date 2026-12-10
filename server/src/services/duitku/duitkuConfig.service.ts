@@ -2,6 +2,7 @@ export type DuitkuEnvironment = "sandbox" | "production";
 
 export type DuitkuConfig = {
   enabled: boolean;
+  webhookEnabled: boolean;
   environment: DuitkuEnvironment;
   baseUrl: string;
   createInvoicePath: string;
@@ -97,35 +98,55 @@ export const resolveDuitkuConfig = (
   const dbEnabled = dbSettings?.payments
     ? parseEnabledFlag(dbSettings.payments.duitkuEnabled)
     : null;
-  const enabled = dbEnabled ?? isEnabled(env.DUITKU_ENABLED);
+  const routingMode = trim(dbSettings?.payments?.gatewayRoutingMode || "SINGLE_PRIMARY").toUpperCase();
+  const primaryGateway = trim(dbSettings?.payments?.primaryGateway || "DUITKU").toUpperCase();
+  const rawEnabled = dbEnabled ?? isEnabled(env.DUITKU_ENABLED);
   const envEnvironment = trim(env.DUITKU_ENV);
-  let environment = parseEnvironment(envEnvironment);
-  let merchantCode = trim(env.DUITKU_MERCHANT_CODE);
-  let apiKey = trim(env.DUITKU_API_KEY);
+  const parsedEnvEnvironment = parseEnvironment(envEnvironment);
+  let environment = parsedEnvEnvironment;
+  const envMerchantCode = trim(env.DUITKU_MERCHANT_CODE);
+  const envApiKey = trim(env.DUITKU_API_KEY);
+  let merchantCode = "";
+  let apiKey = "";
 
   if (dbSettings && dbSettings.payments) {
     if (dbSettings.payments.duitkuEnvironment === "sandbox" || dbSettings.payments.duitkuEnvironment === "production") {
       environment = dbSettings.payments.duitkuEnvironment;
     }
     if (environment === "sandbox") {
-      if (dbSettings.payments.duitkuSandboxMerchantCode) {
-        merchantCode = trim(dbSettings.payments.duitkuSandboxMerchantCode);
-      }
-      if (dbSettings.payments.duitkuSandboxApiKey) {
-        apiKey = trim(dbSettings.payments.duitkuSandboxApiKey);
-      }
+      merchantCode =
+        trim(dbSettings.payments.duitkuSandboxMerchantCode) ||
+        trim(env.DUITKU_SANDBOX_MERCHANT_CODE) ||
+        (parsedEnvEnvironment === "sandbox" ? envMerchantCode : "");
+      apiKey =
+        trim(dbSettings.payments.duitkuSandboxApiKey) ||
+        trim(env.DUITKU_SANDBOX_API_KEY) ||
+        (parsedEnvEnvironment === "sandbox" ? envApiKey : "");
     } else {
-      if (dbSettings.payments.duitkuProductionMerchantCode) {
-        merchantCode = trim(dbSettings.payments.duitkuProductionMerchantCode);
-      }
-      if (dbSettings.payments.duitkuProductionApiKey) {
-        apiKey = trim(dbSettings.payments.duitkuProductionApiKey);
-      }
+      merchantCode =
+        trim(dbSettings.payments.duitkuProductionMerchantCode) ||
+        trim(env.DUITKU_PRODUCTION_MERCHANT_CODE) ||
+        (parsedEnvEnvironment === "production" ? envMerchantCode : "");
+      apiKey =
+        trim(dbSettings.payments.duitkuProductionApiKey) ||
+        trim(env.DUITKU_PRODUCTION_API_KEY) ||
+        (parsedEnvEnvironment === "production" ? envApiKey : "");
     }
+  } else {
+    merchantCode = envMerchantCode;
+    apiKey = envApiKey;
   }
+
+  // Allow new checkout creation only if enabled AND permitted by gatewayRoutingMode
+  const allowedByRouting =
+    routingMode !== "SINGLE_PRIMARY" || primaryGateway === "DUITKU";
+  const enabled = rawEnabled && allowedByRouting;
+  // Webhook remains active for in-flight orders whenever credentials exist (even if in STANDBY)
+  const webhookEnabled = Boolean(merchantCode && apiKey);
 
   const config: DuitkuConfig = {
     enabled,
+    webhookEnabled,
     environment,
     baseUrl: normalizeBaseUrl(env.DUITKU_BASE_URL, environment),
     createInvoicePath: normalizePath(env.DUITKU_CREATE_INVOICE_PATH),

@@ -1293,6 +1293,11 @@ export const updateAdminStoreSettings = async (payload) => {
   return data?.data ?? data;
 };
 
+export const testAdminIpaymuConnection = async (payload = {}) => {
+  const { data } = await adminApi.post("/admin/store/settings/ipaymu/test", payload);
+  return data?.data ?? data;
+};
+
 export const fetchAdminMaintenance = async () => {
   const { data } = await adminApi.get("/admin/maintenance");
   return data?.data ?? data;

@@ -19,9 +19,11 @@ import {
   Save,
   ShieldAlert,
   Users,
+  Wifi,
 } from "lucide-react";
 import {
   fetchAdminStoreSettings,
+  testAdminIpaymuConnection,
   updateAdminStoreSettings,
 } from "../../lib/adminApi.js";
 import "./StoreSettings.css";
@@ -31,10 +33,14 @@ const STRIPE_SECRET_KEY_REGEX = /^sk_(test|live)_[A-Za-z0-9]+$/;
 const STRIPE_WEBHOOK_SECRET_REGEX = /^whsec_[A-Za-z0-9]+$/;
 const RAZORPAY_KEY_ID_REGEX = /^rzp_(test|live)_[A-Za-z0-9]+$/;
 const DUITKU_ALNUM_REGEX = /^[A-Za-z0-9]+$/;
+const IPAYMU_VA_REGEX = /^[A-Za-z0-9]{6,64}$/;
+const IPAYMU_API_KEY_REGEX = /^[A-Za-z0-9._-]{8,128}$/;
 const GOOGLE_ANALYTICS_KEY_REGEX = /^(G|AW|UA)-[A-Z0-9-]+$/i;
 const TAWK_ID_REGEX = /^[A-Za-z0-9]{6,64}$/;
 
 const DEFAULT_FORM = {
+  gatewayRoutingMode: "SINGLE_PRIMARY",
+  primaryGateway: "DUITKU",
   cashOnDelivery: true,
   manualTransferEnabled: true,
   stripeEnabled: false,
@@ -50,6 +56,13 @@ const DEFAULT_FORM = {
   duitkuSandboxApiKey: "",
   duitkuProductionMerchantCode: "",
   duitkuProductionApiKey: "",
+  ipaymuEnabled: false,
+  ipaymuEnvironment: "sandbox",
+  ipaymuCheckoutMode: "channel_select",
+  ipaymuSandboxVa: "",
+  ipaymuSandboxApiKey: "",
+  ipaymuProductionVa: "",
+  ipaymuProductionApiKey: "",
   googleLogin: false,
   googleClientId: "",
   googleSecretKey: "",
@@ -107,6 +120,7 @@ const normalizeStoreSettings = (raw) => {
     ? paymentMethods.cashOnDelivery
     : {};
   const duitku = isPlainObject(paymentMethods.duitku) ? paymentMethods.duitku : {};
+  const ipaymu = isPlainObject(paymentMethods.ipaymu) ? paymentMethods.ipaymu : {};
   const social = isPlainObject(source.socialLogin) ? source.socialLogin : {};
   const google = isPlainObject(social.google) ? social.google : {};
   const github = isPlainObject(social.github) ? social.github : {};
@@ -117,6 +131,20 @@ const normalizeStoreSettings = (raw) => {
   const tawk = isPlainObject(chat.tawk) ? chat.tawk : {};
 
   return {
+    gatewayRoutingMode:
+      text(
+        payments.gatewayRoutingMode ?? source.gatewayRoutingMode,
+        DEFAULT_FORM.gatewayRoutingMode
+      ).toUpperCase() === "MULTI_GATEWAY_CHOICE"
+        ? "MULTI_GATEWAY_CHOICE"
+        : "SINGLE_PRIMARY",
+    primaryGateway:
+      text(
+        payments.primaryGateway ?? source.primaryGateway,
+        DEFAULT_FORM.primaryGateway
+      ).toUpperCase() === "IPAYMU"
+        ? "IPAYMU"
+        : "DUITKU",
     cashOnDelivery: bool(
       source.cashOnDelivery ?? payments.cashOnDeliveryEnabled ?? cod.enabled,
       DEFAULT_FORM.cashOnDelivery
@@ -171,6 +199,38 @@ const normalizeStoreSettings = (raw) => {
       source.duitkuProductionApiKey ||
         payments.duitkuProductionApiKey ||
         duitku.productionApiKey
+    ),
+    ipaymuEnabled: bool(
+      source.ipaymuEnabled ?? payments.ipaymuEnabled ?? ipaymu.enabled,
+      DEFAULT_FORM.ipaymuEnabled
+    ),
+    ipaymuEnvironment:
+      text(
+        source.ipaymuEnvironment ?? payments.ipaymuEnvironment ?? ipaymu.environment,
+        DEFAULT_FORM.ipaymuEnvironment
+      ).toLowerCase() === "production"
+        ? "production"
+        : "sandbox",
+    ipaymuCheckoutMode:
+      text(
+        source.ipaymuCheckoutMode ?? payments.ipaymuCheckoutMode ?? ipaymu.checkoutMode,
+        DEFAULT_FORM.ipaymuCheckoutMode
+      ).toLowerCase() === "hosted_redirect"
+        ? "hosted_redirect"
+        : "channel_select",
+    ipaymuSandboxVa: text(
+      source.ipaymuSandboxVa ?? payments.ipaymuSandboxVa ?? ipaymu.sandboxVa
+    ),
+    ipaymuSandboxApiKey: text(
+      source.ipaymuSandboxApiKey || payments.ipaymuSandboxApiKey || ipaymu.sandboxApiKey
+    ),
+    ipaymuProductionVa: text(
+      source.ipaymuProductionVa ?? payments.ipaymuProductionVa ?? ipaymu.productionVa
+    ),
+    ipaymuProductionApiKey: text(
+      source.ipaymuProductionApiKey ||
+        payments.ipaymuProductionApiKey ||
+        ipaymu.productionApiKey
     ),
     googleLogin: bool(
       source.googleLogin ?? social.googleEnabled ?? google.enabled,
@@ -270,6 +330,8 @@ const buildUpdatePayload = (rawSettings, form) => {
     tawkWidgetId: form.tawkWidgetId,
     payments: {
       ...payments,
+      gatewayRoutingMode: form.gatewayRoutingMode,
+      primaryGateway: form.primaryGateway,
       cashOnDeliveryEnabled: form.cashOnDelivery,
       manualTransferEnabled: form.manualTransferEnabled,
       stripeEnabled: form.stripeEnabled,
@@ -285,6 +347,13 @@ const buildUpdatePayload = (rawSettings, form) => {
       duitkuSandboxApiKey: form.duitkuSandboxApiKey,
       duitkuProductionMerchantCode: form.duitkuProductionMerchantCode,
       duitkuProductionApiKey: form.duitkuProductionApiKey,
+      ipaymuEnabled: form.ipaymuEnabled,
+      ipaymuEnvironment: form.ipaymuEnvironment,
+      ipaymuCheckoutMode: form.ipaymuCheckoutMode,
+      ipaymuSandboxVa: form.ipaymuSandboxVa,
+      ipaymuSandboxApiKey: form.ipaymuSandboxApiKey,
+      ipaymuProductionVa: form.ipaymuProductionVa,
+      ipaymuProductionApiKey: form.ipaymuProductionApiKey,
     },
     paymentMethods: {
       ...paymentMethods,
@@ -321,6 +390,24 @@ const buildUpdatePayload = (rawSettings, form) => {
           form.duitkuEnvironment === "production"
             ? form.duitkuProductionApiKey
             : form.duitkuSandboxApiKey,
+      },
+      ipaymu: {
+        ...(isPlainObject(paymentMethods.ipaymu) ? paymentMethods.ipaymu : {}),
+        enabled: form.ipaymuEnabled,
+        environment: form.ipaymuEnvironment,
+        checkoutMode: form.ipaymuCheckoutMode,
+        sandboxVa: form.ipaymuSandboxVa,
+        sandboxApiKey: form.ipaymuSandboxApiKey,
+        productionVa: form.ipaymuProductionVa,
+        productionApiKey: form.ipaymuProductionApiKey,
+        va:
+          form.ipaymuEnvironment === "production"
+            ? form.ipaymuProductionVa
+            : form.ipaymuSandboxVa,
+        apiKey:
+          form.ipaymuEnvironment === "production"
+            ? form.ipaymuProductionApiKey
+            : form.ipaymuSandboxApiKey,
       },
     },
     socialLogin: {
@@ -607,7 +694,33 @@ export default function StoreSettingsPage() {
   }, []);
 
   const duitkuCallbackUrl = `${originUrl}/api/payments/duitku/callback`;
+  const ipaymuCallbackUrl = `${originUrl}/api/payments/ipaymu/callback`;
   const stripeWebhookUrl = `${originUrl}/api/store/stripe/webhook`;
+
+  const testIpaymuMutation = useMutation({
+    mutationFn: () => {
+      const isProd = form.ipaymuEnvironment === "production";
+      return testAdminIpaymuConnection({
+        environment: form.ipaymuEnvironment,
+        va: isProd ? form.ipaymuProductionVa : form.ipaymuSandboxVa,
+        apiKey: isProd ? form.ipaymuProductionApiKey : form.ipaymuSandboxApiKey,
+      });
+    },
+    onSuccess: (data) => {
+      toast.success(
+        t("storeSettings.providers.ipaymu.testSuccess", {
+          count: Number(data?.channelCount || 0),
+        })
+      );
+    },
+    onError: (error) => {
+      toast.error(
+        error?.response?.data?.message ||
+          error?.message ||
+          t("storeSettings.providers.ipaymu.testFailed")
+      );
+    },
+  });
 
   const setField = (field, value) => {
     setForm((current) => ({ ...current, [field]: value }));
@@ -656,6 +769,14 @@ export default function StoreSettingsPage() {
     diagnostics?.payments?.duitku?.productionMerchantCodeConfigured === true;
   const duitkuProductionSecretConfigured =
     diagnostics?.payments?.duitku?.productionApiKeyConfigured === true;
+  const ipaymuSandboxVaConfigured =
+    diagnostics?.payments?.ipaymu?.sandboxVaConfigured === true;
+  const ipaymuSandboxSecretConfigured =
+    diagnostics?.payments?.ipaymu?.sandboxApiKeyConfigured === true;
+  const ipaymuProductionVaConfigured =
+    diagnostics?.payments?.ipaymu?.productionVaConfigured === true;
+  const ipaymuProductionSecretConfigured =
+    diagnostics?.payments?.ipaymu?.productionApiKeyConfigured === true;
 
   const googleSecretConfigured = hasConfiguredSecret(diagnostics, ["socialLogin", "google"]);
   const githubSecretConfigured = hasConfiguredSecret(diagnostics, ["socialLogin", "github"]);
@@ -669,6 +790,8 @@ export default function StoreSettingsPage() {
   const razorpaySecretMask = getSecretMask(diagnostics, ["payments", "razorpay"]);
   const duitkuSandboxMask = text(diagnostics?.payments?.duitku?.sandboxApiKeyMask, "");
   const duitkuProductionMask = text(diagnostics?.payments?.duitku?.productionApiKeyMask, "");
+  const ipaymuSandboxMask = text(diagnostics?.payments?.ipaymu?.sandboxApiKeyMask, "");
+  const ipaymuProductionMask = text(diagnostics?.payments?.ipaymu?.productionApiKeyMask, "");
   const googleSecretMask = getSecretMask(diagnostics, ["socialLogin", "google"]);
   const githubSecretMask = getSecretMask(diagnostics, ["socialLogin", "github"]);
   const facebookSecretMask = getSecretMask(diagnostics, ["socialLogin", "facebook"]);
@@ -751,13 +874,55 @@ export default function StoreSettingsPage() {
       : (!form.duitkuProductionMerchantCode && !duitkuProductionMerchantConfigured) ||
         (!form.duitkuProductionApiKey && !duitkuProductionSecretConfigured);
 
-  const duitkuStatus = resolveStatusBadge({
-    enabled: form.duitkuEnabled,
-    invalid:
-      form.duitkuEnvironment === "sandbox" ? duitkuSandboxInvalid : duitkuProductionInvalid,
-    missing: duitkuMissing,
-    runtimeSupported: true,
-  });
+  const duitkuStandby =
+    form.duitkuEnabled &&
+    !duitkuMissing &&
+    !(form.duitkuEnvironment === "sandbox" ? duitkuSandboxInvalid : duitkuProductionInvalid) &&
+    form.gatewayRoutingMode === "SINGLE_PRIMARY" &&
+    form.primaryGateway !== "DUITKU";
+
+  const duitkuStatus = duitkuStandby
+    ? { code: "STANDBY", label: t("storeSettings.statuses.standby"), tone: "info" }
+    : resolveStatusBadge({
+        enabled: form.duitkuEnabled,
+        invalid:
+          form.duitkuEnvironment === "sandbox" ? duitkuSandboxInvalid : duitkuProductionInvalid,
+        missing: duitkuMissing,
+        runtimeSupported: true,
+      });
+
+  const ipaymuSandboxInvalid =
+    (Boolean(form.ipaymuSandboxVa) && !IPAYMU_VA_REGEX.test(form.ipaymuSandboxVa)) ||
+    (Boolean(form.ipaymuSandboxApiKey) && !IPAYMU_API_KEY_REGEX.test(form.ipaymuSandboxApiKey));
+
+  const ipaymuProductionInvalid =
+    (Boolean(form.ipaymuProductionVa) && !IPAYMU_VA_REGEX.test(form.ipaymuProductionVa)) ||
+    (Boolean(form.ipaymuProductionApiKey) &&
+      !IPAYMU_API_KEY_REGEX.test(form.ipaymuProductionApiKey));
+
+  const ipaymuMissing =
+    form.ipaymuEnvironment === "sandbox"
+      ? (!form.ipaymuSandboxVa && !ipaymuSandboxVaConfigured) ||
+        (!form.ipaymuSandboxApiKey && !ipaymuSandboxSecretConfigured)
+      : (!form.ipaymuProductionVa && !ipaymuProductionVaConfigured) ||
+        (!form.ipaymuProductionApiKey && !ipaymuProductionSecretConfigured);
+
+  const ipaymuStandby =
+    form.ipaymuEnabled &&
+    !ipaymuMissing &&
+    !(form.ipaymuEnvironment === "sandbox" ? ipaymuSandboxInvalid : ipaymuProductionInvalid) &&
+    form.gatewayRoutingMode === "SINGLE_PRIMARY" &&
+    form.primaryGateway !== "IPAYMU";
+
+  const ipaymuStatus = ipaymuStandby
+    ? { code: "STANDBY", label: t("storeSettings.statuses.standby"), tone: "info" }
+    : resolveStatusBadge({
+        enabled: form.ipaymuEnabled,
+        invalid:
+          form.ipaymuEnvironment === "sandbox" ? ipaymuSandboxInvalid : ipaymuProductionInvalid,
+        missing: ipaymuMissing,
+        runtimeSupported: true,
+      });
 
   const codStatus = resolveStatusBadge({
     enabled: form.cashOnDelivery,
@@ -836,6 +1001,12 @@ export default function StoreSettingsPage() {
     if (duitkuProductionInvalid && form.duitkuEnvironment === "production") {
       issues.push(t("storeSettings.validation.duitkuProductionInvalid"));
     }
+    if (ipaymuSandboxInvalid && form.ipaymuEnvironment === "sandbox") {
+      issues.push(t("storeSettings.validation.ipaymuSandboxInvalid"));
+    }
+    if (ipaymuProductionInvalid && form.ipaymuEnvironment === "production") {
+      issues.push(t("storeSettings.validation.ipaymuProductionInvalid"));
+    }
     if (tawkInvalid) {
       issues.push(t("storeSettings.validation.tawkInvalid"));
     }
@@ -845,10 +1016,13 @@ export default function StoreSettingsPage() {
     duitkuSandboxInvalid,
     form.duitkuEnvironment,
     form.googleAnalyticKey,
+    form.ipaymuEnvironment,
     form.razorpayKeyId,
     form.stripeKey,
     form.stripeSecret,
     form.stripeWebhookSecret,
+    ipaymuProductionInvalid,
+    ipaymuSandboxInvalid,
     t,
     tawkInvalid,
   ]);
@@ -859,6 +1033,13 @@ export default function StoreSettingsPage() {
       warnings.push(
         t("storeSettings.validation.missingWhenEnabled", {
           provider: t("storeSettings.providers.duitku.title"),
+        })
+      );
+    }
+    if (ipaymuStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.providers.ipaymu.title"),
         })
       );
     }
@@ -918,6 +1099,7 @@ export default function StoreSettingsPage() {
     facebookStatus.code,
     githubStatus.code,
     googleStatus.code,
+    ipaymuStatus.code,
     razorpayStatus.code,
     stripeStatus.code,
     t,
@@ -926,17 +1108,19 @@ export default function StoreSettingsPage() {
 
   const allWarnings = [...fatalIssues, ...missingWarnings];
 
-  // Count checkout methods actually ready on backend & checkout pipeline
+  // Count checkout methods actually active & exposed on Checkout v2
+  const duitkuCheckoutReady = form.duitkuEnabled && duitkuStatus.code === "READY";
+  const ipaymuCheckoutReady = form.ipaymuEnabled && ipaymuStatus.code === "READY";
   const checkoutActive = [
+    duitkuCheckoutReady,
+    ipaymuCheckoutReady,
     form.manualTransferEnabled,
-    form.duitkuEnabled && duitkuStatus.code === "READY",
-    form.cashOnDelivery,
-    form.stripeEnabled && stripeStatus.code === "READY",
   ].filter(Boolean).length;
 
   const paymentStatuses = [
     manualTransferStatus,
     duitkuStatus,
+    ipaymuStatus,
     codStatus,
     stripeStatus,
     razorpayStatus,
@@ -944,11 +1128,14 @@ export default function StoreSettingsPage() {
   const enabledPayments = [
     form.manualTransferEnabled,
     form.duitkuEnabled,
+    form.ipaymuEnabled,
     form.cashOnDelivery,
     form.stripeEnabled,
     form.razorpayEnabled,
   ].filter(Boolean).length;
-  const readyPayments = paymentStatuses.filter((status) => status.code === "READY").length;
+  const readyPayments = paymentStatuses.filter(
+    (status) => status.code === "READY" || status.code === "STANDBY"
+  ).length;
 
   const enabledIntegrations = [form.googleAnalytics, form.tawkChat].filter(Boolean).length;
   const readyIntegrations = [analyticsStatus, tawkStatus].filter(
@@ -1163,6 +1350,57 @@ export default function StoreSettingsPage() {
               </div>
 
               <Panel
+                title={t("storeSettings.paymentsSection.routing.title")}
+                subtitle={t("storeSettings.paymentsSection.routing.desc")}
+                className="store-settings-routing-panel"
+              >
+                <div className="store-settings-field">
+                  <span className="store-settings-field__head">
+                    <label>{t("storeSettings.paymentsSection.routing.modeLabel")}</label>
+                  </span>
+                  <select
+                    className="store-settings-select"
+                    value={form.gatewayRoutingMode}
+                    onChange={(event) => setField("gatewayRoutingMode", event.target.value)}
+                  >
+                    <option value="SINGLE_PRIMARY">
+                      {t("storeSettings.paymentsSection.routing.modeSingle")}
+                    </option>
+                    <option value="MULTI_GATEWAY_CHOICE">
+                      {t("storeSettings.paymentsSection.routing.modeMulti")}
+                    </option>
+                  </select>
+                  <small className="store-settings-field__hint">
+                    {form.gatewayRoutingMode === "SINGLE_PRIMARY"
+                      ? t("storeSettings.paymentsSection.routing.modeSingleHint")
+                      : t("storeSettings.paymentsSection.routing.modeMultiHint")}
+                  </small>
+                </div>
+
+                <div className="store-settings-field">
+                  <span className="store-settings-field__head">
+                    <label>{t("storeSettings.paymentsSection.routing.primaryLabel")}</label>
+                  </span>
+                  <div className="store-settings-toggle" role="group" aria-label="Primary Gateway">
+                    <button
+                      type="button"
+                      className={form.primaryGateway === "DUITKU" ? "is-active" : ""}
+                      onClick={() => setField("primaryGateway", "DUITKU")}
+                    >
+                      {t("storeSettings.paymentsSection.routing.primaryDuitku")}
+                    </button>
+                    <button
+                      type="button"
+                      className={form.primaryGateway === "IPAYMU" ? "is-active" : ""}
+                      onClick={() => setField("primaryGateway", "IPAYMU")}
+                    >
+                      {t("storeSettings.paymentsSection.routing.primaryIpaymu")}
+                    </button>
+                  </div>
+                </div>
+              </Panel>
+
+              <Panel
                 title={t("storeSettings.providers.duitku.title")}
                 subtitle={t("storeSettings.providers.duitku.desc")}
                 badge={duitkuStatus}
@@ -1171,7 +1409,12 @@ export default function StoreSettingsPage() {
                   value={form.duitkuEnabled}
                   yesLabel={yesLabel}
                   noLabel={noLabel}
-                  onChange={(value) => setField("duitkuEnabled", value)}
+                  onChange={(value) => {
+                    setField("duitkuEnabled", value);
+                    if (value && form.gatewayRoutingMode === "SINGLE_PRIMARY" && !form.ipaymuEnabled) {
+                      setField("primaryGateway", "DUITKU");
+                    }
+                  }}
                 />
 
                 <div className="store-settings-field">
@@ -1267,9 +1510,166 @@ export default function StoreSettingsPage() {
                   onCopied={() => toast.success(t("storeSettings.toasts.copied"))}
                   onCopyFailed={() => toast.error(t("storeSettings.toasts.copyFailed"))}
                 />
-                <RuntimeNote tone="success">
-                  {t("storeSettings.runtimeNotes.liveCheckout")}
+                <RuntimeNote tone={duitkuStandby ? "info" : "success"}>
+                  {duitkuStandby
+                    ? t("storeSettings.runtimeNotes.standbyCheckout")
+                    : t("storeSettings.runtimeNotes.liveCheckout")}
                 </RuntimeNote>
+              </Panel>
+
+              <Panel
+                title={t("storeSettings.providers.ipaymu.title")}
+                subtitle={t("storeSettings.providers.ipaymu.desc")}
+                badge={ipaymuStatus}
+              >
+                <Toggle
+                  value={form.ipaymuEnabled}
+                  yesLabel={yesLabel}
+                  noLabel={noLabel}
+                  onChange={(value) => {
+                    setField("ipaymuEnabled", value);
+                    if (value && form.gatewayRoutingMode === "SINGLE_PRIMARY" && !form.duitkuEnabled) {
+                      setField("primaryGateway", "IPAYMU");
+                    }
+                  }}
+                />
+
+                <div className="store-settings-field">
+                  <span className="store-settings-field__head">
+                    <label>{t("storeSettings.providers.ipaymu.environmentLabel")}</label>
+                  </span>
+                  <select
+                    className="store-settings-select"
+                    value={form.ipaymuEnvironment}
+                    disabled={!form.ipaymuEnabled}
+                    onChange={(event) => setField("ipaymuEnvironment", event.target.value)}
+                  >
+                    <option value="sandbox">
+                      {t("storeSettings.providers.ipaymu.envSandbox")}
+                    </option>
+                    <option value="production">
+                      {t("storeSettings.providers.ipaymu.envProduction")}
+                    </option>
+                  </select>
+                </div>
+
+                <div className="store-settings-field">
+                  <span className="store-settings-field__head">
+                    <label>{t("storeSettings.providers.ipaymu.checkoutModeLabel")}</label>
+                  </span>
+                  <select
+                    className="store-settings-select"
+                    value={form.ipaymuCheckoutMode}
+                    disabled={!form.ipaymuEnabled}
+                    onChange={(event) => setField("ipaymuCheckoutMode", event.target.value)}
+                  >
+                    <option value="channel_select">
+                      {t("storeSettings.providers.ipaymu.checkoutModeChannelSelect")}
+                    </option>
+                    <option value="hosted_redirect">
+                      {t("storeSettings.providers.ipaymu.checkoutModeHostedRedirect")}
+                    </option>
+                  </select>
+                </div>
+
+                {form.ipaymuEnvironment === "sandbox" ? (
+                  <>
+                    <TextField
+                      label={t("storeSettings.providers.ipaymu.sandboxVaLabel")}
+                      value={form.ipaymuSandboxVa}
+                      placeholder={t("storeSettings.providers.ipaymu.sandboxVaPlaceholder")}
+                      disabled={!form.ipaymuEnabled}
+                      onChange={(value) => setField("ipaymuSandboxVa", value)}
+                    />
+                    <SecretField
+                      label={t("storeSettings.providers.ipaymu.sandboxApiKeyLabel")}
+                      value={form.ipaymuSandboxApiKey}
+                      placeholder={
+                        ipaymuSandboxSecretConfigured
+                          ? t("storeSettings.providers.ipaymu.savedKeyPlaceholder")
+                          : t("storeSettings.providers.ipaymu.sandboxApiKeyPlaceholder")
+                      }
+                      disabled={!form.ipaymuEnabled}
+                      visible={visibleSecrets.ipaymuSandbox}
+                      onToggle={() => toggleSecret("ipaymuSandbox")}
+                      onChange={(value) => setField("ipaymuSandboxApiKey", value)}
+                      savedMask={ipaymuSandboxSecretConfigured ? ipaymuSandboxMask : ""}
+                      savedMaskLabel={t("storeSettings.secretSavedMask", {
+                        mask: ipaymuSandboxMask,
+                      })}
+                      hint={
+                        ipaymuSandboxSecretConfigured ? t("storeSettings.secretSavedHint") : ""
+                      }
+                      toggleAriaLabel={toggleAriaLabel}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <TextField
+                      label={t("storeSettings.providers.ipaymu.productionVaLabel")}
+                      value={form.ipaymuProductionVa}
+                      placeholder={t("storeSettings.providers.ipaymu.productionVaPlaceholder")}
+                      disabled={!form.ipaymuEnabled}
+                      onChange={(value) => setField("ipaymuProductionVa", value)}
+                    />
+                    <SecretField
+                      label={t("storeSettings.providers.ipaymu.productionApiKeyLabel")}
+                      value={form.ipaymuProductionApiKey}
+                      placeholder={
+                        ipaymuProductionSecretConfigured
+                          ? t("storeSettings.providers.ipaymu.savedKeyPlaceholder")
+                          : t("storeSettings.providers.ipaymu.productionApiKeyPlaceholder")
+                      }
+                      disabled={!form.ipaymuEnabled}
+                      visible={visibleSecrets.ipaymuProduction}
+                      onToggle={() => toggleSecret("ipaymuProduction")}
+                      onChange={(value) => setField("ipaymuProductionApiKey", value)}
+                      savedMask={ipaymuProductionSecretConfigured ? ipaymuProductionMask : ""}
+                      savedMaskLabel={t("storeSettings.secretSavedMask", {
+                        mask: ipaymuProductionMask,
+                      })}
+                      hint={
+                        ipaymuProductionSecretConfigured ? t("storeSettings.secretSavedHint") : ""
+                      }
+                      toggleAriaLabel={toggleAriaLabel}
+                    />
+                  </>
+                )}
+
+                <div className="store-settings-action-row">
+                  <button
+                    type="button"
+                    className="store-settings-secondary store-settings-test-btn"
+                    disabled={!form.ipaymuEnabled || testIpaymuMutation.isPending}
+                    onClick={() => testIpaymuMutation.mutate()}
+                  >
+                    <Wifi size={15} aria-hidden="true" />
+                    <span>
+                      {testIpaymuMutation.isPending
+                        ? t("storeSettings.providers.ipaymu.testingConnection")
+                        : t("storeSettings.providers.ipaymu.testConnection")}
+                    </span>
+                  </button>
+                </div>
+
+                <CopyEndpointBox
+                  label={t("storeSettings.copyHelper.ipaymuCallbackLabel")}
+                  url={ipaymuCallbackUrl}
+                  copyLabel={copyLabel}
+                  copiedLabel={copiedLabel}
+                  onCopied={() => toast.success(t("storeSettings.toasts.copied"))}
+                  onCopyFailed={() => toast.error(t("storeSettings.toasts.copyFailed"))}
+                />
+                <RuntimeNote tone={ipaymuStandby ? "info" : "success"}>
+                  {ipaymuStandby
+                    ? t("storeSettings.runtimeNotes.standbyCheckout")
+                    : t("storeSettings.runtimeNotes.liveCheckout")}
+                </RuntimeNote>
+                {form.ipaymuEnvironment === "production" ? (
+                  <RuntimeNote tone="warning">
+                    {t("storeSettings.runtimeNotes.ipaymuDomainHint")}
+                  </RuntimeNote>
+                ) : null}
               </Panel>
 
               <Panel

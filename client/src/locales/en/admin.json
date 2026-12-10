@@ -97,7 +97,9 @@
     "Processing": "Processing",
     "Delivered": "Delivered",
     "Active Stores": "Active Stores",
-    "Weekly Sales Overview": "Weekly Sales Overview",
+    "Weekly Sales Overview": "7-Day Sales Overview",
+    "Sales Overview 30d": "30-Day Sales Overview",
+    "Sales Overview 90d": "90-Day Sales Overview",
     "Best Selling Products": "Best Selling Products",
     "Top performers in selected range": "Top performers in selected range",
     "Loading dashboard data": "Loading dashboard data",
@@ -119,10 +121,13 @@
     "up": "up",
     "down": "down",
     "across the selected period.": " across the selected period.",
+    "Sales are flat across the selected period.": "Sales remain steady across the selected period.",
     "Revenue by Product": "Revenue by Product",
     "Revenue contribution from leading products": "Revenue contribution from leading products",
     "Order Status Funnel": "Order Status Funnel",
     "Current all-time fulfillment distribution": "Current all-time fulfillment distribution",
+    "Pending": "Pending",
+    "Paid": "Paid",
     "Shipped": "Shipped",
     "Cancelled": "Cancelled",
     "vs yesterday": "vs yesterday",
@@ -139,9 +144,22 @@
     "Retry": "Retry",
     "Sales": "Sales",
     "Orders": "Orders",
+    "ordersUnit": "orders",
     "Total Sales": "Total Sales",
     "View All Orders": "View All Orders",
-    "sold": "sold"
+    "sold": "sold",
+    "Unnamed product": "Unnamed product",
+    "Guest": "Guest",
+    "netSalesHint": "Net sales exclude cancelled orders",
+    "UpdatedAt": "Updated {{time}}",
+    "activeQueueCount": "{{count}} orders awaiting action",
+    "queueClear": "Order queue clear",
+    "triage": {
+      "title": "Action Required",
+      "ordersToProcess": "Active Orders",
+      "storeApplications": "Store Applications",
+      "withdrawals": "Withdrawals"
+    }
   },
   "quickActions": {
     "Add Product": "Add Product",
@@ -2201,6 +2219,8 @@
         "gaKeyInvalid": "Google Analytics ID format is invalid (e.g. G-XXXXXXXXXX, AW-..., or UA-...).",
         "duitkuSandboxInvalid": "Duitku Sandbox Merchant Code and API Key must be alphanumeric.",
         "duitkuProductionInvalid": "Duitku Production Merchant Code and API Key must be alphanumeric.",
+        "ipaymuSandboxInvalid": "iPaymu Sandbox VA Number or API Key format is invalid.",
+        "ipaymuProductionInvalid": "iPaymu Production VA Number or API Key format is invalid.",
         "tawkInvalid": "Tawk.to Property ID and Widget ID must be alphanumeric (6–64 characters).",
         "missingWhenEnabled": "{{provider}} is enabled, but required credentials are still missing.",
         "fixBeforeSave": "Fix invalid field formats before saving."
@@ -2208,6 +2228,7 @@
       "statuses": {
         "ready": "Ready",
         "readyLive": "Ready & Live",
+        "standby": "Standby",
         "off": "Disabled",
         "disabled": "Disabled",
         "missing": "Missing Credentials",
@@ -2217,6 +2238,8 @@
       },
       "runtimeNotes": {
         "liveCheckout": "Supported on the Buyer Checkout page.",
+        "standbyCheckout": "Credentials ready (Standby). Hidden from new checkouts because Single Primary Gateway mode is routed to another gateway, while settlement webhooks for existing orders stay active.",
+        "ipaymuDomainHint": "For Production, register your domain (returnUrl, cancelUrl, notifyUrl) in the iPaymu Dashboard to avoid 406 invalid domain errors.",
         "liveIntegration": "Script is injected automatically on the Storefront.",
         "stripeFlow": "Active for Stripe order payment flows; not shown in primary Checkout v2 selector yet.",
         "codFlow": "Active in backend order API; current Checkout page prioritizes Duitku & Manual QRIS.",
@@ -2227,6 +2250,7 @@
       "secretSavedHint": "Leave blank to keep the currently saved secret.",
       "copyHelper": {
         "duitkuCallbackLabel": "Duitku Callback URL (Paste in Duitku Dashboard)",
+        "ipaymuCallbackLabel": "iPaymu Callback / Notify URL (Paste in iPaymu Dashboard)",
         "stripeWebhookLabel": "Stripe Webhook URL (Paste in Stripe Developers -> Webhooks)",
         "gaHint": "Supports Google Analytics 4 (G-XXXXXXXXXX) or Google Ads (AW-...). Injected automatically into Storefront when enabled.",
         "tawkHint": "Copy Property ID & Widget ID from your Tawk.to embed URL: embed.tawk.to/{PropertyID}/{WidgetID}",
@@ -2237,7 +2261,19 @@
         "subtitle": "Configure active buyer checkout methods and gateway credentials.",
         "availabilityLabel": "Active Checkout Availability",
         "primaryGroupTitle": "Primary Store & Checkout Methods",
-        "gatewayGroupTitle": "External Payment Gateways"
+        "gatewayGroupTitle": "External Payment Gateways",
+        "routing": {
+          "title": "Automatic Gateway Anti-Conflict Policy",
+          "desc": "Control how Duitku POP and iPaymu appear at Checkout so payment channels (VA/QRIS/E-Wallet) never duplicate.",
+          "modeLabel": "Checkout Display Mode",
+          "modeSingle": "Single Primary Gateway / Exclusive (Recommended)",
+          "modeSingleHint": "Only 1 automatic gateway is shown at /checkout. The other remains configured as Hot Standby while its webhooks stay active for in-flight orders.",
+          "modeMulti": "Multi-Gateway (Buyer Exclusive Accordion)",
+          "modeMultiHint": "Both appear as separate radio options (only 1 expands at a time) so buyers can pick their preferred gateway.",
+          "primaryLabel": "Primary Automatic Gateway (Priority #1)",
+          "primaryDuitku": "Duitku POP Gateway",
+          "primaryIpaymu": "iPaymu Payment Gateway"
+        }
       },
       "providers": {
         "cod": {
@@ -2263,6 +2299,29 @@
           "productionApiKeyLabel": "Production API Key",
           "productionApiKeyPlaceholder": "Enter Duitku Production API Key",
           "savedKeyPlaceholder": "Saved API Key (enter to replace)"
+        },
+        "ipaymu": {
+          "title": "iPaymu Payment Gateway",
+          "desc": "Automated Virtual Account, QRIS, E-Wallet, and Minimarket (Alfamart/Indomaret) via iPaymu API v2.",
+          "environmentLabel": "Environment",
+          "envSandbox": "Sandbox (Testing)",
+          "envProduction": "Production (Live)",
+          "checkoutModeLabel": "Checkout Channel Selection Mode",
+          "checkoutModeChannelSelect": "Select Channel on Store Checkout (Matches Duitku UX)",
+          "checkoutModeHostedRedirect": "Select Channel on iPaymu Hosted Page (Compact)",
+          "sandboxVaLabel": "Sandbox VA Number",
+          "sandboxVaPlaceholder": "e.g. 0000001234567890",
+          "sandboxApiKeyLabel": "Sandbox API Key",
+          "sandboxApiKeyPlaceholder": "Enter iPaymu Sandbox API Key",
+          "productionVaLabel": "Production VA Number",
+          "productionVaPlaceholder": "Enter iPaymu Production VA Number",
+          "productionApiKeyLabel": "Production API Key",
+          "productionApiKeyPlaceholder": "Enter iPaymu Production API Key",
+          "savedKeyPlaceholder": "Saved API Key (enter to replace)",
+          "testConnection": "Test iPaymu API Connection",
+          "testingConnection": "Testing connection...",
+          "testSuccess": "iPaymu connection verified ({{count}} active payment channels).",
+          "testFailed": "Failed to connect to iPaymu API."
         },
         "stripe": {
           "title": "Stripe Checkout",

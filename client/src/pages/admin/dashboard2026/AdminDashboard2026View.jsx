@@ -6,12 +6,14 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  BellRing,
   Box,
   CalendarDays,
   CheckCircle2,
   ClipboardList,
   Clock3,
   CreditCard,
+  Minus,
   PackageCheck,
   Percent,
   RefreshCw,
@@ -36,7 +38,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { calculateTrend } from "./dashboard2026Adapter.js";
+import { buildSparklinePath, calculateTrend } from "./dashboard2026Adapter.js";
 import "./admin-dashboard-2026.css";
 
 const RANGE_OPTIONS = [
@@ -47,20 +49,36 @@ const RANGE_OPTIONS = [
 
 const PIE_COLORS = ["#095fb0", "#fe6f05", "#7c3aed", "#10b981", "#f59e0b"];
 
-const compactNumber = (value) =>
-  new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(
+const formatCompact = (value, lang) =>
+  new Intl.NumberFormat(lang, { notation: "compact", maximumFractionDigits: 1 }).format(
     Number(value || 0)
   );
 
+const formatCount = (value, locale) => Number(value || 0).toLocaleString(locale);
+
 const formatPercent = (value) => `${Math.abs(Number(value || 0)).toFixed(1)}%`;
 
+const formatInvoiceShort = (invoiceNo) => {
+  const raw = String(invoiceNo || "").trim();
+  if (raw.length <= 18) return `#${raw}`;
+  return `#${raw.slice(0, 8)}…${raw.slice(-7)}`;
+};
+
 function Trend({ value, label }) {
-  const positive = Number(value) >= 0;
-  const Icon = positive ? ArrowUpRight : ArrowDownRight;
+  const numeric = Number(value || 0);
+  const isNeutral = Math.abs(numeric) < 0.05;
+  const positive = numeric > 0;
+  const Icon = isNeutral ? Minus : positive ? ArrowUpRight : ArrowDownRight;
+  const stateClass = isNeutral
+    ? "is-neutral"
+    : positive
+      ? "is-positive"
+      : "is-negative";
+
   return (
-    <span className={`tp-admin-trend ${positive ? "is-positive" : "is-negative"}`}>
+    <span className={`tp-admin-trend ${stateClass}`}>
       <Icon aria-hidden="true" />
-      <strong>{formatPercent(value)}</strong>
+      <strong>{formatPercent(numeric)}</strong>
       <span>{label}</span>
     </span>
   );
@@ -82,7 +100,9 @@ function CardState({ state, empty, onRetry, children }) {
       <div className="tp-admin-empty tp-admin-empty--error" role="alert">
         <Activity aria-hidden="true" />
         <p>{t("dashboard.We could not load this data.")}</p>
-        <button type="button" onClick={onRetry}>{t("dashboard.Try again")}</button>
+        <button type="button" onClick={onRetry}>
+          {t("dashboard.Try again")}
+        </button>
       </div>
     );
   }
@@ -97,23 +117,29 @@ function CardState({ state, empty, onRetry, children }) {
   return children;
 }
 
-function ChartTooltip({ active, payload, label, metric, formatMoney }) {
+function ChartTooltip({ active, payload, label, metric, formatMoney, ordersUnitLabel, locale }) {
   if (!active || !payload?.length) return null;
+  const value = payload[0]?.value || 0;
   return (
     <div className="tp-admin-chart-tooltip">
       <span>{label}</span>
       <strong>
-        {metric === "sales" ? formatMoney(payload[0]?.value || 0) : `${payload[0]?.value || 0} orders`}
+        {metric === "sales"
+          ? formatMoney(value)
+          : `${formatCount(value, locale)} ${ordersUnitLabel}`}
       </strong>
     </div>
   );
 }
 
 const normalizeStatus = (status) => {
-  if (["complete", "completed", "delivered"].includes(status)) return "delivered";
-  if (["shipping", "shipped"].includes(status)) return "shipped";
-  if (["cancel", "canceled"].includes(status)) return "cancelled";
-  return status || "pending";
+  const token = String(status || "").trim().toLowerCase();
+  if (["complete", "completed", "delivered"].includes(token)) return "delivered";
+  if (["shipping", "shipped"].includes(token)) return "shipped";
+  if (["cancel", "canceled", "cancelled"].includes(token)) return "cancelled";
+  if (token === "paid") return "paid";
+  if (token === "processing") return "processing";
+  return "pending";
 };
 
 export default function AdminDashboard2026View({
@@ -132,10 +158,17 @@ export default function AdminDashboard2026View({
   recentOrders,
   recentOrdersState,
   quickActions,
+  triageItems = [],
   formatMoney,
   formatDateTime,
 }) {
-  const { t } = useTranslation("admin");
+  const { t, i18n } = useTranslation("admin");
+  const isId = String(i18n.language || "en")
+    .toLowerCase()
+    .startsWith("id");
+  const numberLocale = isId ? "id-ID" : "en-US";
+  const compactLang = isId ? "id" : "en";
+
   const overviewData = overview || {
     todayOrders: 0,
     yesterdayOrders: 0,
@@ -144,8 +177,29 @@ export default function AdminDashboard2026View({
     monthRevenue: 0,
     lastMonthRevenue: 0,
     allTimeRevenue: 0,
+    validOrders: 0,
     activeStores: 0,
-    statuses: {},
+    statuses: {
+      total: 0,
+      pending: 0,
+      paid: 0,
+      processing: 0,
+      shipped: 0,
+      delivered: 0,
+      cancelled: 0,
+    },
+    actionRequired: {
+      ordersToProcess: 0,
+      pendingOrders: 0,
+      processingOrders: 0,
+      storeApplications: 0,
+      withdrawals: 0,
+    },
+    sparklines: {
+      orders: [],
+      sales: [],
+    },
+    lastUpdatedAt: null,
   };
 
   const selectedMetricTotal = useMemo(
@@ -166,55 +220,153 @@ export default function AdminDashboard2026View({
     return calculateTrend(current, previous);
   }, [series]);
 
+  const insightTone =
+    Math.abs(insight) < 0.05 ? "neutral" : insight > 0 ? "positive" : "negative";
+
+  const ordersSparkPath = useMemo(
+    () => buildSparklinePath(overviewData.sparklines?.orders),
+    [overviewData.sparklines?.orders]
+  );
+  const salesSparkPath = useMemo(
+    () => buildSparklinePath(overviewData.sparklines?.sales),
+    [overviewData.sparklines?.sales]
+  );
+
+  const awaitingQueueCount =
+    Number(overviewData.statuses?.pending || 0) +
+    Number(overviewData.statuses?.paid || 0) +
+    Number(overviewData.statuses?.processing || 0);
+
   const kpis = [
     {
+      key: "todayOrders",
       label: t("dashboard.Today Orders"),
-      value: overviewData.todayOrders.toLocaleString("en-US"),
+      value: formatCount(overviewData.todayOrders, numberLocale),
       trend: calculateTrend(overviewData.todayOrders, overviewData.yesterdayOrders),
       trendLabel: t("dashboard.vs yesterday"),
+      sparkPath: ordersSparkPath,
       icon: ClipboardList,
       tone: "blue",
     },
     {
+      key: "todayRevenue",
       label: t("dashboard.Revenue Today"),
       value: formatMoney(overviewData.todayRevenue),
       trend: calculateTrend(overviewData.todayRevenue, overviewData.yesterdayRevenue),
       trendLabel: t("dashboard.vs yesterday"),
+      sparkPath: salesSparkPath,
       icon: WalletCards,
       tone: "green",
     },
     {
+      key: "thisMonth",
       label: t("dashboard.This Month"),
       value: formatMoney(overviewData.monthRevenue),
       trend: calculateTrend(overviewData.monthRevenue, overviewData.lastMonthRevenue),
       trendLabel: t("dashboard.vs last month"),
+      sparkPath: salesSparkPath,
       icon: CalendarDays,
       tone: "orange",
     },
     {
+      key: "pendingOrders",
       label: t("dashboard.Pending Orders"),
-      value: overviewData.statuses.pending?.toLocaleString("en-US") || "0",
-      trend: 0,
-      trendLabel: t("dashboard.awaiting action"),
+      value: formatCount(overviewData.statuses?.pending || 0, numberLocale),
+      subHelper:
+        awaitingQueueCount > 0
+          ? t("dashboard.activeQueueCount", { count: awaitingQueueCount })
+          : t("dashboard.queueClear"),
+      sparkPath: "",
       icon: Clock3,
       tone: "purple",
     },
     {
+      key: "allTimeSales",
       label: t("dashboard.All-Time Sales"),
       value: formatMoney(overviewData.allTimeRevenue),
       trend: calculateTrend(overviewData.monthRevenue, overviewData.lastMonthRevenue),
       trendLabel: t("dashboard.monthly trend"),
+      sparkPath: salesSparkPath,
       icon: TrendingUp,
       tone: "navy",
     },
   ];
 
   const statuses = [
-    { label: t("dashboard.Total Orders"), value: overviewData.statuses.total || 0, icon: ShoppingBag, tone: "blue" },
-    { label: t("dashboard.Processing"), value: overviewData.statuses.processing || 0, icon: RotateCw, tone: "orange" },
-    { label: t("dashboard.Delivered"), value: overviewData.statuses.delivered || 0, icon: PackageCheck, tone: "green" },
-    { label: t("dashboard.Active Stores"), value: overviewData.activeStores || 0, icon: Store, tone: "purple" },
+    {
+      label: t("dashboard.Total Orders"),
+      value: overviewData.statuses.total || 0,
+      icon: ShoppingBag,
+      tone: "blue",
+    },
+    {
+      label: t("dashboard.Processing"),
+      value:
+        Number(overviewData.statuses.processing || 0) +
+        Number(overviewData.statuses.paid || 0),
+      icon: RotateCw,
+      tone: "orange",
+    },
+    {
+      label: t("dashboard.Delivered"),
+      value: overviewData.statuses.delivered || 0,
+      icon: PackageCheck,
+      tone: "green",
+    },
+    {
+      label: t("dashboard.Active Stores"),
+      value: overviewData.activeStores || 0,
+      icon: Store,
+      tone: "purple",
+    },
   ];
+
+  const funnelRows = [
+    {
+      label: t("dashboard.Total Orders"),
+      value: overviewData.statuses.total || 0,
+      tone: "blue",
+    },
+    {
+      label: t("dashboard.Pending"),
+      value: overviewData.statuses.pending || 0,
+      tone: "amber",
+    },
+    {
+      label: t("dashboard.Paid"),
+      value: overviewData.statuses.paid || 0,
+      tone: "teal",
+    },
+    {
+      label: t("dashboard.Processing"),
+      value: overviewData.statuses.processing || 0,
+      tone: "orange",
+    },
+    {
+      label: t("dashboard.Shipped"),
+      value: overviewData.statuses.shipped || 0,
+      tone: "navy",
+    },
+    {
+      label: t("dashboard.Delivered"),
+      value: overviewData.statuses.delivered || 0,
+      tone: "green",
+    },
+    {
+      label: t("dashboard.Cancelled"),
+      value: overviewData.statuses.cancelled || 0,
+      tone: "red",
+    },
+  ];
+
+  const rangeChartTitle =
+    range === 90
+      ? t("dashboard.Sales Overview 90d")
+      : range === 30
+        ? t("dashboard.Sales Overview 30d")
+        : t("dashboard.Weekly Sales Overview");
+
+  const ordersUnitLabel = t("dashboard.ordersUnit");
 
   return (
     <div className="tp-admin-dashboard">
@@ -222,19 +374,41 @@ export default function AdminDashboard2026View({
         <div>
           <span className="tp-admin-eyebrow">{t("sidebar.Admin Workspace")}</span>
           <h1>{t("dashboard.Dashboard Overview")}</h1>
-          <p>{t("dashboard.Monitor business performance at a glance.")}</p>
+          <p>
+            {t("dashboard.Monitor business performance at a glance.")}{" "}
+            <span className="tp-admin-net-note">
+              {t("dashboard.netSalesHint")}
+            </span>
+          </p>
         </div>
         <div className="tp-admin-header-actions">
+          {overviewData.lastUpdatedAt ? (
+            <span className="tp-admin-updated-at">
+              {t("dashboard.UpdatedAt", {
+                time: formatDateTime(overviewData.lastUpdatedAt),
+              })}
+            </span>
+          ) : null}
           <label className="tp-admin-select">
             <CalendarDays aria-hidden="true" />
             <span className="sr-only">{t("dashboard.Dashboard range")}</span>
-            <select value={range} onChange={(event) => onRangeChange(Number(event.target.value))}>
+            <select
+              value={range}
+              onChange={(event) => onRangeChange(Number(event.target.value))}
+            >
               {RANGE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{t(`dashboard.${option.label}`)}</option>
+                <option key={option.value} value={option.value}>
+                  {t(`dashboard.${option.label}`)}
+                </option>
               ))}
             </select>
           </label>
-          <button className="tp-admin-refresh" type="button" onClick={onRefresh} disabled={isRefreshing}>
+          <button
+            className="tp-admin-refresh"
+            type="button"
+            onClick={onRefresh}
+            disabled={isRefreshing}
+          >
             <RefreshCw className={isRefreshing ? "is-spinning" : ""} aria-hidden="true" />
             <span>{isRefreshing ? t("dashboard.Refreshing") : t("dashboard.Refresh")}</span>
           </button>
@@ -244,29 +418,81 @@ export default function AdminDashboard2026View({
       {overviewState.isError && (
         <div className="tp-admin-alert" role="alert">
           <span>{t("dashboard.Dashboard overview is temporarily unavailable.")}</span>
-          <button type="button" onClick={() => overviewState.refetch()}>{t("dashboard.Retry")}</button>
+          <button type="button" onClick={() => overviewState.refetch()}>
+            {t("dashboard.Retry")}
+          </button>
         </div>
       )}
 
+      {triageItems.length > 0 ? (
+        <section className="tp-admin-triage" aria-label={t("dashboard.triage.title")}>
+          <div className="tp-admin-triage__label">
+            <BellRing size={15} aria-hidden="true" />
+            <span>{t("dashboard.triage.title")}</span>
+          </div>
+          <div className="tp-admin-triage__items">
+            {triageItems.map((item) => (
+              <Link
+                key={item.key}
+                to={item.to}
+                className={`tp-admin-triage-pill tp-admin-tone-${item.tone} ${
+                  item.count > 0 ? "has-pending" : ""
+                }`}
+              >
+                <span>{item.label}</span>
+                <strong>{formatCount(item.count, numberLocale)}</strong>
+                <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       <section className="tp-admin-kpi-grid" aria-label="Key performance indicators">
-        {kpis.map(({ label, value, trend, trendLabel, icon: Icon, tone }) => (
-          <article className={`tp-admin-kpi tp-admin-tone-${tone}`} key={label}>
-            <div className="tp-admin-icon"><Icon aria-hidden="true" /></div>
-            <span>{label}</span>
-            {overviewState.isPending ? <i className="tp-admin-value-skeleton" /> : <strong>{value}</strong>}
-            <Trend value={trend} label={trendLabel} />
-            <svg className="tp-admin-sparkline" viewBox="0 0 120 24" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0 19 C12 20 15 10 27 13 S42 20 53 14 70 20 82 14 100 7 120 9" />
-            </svg>
-          </article>
-        ))}
+        {kpis.map(
+          ({ key, label, value, trend, trendLabel, subHelper, sparkPath, icon: Icon, tone }) => (
+            <article className={`tp-admin-kpi tp-admin-tone-${tone}`} key={key}>
+              <div className="tp-admin-icon">
+                <Icon aria-hidden="true" />
+              </div>
+              <span>{label}</span>
+              {overviewState.isPending ? (
+                <i className="tp-admin-value-skeleton" />
+              ) : (
+                <strong title={String(value)}>{value}</strong>
+              )}
+              {subHelper ? (
+                <span className="tp-admin-kpi-sub">{subHelper}</span>
+              ) : (
+                <Trend value={trend} label={trendLabel} />
+              )}
+              {sparkPath ? (
+                <svg
+                  className="tp-admin-sparkline"
+                  viewBox="0 0 120 20"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <path d={sparkPath} />
+                </svg>
+              ) : null}
+            </article>
+          )
+        )}
       </section>
 
       <section className="tp-admin-status-strip" aria-label="Order status summary">
         {statuses.map(({ label, value, icon: Icon, tone }) => (
           <article key={label}>
-            <div className={`tp-admin-icon tp-admin-tone-${tone}`}><Icon aria-hidden="true" /></div>
-            <div><span>{label}</span><strong>{overviewState.isPending ? "—" : Number(value).toLocaleString("en-US")}</strong></div>
+            <div className={`tp-admin-icon tp-admin-tone-${tone}`}>
+              <Icon aria-hidden="true" />
+            </div>
+            <div>
+              <span>{label}</span>
+              <strong>
+                {overviewState.isPending ? "—" : formatCount(value, numberLocale)}
+              </strong>
+            </div>
           </article>
         ))}
       </section>
@@ -274,22 +500,83 @@ export default function AdminDashboard2026View({
       <section className="tp-admin-analytics-grid">
         <article className="tp-admin-card tp-admin-sales-card">
           <div className="tp-admin-card-header">
-            <div><h2>{t("dashboard.Weekly Sales Overview")}</h2><strong>{metric === "sales" ? formatMoney(selectedMetricTotal) : `${selectedMetricTotal.toLocaleString("en-US")} orders`}</strong></div>
+            <div>
+              <h2>{rangeChartTitle}</h2>
+              <strong>
+                {metric === "sales"
+                  ? formatMoney(selectedMetricTotal)
+                  : `${formatCount(selectedMetricTotal, numberLocale)} ${ordersUnitLabel}`}
+              </strong>
+            </div>
             <div className="tp-admin-segmented" aria-label="Chart metric">
-              <button type="button" className={metric === "sales" ? "is-active" : ""} onClick={() => onMetricChange("sales")}>{t("dashboard.Sales")}</button>
-              <button type="button" className={metric === "orders" ? "is-active" : ""} onClick={() => onMetricChange("orders")}>{t("dashboard.Orders")}</button>
+              <button
+                type="button"
+                className={metric === "sales" ? "is-active" : ""}
+                onClick={() => onMetricChange("sales")}
+              >
+                {t("dashboard.Sales")}
+              </button>
+              <button
+                type="button"
+                className={metric === "orders" ? "is-active" : ""}
+                onClick={() => onMetricChange("orders")}
+              >
+                {t("dashboard.Orders")}
+              </button>
             </div>
           </div>
-          <CardState state={weeklyState} empty={!series.length} onRetry={() => weeklyState.refetch()}>
+          <CardState
+            state={weeklyState}
+            empty={!series.length}
+            onRetry={() => weeklyState.refetch()}
+          >
             <div className="tp-admin-chart">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={series} margin={{ top: 12, right: 10, left: -12, bottom: 0 }}>
-                  <defs><linearGradient id="tpSalesFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#095fb0" stopOpacity={0.28}/><stop offset="100%" stopColor="#095fb0" stopOpacity={0}/></linearGradient></defs>
-                  <CartesianGrid vertical={false} stroke="var(--tp-admin-grid)" strokeDasharray="3 4" />
-                  <XAxis dataKey="date" tickFormatter={(value) => formatDateTime(value, { includeTime: false })} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} minTickGap={28} />
-                  <YAxis tickFormatter={compactNumber} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <Tooltip content={<ChartTooltip metric={metric} formatMoney={formatMoney} />} />
-                  <Area type="monotone" dataKey={metric} stroke="#095fb0" strokeWidth={2.5} fill="url(#tpSalesFill)" activeDot={{ r: 5, fill: "#fff", strokeWidth: 3 }} isAnimationActive={false} />
+                  <defs>
+                    <linearGradient id="tpSalesFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#095fb0" stopOpacity={0.28} />
+                      <stop offset="100%" stopColor="#095fb0" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid
+                    vertical={false}
+                    stroke="var(--tp-admin-grid)"
+                    strokeDasharray="3 4"
+                  />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={(value) => formatDateTime(value, { includeTime: false })}
+                    tick={{ fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    minTickGap={28}
+                  />
+                  <YAxis
+                    tickFormatter={(value) => formatCompact(value, compactLang)}
+                    tick={{ fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    content={
+                      <ChartTooltip
+                        metric={metric}
+                        formatMoney={formatMoney}
+                        ordersUnitLabel={ordersUnitLabel}
+                        locale={numberLocale}
+                      />
+                    }
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey={metric}
+                    stroke="#095fb0"
+                    strokeWidth={2.5}
+                    fill="url(#tpSalesFill)"
+                    activeDot={{ r: 5, fill: "#fff", strokeWidth: 3 }}
+                    isAnimationActive={false}
+                  />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -297,18 +584,70 @@ export default function AdminDashboard2026View({
         </article>
 
         <article className="tp-admin-card tp-admin-products-card">
-          <div className="tp-admin-card-header"><div><h2>{t("dashboard.Best Selling Products")}</h2><span>{t("dashboard.Top performers in selected range")}</span></div></div>
-          <CardState state={bestSellersState} empty={!bestSellers.length} onRetry={() => bestSellersState.refetch()}>
+          <div className="tp-admin-card-header">
+            <div>
+              <h2>{t("dashboard.Best Selling Products")}</h2>
+              <span>{t("dashboard.Top performers in selected range")}</span>
+            </div>
+          </div>
+          <CardState
+            state={bestSellersState}
+            empty={!bestSellers.length}
+            onRetry={() => bestSellersState.refetch()}
+          >
             <div className="tp-admin-products-content">
               <div className="tp-admin-donut">
                 <ResponsiveContainer width="100%" height="100%">
-                  <PieChart><Pie data={bestSellers.map((item) => ({ ...item, chartValue: item.revenue || item.quantity }))} dataKey="chartValue" nameKey="name" innerRadius="68%" outerRadius="92%" paddingAngle={2} stroke="none" isAnimationActive={false}>{bestSellers.map((item, index) => <Cell key={item.id} fill={PIE_COLORS[index % PIE_COLORS.length]} />)}</Pie></PieChart>
+                  <PieChart>
+                    <Pie
+                      data={bestSellers.map((item) => ({
+                        ...item,
+                        chartValue: item.revenue || item.quantity,
+                      }))}
+                      dataKey="chartValue"
+                      nameKey="name"
+                      innerRadius="68%"
+                      outerRadius="92%"
+                      paddingAngle={2}
+                      stroke="none"
+                      isAnimationActive={false}
+                    >
+                      {bestSellers.map((item, index) => (
+                        <Cell key={item.id} fill={PIE_COLORS[index % PIE_COLORS.length]} />
+                      ))}
+                    </Pie>
+                  </PieChart>
                 </ResponsiveContainer>
-                <div><span>{t("dashboard.Total Sales")}</span><strong>{formatMoney(bestSellers.reduce((sum, item) => sum + item.revenue, 0))}</strong></div>
+                <div>
+                  <span>{t("dashboard.Total Sales")}</span>
+                  <strong>
+                    {formatMoney(bestSellers.reduce((sum, item) => sum + item.revenue, 0))}
+                  </strong>
+                </div>
               </div>
               <ol className="tp-admin-ranking">
                 {bestSellers.map((item, index) => (
-                  <li key={item.id}><i style={{ background: `${PIE_COLORS[index]}1c`, color: PIE_COLORS[index] }}>{index + 1}</i><span>{item.name}</span><strong>{item.revenue ? formatMoney(item.revenue) : `${item.quantity} ${t("dashboard.sold")}`}</strong><em>{productTotal ? `${(((item.revenue || item.quantity) / productTotal) * 100).toFixed(1)}%` : "0%"}</em></li>
+                  <li key={item.id}>
+                    <i
+                      style={{
+                        background: `${PIE_COLORS[index % PIE_COLORS.length]}1c`,
+                        color: PIE_COLORS[index % PIE_COLORS.length],
+                      }}
+                    >
+                      {index + 1}
+                    </i>
+                    <span title={item.name}>{item.name}</span>
+                    <strong>
+                      {item.revenue
+                        ? formatMoney(item.revenue)
+                        : `${formatCount(item.quantity, numberLocale)} ${t("dashboard.sold")}`}
+                    </strong>
+                    <em>
+                      {productTotal
+                        ? `${(((item.revenue || item.quantity) / productTotal) * 100).toFixed(1)}%`
+                        : "0%"}
+                    </em>
+                  </li>
                 ))}
               </ol>
             </div>
@@ -318,45 +657,206 @@ export default function AdminDashboard2026View({
 
       <section className="tp-admin-operations-grid">
         <article className="tp-admin-card tp-admin-orders-card">
-          <div className="tp-admin-card-header"><div><h2>{t("dashboard.Recent Orders")}</h2><span>{t("dashboard.Latest transactions across all stores")}</span></div><Link to="/admin/orders">{t("dashboard.View All Orders")} <ArrowRight aria-hidden="true" /></Link></div>
-          <CardState state={recentOrdersState} empty={!recentOrders.length} onRetry={() => recentOrdersState.refetch()}>
-            <div className="tp-admin-table-wrap"><table><thead><tr><th>{t("dashboard.Invoice")}</th><th>{t("dashboard.Customer")}</th><th>{t("dashboard.Total")}</th><th>{t("dashboard.Status")}</th><th>{t("dashboard.Date")}</th></tr></thead><tbody>
-              {recentOrders.map((order) => { const status = normalizeStatus(order.status); return (
-                <tr key={order.id}><td>{order.invoiceNo ? <Link to={`/admin/orders/${encodeURIComponent(order.invoiceNo)}`}>#{order.invoiceNo}</Link> : `#${order.id}`}</td><td>{order.customer}</td><td>{formatMoney(order.total)}</td><td><span className={`tp-admin-status tp-admin-status--${status}`}>{t(`dashboard.${status.charAt(0).toUpperCase() + status.slice(1)}`)}</span></td><td>{formatDateTime(order.createdAt)}</td></tr>
-              ); })}
-            </tbody></table></div>
+          <div className="tp-admin-card-header">
+            <div>
+              <h2>{t("dashboard.Recent Orders")}</h2>
+              <span>{t("dashboard.Latest transactions across all stores")}</span>
+            </div>
+            <Link to="/admin/orders">
+              {t("dashboard.View All Orders")} <ArrowRight aria-hidden="true" />
+            </Link>
+          </div>
+          <CardState
+            state={recentOrdersState}
+            empty={!recentOrders.length}
+            onRetry={() => recentOrdersState.refetch()}
+          >
+            <div className="tp-admin-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{t("dashboard.Invoice")}</th>
+                    <th>{t("dashboard.Customer")}</th>
+                    <th>{t("dashboard.Total")}</th>
+                    <th>{t("dashboard.Status")}</th>
+                    <th>{t("dashboard.Date")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentOrders.map((order) => {
+                    const status = normalizeStatus(order.status);
+                    const statusKey = status.charAt(0).toUpperCase() + status.slice(1);
+                    return (
+                      <tr key={order.id}>
+                        <td>
+                          {order.invoiceNo ? (
+                            <Link
+                              to={`/admin/orders/${encodeURIComponent(order.invoiceNo)}`}
+                              title={`#${order.invoiceNo}`}
+                            >
+                              {formatInvoiceShort(order.invoiceNo)}
+                            </Link>
+                          ) : (
+                            `#${order.id}`
+                          )}
+                        </td>
+                        <td className="tp-admin-td-customer" title={order.customer}>
+                          {order.customer}
+                        </td>
+                        <td>{formatMoney(order.total)}</td>
+                        <td>
+                          <span className={`tp-admin-status tp-admin-status--${status}`}>
+                            {t(`dashboard.${statusKey}`)}
+                          </span>
+                        </td>
+                        <td>{formatDateTime(order.createdAt)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </CardState>
         </article>
 
         <aside className="tp-admin-side-stack">
           <article className="tp-admin-card tp-admin-quick-card">
-            <div className="tp-admin-card-header"><div><h2>{t("dashboard.Quick Actions")}</h2><span>{t("dashboard.Common tasks and management")}</span></div></div>
+            <div className="tp-admin-card-header">
+              <div>
+                <h2>{t("dashboard.Quick Actions")}</h2>
+                <span>{t("dashboard.Common tasks and management")}</span>
+              </div>
+            </div>
             <div className="tp-admin-quick-grid">
-              {quickActions.map((action) => { const Icon = action.icon === "product" ? Box : action.icon === "coupon" ? Tag : action.icon === "store" ? Store : CreditCard; return (
-                <Link className={`tp-admin-quick tp-admin-tone-${action.tone}`} to={action.to} key={action.to}><div className="tp-admin-icon"><Icon aria-hidden="true" /></div><div><strong>{action.label}</strong><span>{action.description}</span></div><ArrowRight aria-hidden="true" /></Link>
-              ); })}
+              {quickActions.map((action) => {
+                const Icon =
+                  action.icon === "product"
+                    ? Box
+                    : action.icon === "coupon"
+                      ? Tag
+                      : action.icon === "store"
+                        ? Store
+                        : CreditCard;
+                return (
+                  <Link
+                    className={`tp-admin-quick tp-admin-tone-${action.tone}`}
+                    to={action.to}
+                    key={action.to}
+                  >
+                    <div className="tp-admin-icon">
+                      <Icon aria-hidden="true" />
+                    </div>
+                    <div>
+                      <strong>{action.label}</strong>
+                      <span>{action.description}</span>
+                    </div>
+                    <ArrowRight aria-hidden="true" />
+                  </Link>
+                );
+              })}
             </div>
           </article>
-          <article className="tp-admin-card tp-admin-insight">
-            <div className="tp-admin-icon"><TrendingUp aria-hidden="true" /></div><div><h2>{t("dashboard.Performance Insight")}</h2><p>{t("dashboard.Sales are")}<strong>{insight >= 0 ? t("dashboard.up") : t("dashboard.down")} {formatPercent(insight)}</strong>{t("dashboard.across the selected period.")}</p></div>
+
+          <article className={`tp-admin-card tp-admin-insight is-${insightTone}`}>
+            <div className="tp-admin-icon">
+              <TrendingUp aria-hidden="true" />
+            </div>
+            <div>
+              <h2>{t("dashboard.Performance Insight")}</h2>
+              <p>
+                {Math.abs(insight) < 0.05 ? (
+                  t("dashboard.Sales are flat across the selected period.")
+                ) : (
+                  <>
+                    {t("dashboard.Sales are")}
+                    <strong>
+                      {insight > 0 ? t("dashboard.up") : t("dashboard.down")}{" "}
+                      {formatPercent(insight)}
+                    </strong>
+                    {t("dashboard.across the selected period.")}
+                  </>
+                )}
+              </p>
+            </div>
           </article>
         </aside>
       </section>
 
       <section className="tp-admin-deep-grid">
         <article className="tp-admin-card">
-          <div className="tp-admin-card-header"><div><h2>{t("dashboard.Revenue by Product")}</h2><span>{t("dashboard.Revenue contribution from leading products")}</span></div><Percent aria-hidden="true" /></div>
-          <CardState state={bestSellersState} empty={!bestSellers.length} onRetry={() => bestSellersState.refetch()}>
-            <div className="tp-admin-bar-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={bestSellers} layout="vertical" margin={{ left: 12, right: 18 }}><CartesianGrid horizontal={false} stroke="var(--tp-admin-grid)" /><XAxis type="number" tickFormatter={compactNumber} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip formatter={(value) => formatMoney(value)} /><Bar dataKey="revenue" fill="#095fb0" radius={[0, 7, 7, 0]} maxBarSize={14} isAnimationActive={false} /></BarChart></ResponsiveContainer></div>
+          <div className="tp-admin-card-header">
+            <div>
+              <h2>{t("dashboard.Revenue by Product")}</h2>
+              <span>{t("dashboard.Revenue contribution from leading products")}</span>
+            </div>
+            <Percent aria-hidden="true" />
+          </div>
+          <CardState
+            state={bestSellersState}
+            empty={!bestSellers.length}
+            onRetry={() => bestSellersState.refetch()}
+          >
+            <div className="tp-admin-bar-chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={bestSellers} layout="vertical" margin={{ left: 12, right: 18 }}>
+                  <CartesianGrid horizontal={false} stroke="var(--tp-admin-grid)" />
+                  <XAxis
+                    type="number"
+                    tickFormatter={(value) => formatCompact(value, compactLang)}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={120}
+                    tick={{ fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip formatter={(value) => formatMoney(value)} />
+                  <Bar
+                    dataKey="revenue"
+                    fill="#095fb0"
+                    radius={[0, 7, 7, 0]}
+                    maxBarSize={14}
+                    isAnimationActive={false}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </CardState>
         </article>
+
         <article className="tp-admin-card tp-admin-funnel-card">
-          <div className="tp-admin-card-header"><div><h2>{t("dashboard.Order Status Funnel")}</h2><span>{t("dashboard.Current all-time fulfillment distribution")}</span></div><CheckCircle2 aria-hidden="true" /></div>
-          <CardState state={overviewState} empty={!overviewData.statuses.total} onRetry={() => overviewState.refetch()}>
+          <div className="tp-admin-card-header">
+            <div>
+              <h2>{t("dashboard.Order Status Funnel")}</h2>
+              <span>{t("dashboard.Current all-time fulfillment distribution")}</span>
+            </div>
+            <CheckCircle2 aria-hidden="true" />
+          </div>
+          <CardState
+            state={overviewState}
+            empty={!overviewData.statuses.total}
+            onRetry={() => overviewState.refetch()}
+          >
             <div className="tp-admin-funnel">
-              {[{ label: t("dashboard.Total Orders"), value: overviewData.statuses.total, tone: "blue" }, { label: t("dashboard.Processing"), value: overviewData.statuses.processing, tone: "orange" }, { label: t("dashboard.Shipped"), value: overviewData.statuses.shipped, tone: "navy" }, { label: t("dashboard.Delivered"), value: overviewData.statuses.delivered, tone: "green" }, { label: t("dashboard.Cancelled"), value: overviewData.statuses.cancelled, tone: "red" }].map((item) => (
-                <div className={`tp-admin-funnel-row tp-admin-tone-${item.tone}`} key={item.label}><span>{item.label}</span><i><b style={{ width: `${Math.max(3, (item.value / overviewData.statuses.total) * 100)}%` }} /></i><strong>{Number(item.value || 0).toLocaleString("en-US")}</strong><em>{overviewData.statuses.total ? `${((item.value / overviewData.statuses.total) * 100).toFixed(1)}%` : "0%"}</em></div>
-              ))}
+              {funnelRows.map((item) => {
+                const ratio = overviewData.statuses.total
+                  ? (item.value / overviewData.statuses.total) * 100
+                  : 0;
+                return (
+                  <div className={`tp-admin-funnel-row tp-admin-tone-${item.tone}`} key={item.label}>
+                    <span>{item.label}</span>
+                    <i>
+                      <b style={{ width: `${item.value > 0 ? Math.max(3, ratio) : 0}%` }} />
+                    </i>
+                    <strong>{formatCount(item.value, numberLocale)}</strong>
+                    <em>{overviewData.statuses.total ? `${ratio.toFixed(1)}%` : "0%"}</em>
+                  </div>
+                );
+              })}
             </div>
           </CardState>
         </article>

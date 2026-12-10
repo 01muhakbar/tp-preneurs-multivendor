@@ -1,9 +1,10 @@
 import { DataTypes, Model, Optional, Sequelize } from "sequelize";
 
-export type CollectionRail = "DUITKU_POP" | "QRIS_STATIC";
+export type CollectionRail = "DUITKU_POP" | "IPAYMU" | "QRIS_STATIC";
 export type CollectionClaimState = "CLAIMED" | "PAID" | "FAILED" | "EXPIRED" | "CANCELLED";
 export type CollectionClaimSource =
   | "DUITKU_CREATE_INVOICE"
+  | "IPAYMU_CREATE_PAYMENT"
   | "QRIS_FALLBACK"
   | "ADMIN_RECOVERY";
 
@@ -72,7 +73,7 @@ export class OrderCollectionClaim
           },
         },
         rail: {
-          type: DataTypes.ENUM("DUITKU_POP", "QRIS_STATIC"),
+          type: DataTypes.ENUM("DUITKU_POP", "IPAYMU", "QRIS_STATIC"),
           allowNull: false,
         },
         claimState: {
@@ -82,7 +83,7 @@ export class OrderCollectionClaim
           field: "claim_state",
         },
         claimSource: {
-          type: DataTypes.ENUM("DUITKU_CREATE_INVOICE", "QRIS_FALLBACK", "ADMIN_RECOVERY"),
+          type: DataTypes.ENUM("DUITKU_CREATE_INVOICE", "IPAYMU_CREATE_PAYMENT", "QRIS_FALLBACK", "ADMIN_RECOVERY"),
           allowNull: false,
           field: "claim_source",
         },

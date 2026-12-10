@@ -5,6 +5,7 @@ import {
   OrderCollectionClaim,
   OrderPaymentAttempt,
   DuitkuCallbackInbox,
+  IpaymuCallbackInbox,
   OrderPaymentAttemptEvent,
   Suborder,
   Payment,
@@ -21,6 +22,7 @@ import { appendPaymentStatusLog } from "../paymentStatusLog.service.js";
 import { appendAuditNote } from "../operationalAudit.service.js";
 import { sha256Hex } from "../duitku/duitkuCallbackParser.service.js";
 import { normalizeDuitkuPaymentCode } from "../duitku/duitkuPaymentMethodDisplay.service.js";
+import { buildIpaymuCompoundChannelCode } from "../ipaymu/ipaymuPaymentChannels.service.js";
 import { recalculateParentOrderPaymentStatus } from "../orderPaymentAggregation.service.js";
 
 export const DUITKU_FINANCIAL_LOCK_ORDER = [
@@ -197,7 +199,7 @@ const requireClaim = (claim: any) => {
   return claim;
 };
 
-const ensureClaim = (claim: any, rail: "DUITKU_POP" | "QRIS_STATIC", state = "CLAIMED") => {
+const ensureClaim = (claim: any, rail: "DUITKU_POP" | "IPAYMU" | "QRIS_STATIC", state = "CLAIMED") => {
   requireClaim(claim);
   const currentRail = normalizeUpper(getAttr(claim, "rail"));
   const currentState = normalizeUpper(getAttr(claim, "claimState"));
@@ -319,7 +321,10 @@ const idrCurrencyFormatter = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
 });
 
-const dispatchDuitkuSettlementNotifications = async (orderId: number) => {
+const dispatchGatewaySettlementNotifications = async (
+  orderId: number,
+  gateway: { code: "DUITKU" | "IPAYMU"; name: string }
+) => {
   try {
     const order = await Order.findByPk(orderId);
     if (!order) return;
@@ -360,19 +365,19 @@ const dispatchDuitkuSettlementNotifications = async (orderId: number) => {
       await createSellerNotificationsForStoreRecipients({
         storeId,
         type: "SELLER_PAYMENT_SETTLED",
-        title: `Pembayaran Lunas (Duitku): Pesanan ${canonicalOrderNo} siap diproses`,
+        title: `Pembayaran Lunas (${gateway.name}): Pesanan ${canonicalOrderNo} siap diproses`,
         actionCode: "SELLER_PAYMENT_SETTLED",
         orderId,
         suborderId,
         route: storeSlug && suborderId ? `/seller/stores/${encodeURIComponent(storeSlug)}/orders/${suborderId}` : null,
-        message: `${storeName} menerima pelunasan ${formattedSubAmount} via Duitku Gateway untuk pesanan ${canonicalOrderNo}. Silakan siapkan pesanan pembeli.`,
+        message: `${storeName} menerima pelunasan ${formattedSubAmount} via ${gateway.name} Gateway untuk pesanan ${canonicalOrderNo}. Silakan siapkan pesanan pembeli.`,
         meta: {
           invoiceNo,
           orderNumber: canonicalOrderNo,
           amount: subAmount,
           suborderId,
           paymentStatus: "PAID",
-          paymentGateway: "DUITKU",
+          paymentGateway: gateway.code,
           customerName,
         },
       });
@@ -394,21 +399,27 @@ const dispatchDuitkuSettlementNotifications = async (orderId: number) => {
     // 3. Notify Admin
     await createNotification({
       type: "PAYMENT_SETTLED",
-      title: `Pembayaran Lunas (Duitku): Pesanan ${canonicalOrderNo} (${formattedTotal})`,
+      title: `Pembayaran Lunas (${gateway.name}): Pesanan ${canonicalOrderNo} (${formattedTotal})`,
       meta: {
         orderId,
         invoiceNo,
         orderNumber: canonicalOrderNo,
         amount: orderTotal,
         customerName,
-        gateway: "DUITKU",
+        gateway: gateway.code,
         settledAt: new Date().toISOString(),
       },
     });
   } catch (notifyErr) {
-    console.warn("[duitku:dispatchSettlementNotifications] failed to dispatch notifications", notifyErr);
+    console.warn(`[${gateway.code.toLowerCase()}:dispatchSettlementNotifications] failed to dispatch notifications`, notifyErr);
   }
 };
+
+const dispatchDuitkuSettlementNotifications = (orderId: number) =>
+  dispatchGatewaySettlementNotifications(orderId, { code: "DUITKU", name: "Duitku" });
+
+const dispatchIpaymuSettlementNotifications = (orderId: number) =>
+  dispatchGatewaySettlementNotifications(orderId, { code: "IPAYMU", name: "iPaymu" });
 
 const dispatchDuitkuFailureNotifications = async (orderId: number) => {
   try {
@@ -1048,8 +1059,8 @@ export const activateQrisFallback = async (input: {
     if (currentRail === "QRIS_STATIC" && currentState === "CLAIMED") {
       return { ok: true, action: "IDEMPOTENT", idempotent: true, orderId, claimState: "CLAIMED" };
     }
-    if (currentRail !== "DUITKU_POP" || !["FAILED", "EXPIRED", "CANCELLED"].includes(currentState)) {
-      throw new FinancialTransactionError("QRIS_FALLBACK_NOT_ALLOWED", "QRIS fallback requires terminal non-paid Duitku claim.");
+    if (!["DUITKU_POP", "IPAYMU"].includes(currentRail) || !["FAILED", "EXPIRED", "CANCELLED"].includes(currentState)) {
+      throw new FinancialTransactionError("QRIS_FALLBACK_NOT_ALLOWED", "QRIS fallback requires terminal non-paid gateway claim.");
     }
     const terminalAttempt = attempts.some((attempt: any) =>
       ["FAILED", "EXPIRED", "CANCELLED"].includes(normalizeUpper(getAttr(attempt, "status")))
@@ -1097,3 +1108,472 @@ export const applyDuitkuReconciliation = async (input: {
     traceId: input.traceId,
     lockTrace: input.lockTrace,
   });
+
+const loadIpaymuCallbackLocator = async (callbackInboxId: number) => {
+  const inbox = await IpaymuCallbackInbox.findByPk(callbackInboxId);
+  if (!inbox) {
+    throw new FinancialTransactionError("CALLBACK_NOT_FOUND", "iPaymu callback inbox row not found.", 404);
+  }
+  const attemptId =
+    toNumber(getAttr(inbox, "paymentAttemptId"), 0) ||
+    toNumber(getAttr(inbox, "resolvedPaymentAttemptId"), 0);
+  if (!attemptId) {
+    return { inbox, attempt: null };
+  }
+  const attempt = await OrderPaymentAttempt.findByPk(attemptId, {
+    attributes: ["id", "orderId"],
+  });
+  return { inbox, attempt };
+};
+
+const upsertAttemptEventForIpaymuCallback = async (
+  input: {
+    attempt: any;
+    inbox: any;
+    processingResult: "APPLIED" | "IGNORED" | "QUARANTINED" | "ERROR";
+    amountNormalized: number | null;
+  },
+  transaction: any
+) => {
+  const ipaymuInboxId = toNumber(getAttr(input.inbox, "id"), 0);
+  const occurrenceKey = sha256Hex(`ipaymu-callback-event\n${ipaymuInboxId}`);
+  const existing = await OrderPaymentAttemptEvent.findOne({
+    where: { occurrenceKey },
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  const paymentCode = buildIpaymuCompoundChannelCode(
+    getAttr(input.inbox, "viaRaw"),
+    getAttr(input.inbox, "channelRaw")
+  );
+  if (existing) {
+    await existing.update(
+      {
+        paymentCode: getAttr(existing, "paymentCode") || paymentCode,
+        duplicateCount: toNumber(getAttr(existing, "duplicateCount"), 0) + 1,
+        lastReceivedAt: new Date(),
+      } as any,
+      { transaction }
+    );
+    return { event: existing, duplicate: true };
+  }
+
+  const now = new Date();
+  const eventHash = sha256Hex(
+    [
+      "ipaymu-callback-event-v1",
+      ipaymuInboxId,
+      getAttr(input.inbox, "eventHash"),
+      getAttr(input.inbox, "rawBodyDigest"),
+    ].join("\n")
+  );
+  const event = await OrderPaymentAttemptEvent.create(
+    {
+      paymentAttemptId: toNumber(getAttr(input.attempt, "id"), 0),
+      callbackInboxId: null,
+      eventType: "CALLBACK",
+      occurrenceKey,
+      merchantOrderId: String(getAttr(input.attempt, "merchantOrderId") || "").trim() || null,
+      providerReference:
+        String(getAttr(input.inbox, "trxIdRaw") || getAttr(input.inbox, "sidRaw") || "").trim() ||
+        null,
+      providerAmountRaw:
+        String(getAttr(input.inbox, "totalRaw") || getAttr(input.inbox, "paidOffRaw") || "").trim() ||
+        null,
+      amountNormalized: input.amountNormalized,
+      providerResultCode: String(getAttr(input.inbox, "statusCodeRaw") || "").trim() || null,
+      paymentCode: paymentCode ? paymentCode.slice(0, 40) : null,
+      signatureState: "VALID",
+      processingResult: input.processingResult,
+      eventHash,
+      rawBodyDigest: String(getAttr(input.inbox, "rawBodyDigest") || "").trim() || null,
+      duplicateCount: 0,
+      firstReceivedAt: now,
+      lastReceivedAt: now,
+    },
+    { transaction }
+  );
+  return { event, duplicate: false };
+};
+
+export const applyIpaymuCallback = async (input: {
+  callbackInboxId: number;
+  actorType?: ActorType;
+  traceId?: string | null;
+  verifiedRemoteAmount?: number | null;
+  verifiedRemoteStatusCode?: string | null;
+  lockTrace?: LockTrace;
+}): Promise<FinancialResult> => {
+  const callbackInboxId = asId(input.callbackInboxId, "callbackInboxId");
+  const locator = await loadIpaymuCallbackLocator(callbackInboxId);
+  if (!locator.attempt) {
+    return withTransaction(async (ctx) => {
+      trace(ctx, "EVIDENCE");
+      const inbox = await IpaymuCallbackInbox.findByPk(callbackInboxId, {
+        transaction: ctx.transaction,
+        lock: ctx.transaction.LOCK.UPDATE,
+      });
+      if (inbox) {
+        await inbox.update(
+          { processingResult: "QUARANTINED", quarantineReason: "UNBOUND_CALLBACK" } as any,
+          { transaction: ctx.transaction }
+        );
+      }
+      return {
+        ok: true,
+        action: "QUARANTINED",
+        idempotent: true,
+        processingResult: "QUARANTINED",
+        reason: "UNBOUND_CALLBACK",
+      };
+    }, input.lockTrace);
+  }
+
+  const orderId = toNumber(getAttr(locator.attempt, "orderId"), 0);
+  const result = await withTransaction(async (ctx) => {
+    const order = await lockParentOrder(ctx, orderId);
+    const claim = requireClaim(await lockClaim(ctx, orderId));
+    const attempts = await lockAttempts(ctx, orderId, toNumber(getAttr(locator.attempt, "id"), 0));
+    const attempt = attempts[0];
+    if (!attempt) {
+      throw new FinancialTransactionError("ATTEMPT_NOT_FOUND", "iPaymu payment attempt not found.", 404);
+    }
+    const suborders = await lockSuborders(ctx, orderId);
+    const suborderIds = suborders.map((suborder: any) => toNumber(getAttr(suborder, "id"), 0)).filter(Boolean);
+    const payments = await lockPayments(ctx, suborderIds);
+    trace(ctx, "EVIDENCE");
+    const callbackInbox = await IpaymuCallbackInbox.findByPk(callbackInboxId, {
+      transaction: ctx.transaction,
+      lock: ctx.transaction.LOCK.UPDATE,
+    });
+    if (!callbackInbox) {
+      throw new FinancialTransactionError("CALLBACK_NOT_FOUND", "iPaymu callback inbox row not found.", 404);
+    }
+
+    const occurrenceKey = sha256Hex(`ipaymu-callback-event\n${callbackInboxId}`);
+    const existingEvent = await OrderPaymentAttemptEvent.findOne({
+      where: { occurrenceKey },
+      transaction: ctx.transaction,
+      lock: ctx.transaction.LOCK.UPDATE,
+    });
+    if (existingEvent && normalizeUpper(getAttr(existingEvent, "processingResult")) === "APPLIED") {
+      return {
+        ok: true,
+        action: "IDEMPOTENT",
+        idempotent: true,
+        orderId,
+        claimState: getAttr(claim, "claimState") || null,
+        attemptStatus: getAttr(attempt, "status") || null,
+        processingResult: "APPLIED",
+      };
+    }
+
+    // If claim is already PAID, treat repeat paid callback idempotently
+    if (normalizeUpper(getAttr(claim, "claimState")) === "PAID") {
+      await callbackInbox.update(
+        {
+          bindingState: "BOUND",
+          resolvedPaymentAttemptId: toNumber(getAttr(attempt, "id"), 0),
+          processingResult: "IGNORED",
+          quarantineReason: null,
+          resolvedAt: new Date(),
+        } as any,
+        { transaction: ctx.transaction }
+      );
+      return {
+        ok: true,
+        action: "IDEMPOTENT",
+        idempotent: true,
+        orderId,
+        claimState: "PAID",
+        attemptStatus: getAttr(attempt, "status") || null,
+        processingResult: "IGNORED",
+      };
+    }
+
+    ensureClaim(claim, "IPAYMU", "CLAIMED");
+    if (toNumber(getAttr(claim, "orderPaymentAttemptId"), 0) !== toNumber(getAttr(attempt, "id"), 0)) {
+      throw new FinancialTransactionError("CLAIM_ATTEMPT_MISMATCH", "iPaymu claim does not belong to this attempt.");
+    }
+
+    const statusCodeRaw = String(
+      input.verifiedRemoteStatusCode ?? getAttr(callbackInbox, "statusCodeRaw") ?? ""
+    ).trim();
+    const statusText = String(getAttr(callbackInbox, "statusRaw") || "").trim().toLowerCase();
+    const attemptAmount = toNumber(getAttr(attempt, "amount"), NaN);
+
+    // Resolve amount from remote checkTransaction, total, or paid_off + fee
+    const totalNum = toNumber(getAttr(callbackInbox, "totalRaw"), NaN);
+    const paidOffNum = toNumber(getAttr(callbackInbox, "paidOffRaw"), NaN);
+    const feeNum = toNumber(getAttr(callbackInbox, "feeRaw"), 0);
+    const candidateAmounts = [
+      input.verifiedRemoteAmount,
+      totalNum,
+      paidOffNum,
+      Number.isFinite(paidOffNum) ? paidOffNum + feeNum : NaN,
+    ].filter((val): val is number => typeof val === "number" && Number.isFinite(val) && val > 0);
+    const matchedAmount = candidateAmounts.find((val) => Math.abs(val - attemptAmount) <= 1);
+    const normalizedAmount = matchedAmount ?? candidateAmounts[0] ?? attemptAmount;
+
+    const isPaid = statusCodeRaw === "1" || statusText === "berhasil" || statusText === "success";
+    const isExpired = statusCodeRaw === "-2" || statusText === "expired";
+    const isPending = statusCodeRaw === "0" || statusText === "pending";
+
+    if (isPaid && candidateAmounts.length > 0 && matchedAmount === undefined) {
+      await callbackInbox.update(
+        { processingResult: "QUARANTINED", quarantineReason: "AMOUNT_MISMATCH" } as any,
+        { transaction: ctx.transaction }
+      );
+      await upsertAttemptEventForIpaymuCallback(
+        { attempt, inbox: callbackInbox, processingResult: "QUARANTINED", amountNormalized: candidateAmounts[0] },
+        ctx.transaction
+      );
+      return {
+        ok: true,
+        action: "QUARANTINED",
+        idempotent: false,
+        orderId,
+        processingResult: "QUARANTINED",
+        reason: "AMOUNT_MISMATCH",
+      };
+    }
+
+    const now = new Date();
+    const ipaymuPayments = payments.filter((payment: any) => {
+      const channel = normalizeUpper(getAttr(payment, "paymentChannel"));
+      const type = normalizeUpper(getAttr(payment, "paymentType"));
+      const paidBy = toNumber(getAttr(payment, "paidByOrderPaymentAttemptId"), 0);
+      return (
+        channel === "IPAYMU" ||
+        type.startsWith("IPAYMU") ||
+        paidBy === toNumber(getAttr(attempt, "id"), 0)
+      );
+    });
+
+    if (isPaid) {
+      if (ipaymuPayments.length === 0) {
+        await callbackInbox.update(
+          { processingResult: "QUARANTINED", quarantineReason: "NO_IPAYMU_ALLOCATIONS" } as any,
+          { transaction: ctx.transaction }
+        );
+        await upsertAttemptEventForIpaymuCallback(
+          { attempt, inbox: callbackInbox, processingResult: "QUARANTINED", amountNormalized: normalizedAmount },
+          ctx.transaction
+        );
+        return {
+          ok: true,
+          action: "QUARANTINED",
+          idempotent: false,
+          orderId,
+          processingResult: "QUARANTINED",
+          reason: "NO_IPAYMU_ALLOCATIONS",
+        };
+      }
+
+      const externalRef =
+        String(getAttr(callbackInbox, "trxIdRaw") || getAttr(callbackInbox, "sidRaw") || "").trim() ||
+        null;
+
+      await attempt.update(
+        {
+          status: "PAID",
+          paidAt: now,
+          providerReference: getAttr(attempt, "providerReference") || externalRef,
+          providerLastCode: statusCodeRaw || "1",
+          providerLastMessage: statusText || "berhasil",
+        } as any,
+        { transaction: ctx.transaction }
+      );
+      await claim.update(
+        { claimState: "PAID", paidAt: now, terminalAt: now } as any,
+        { transaction: ctx.transaction }
+      );
+      for (const suborder of suborders) {
+        await suborder.update(
+          {
+            paymentMethod: "IPAYMU",
+            paymentStatus: "PAID",
+            fulfillmentStatus: normalizeUpper(getAttr(suborder, "fulfillmentStatus")) || "UNFULFILLED",
+            paidAt: now,
+          } as any,
+          { transaction: ctx.transaction }
+        );
+      }
+      for (const payment of ipaymuPayments) {
+        const oldStatus = normalizeUpper(getAttr(payment, "status")) || "CREATED";
+        await payment.update(
+          {
+            status: "PAID",
+            paymentChannel: "IPAYMU",
+            paymentType: "IPAYMU_REDIRECT",
+            paidAt: now,
+            paidByOrderPaymentAttemptId: toNumber(getAttr(attempt, "id"), 0),
+            externalReference: getAttr(payment, "externalReference") || externalRef,
+          } as any,
+          { transaction: ctx.transaction }
+        );
+        await appendPaymentLogIfChanged(
+          payment,
+          oldStatus,
+          "PAID",
+          {
+            actorType: input.actorType || "WEBHOOK",
+            note: "iPaymu callback marked allocation paid.",
+            source: "ipaymu:callback:paid",
+            traceId: input.traceId,
+          },
+          ctx.transaction
+        );
+      }
+      await callbackInbox.update(
+        {
+          bindingState: "BOUND",
+          resolvedPaymentAttemptId: toNumber(getAttr(attempt, "id"), 0),
+          processingResult: "APPLIED",
+          quarantineReason: null,
+          resolvedAt: now,
+        } as any,
+        { transaction: ctx.transaction }
+      );
+      await upsertAttemptEventForIpaymuCallback(
+        { attempt, inbox: callbackInbox, processingResult: "APPLIED", amountNormalized: normalizedAmount },
+        ctx.transaction
+      );
+      await recalculateParentOrderPaymentStatus(orderId, ctx.transaction);
+      await order.reload({ transaction: ctx.transaction });
+      await updateParentToProcessingIfPaid(order, ctx.transaction);
+      return {
+        ok: true,
+        action: "APPLIED_PAID",
+        idempotent: false,
+        orderId,
+        claimState: "PAID",
+        attemptStatus: "PAID",
+        processingResult: "APPLIED",
+      };
+    }
+
+    if (isExpired) {
+      await attempt.update(
+        { status: "EXPIRED", expiredAt: now, providerLastCode: statusCodeRaw || "-2", providerLastMessage: statusText || "expired" } as any,
+        { transaction: ctx.transaction }
+      );
+      await claim.update(
+        { claimState: "EXPIRED", terminalAt: now } as any,
+        { transaction: ctx.transaction }
+      );
+      for (const payment of ipaymuPayments) {
+        const oldStatus = normalizeUpper(getAttr(payment, "status")) || "CREATED";
+        await payment.update(
+          { status: "EXPIRED", paidAt: null } as any,
+          { transaction: ctx.transaction }
+        );
+        await appendPaymentLogIfChanged(
+          payment,
+          oldStatus,
+          "EXPIRED",
+          {
+            actorType: input.actorType || "WEBHOOK",
+            note: "iPaymu callback marked allocation expired.",
+            source: "ipaymu:callback:expired",
+            traceId: input.traceId,
+          },
+          ctx.transaction
+        );
+      }
+      for (const suborder of suborders) {
+        if (normalizeUpper(getAttr(suborder, "paymentStatus")) !== "PAID") {
+          await suborder.update(
+            { paymentStatus: "EXPIRED", paidAt: null } as any,
+            { transaction: ctx.transaction }
+          );
+        }
+      }
+      await callbackInbox.update(
+        {
+          bindingState: "BOUND",
+          resolvedPaymentAttemptId: toNumber(getAttr(attempt, "id"), 0),
+          processingResult: "APPLIED",
+          quarantineReason: null,
+          resolvedAt: now,
+        } as any,
+        { transaction: ctx.transaction }
+      );
+      await upsertAttemptEventForIpaymuCallback(
+        { attempt, inbox: callbackInbox, processingResult: "APPLIED", amountNormalized: normalizedAmount },
+        ctx.transaction
+      );
+      await recalculateParentOrderPaymentStatus(orderId, ctx.transaction);
+      return {
+        ok: true,
+        action: "APPLIED_EXPIRED",
+        idempotent: false,
+        orderId,
+        claimState: "EXPIRED",
+        attemptStatus: "EXPIRED",
+        processingResult: "APPLIED",
+      };
+    }
+
+    if (isPending) {
+      await callbackInbox.update(
+        {
+          bindingState: "BOUND",
+          resolvedPaymentAttemptId: toNumber(getAttr(attempt, "id"), 0),
+          processingResult: "IGNORED",
+          quarantineReason: null,
+          resolvedAt: now,
+        } as any,
+        { transaction: ctx.transaction }
+      );
+      await upsertAttemptEventForIpaymuCallback(
+        { attempt, inbox: callbackInbox, processingResult: "IGNORED", amountNormalized: normalizedAmount },
+        ctx.transaction
+      );
+      return {
+        ok: true,
+        action: "IGNORED_PENDING",
+        idempotent: false,
+        orderId,
+        claimState: getAttr(claim, "claimState") || null,
+        attemptStatus: getAttr(attempt, "status") || null,
+        processingResult: "IGNORED",
+      };
+    }
+
+    await attempt.update(
+      {
+        status: "UNKNOWN",
+        requiresManualReview: true,
+        manualReviewReason: "UNKNOWN_IPAYMU_CALLBACK_STATUS",
+        manualReviewCreatedAt: now,
+      } as any,
+      { transaction: ctx.transaction }
+    );
+    await callbackInbox.update(
+      { processingResult: "QUARANTINED", quarantineReason: "UNKNOWN_STATUS_CODE" } as any,
+      { transaction: ctx.transaction }
+    );
+    await upsertAttemptEventForIpaymuCallback(
+      { attempt, inbox: callbackInbox, processingResult: "QUARANTINED", amountNormalized: normalizedAmount },
+      ctx.transaction
+    );
+    return {
+      ok: true,
+      action: "QUARANTINED",
+      idempotent: false,
+      orderId,
+      attemptStatus: "UNKNOWN",
+      processingResult: "QUARANTINED",
+      reason: "UNKNOWN_STATUS_CODE",
+    };
+  }, input.lockTrace);
+
+  if (result.action === "APPLIED_PAID" && !result.idempotent && orderId > 0) {
+    await dispatchIpaymuSettlementNotifications(orderId);
+  } else if (result.action === "APPLIED_EXPIRED" && !result.idempotent && orderId > 0) {
+    await dispatchDuitkuFailureNotifications(orderId);
+  }
+
+  return result;
+};

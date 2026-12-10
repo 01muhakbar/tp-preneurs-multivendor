@@ -350,6 +350,12 @@ export default function Checkout2026View({
         isIndo={isIndo}
         duitkuMethod={form?.duitkuPaymentMethod}
         duitkuMethods={form?.duitkuPaymentMethods}
+        paymentProvider={
+          status.createdOrder?.provider ||
+          (form?.paymentOptionId === "ipaymu" ? "IPAYMU" : "DUITKU")
+        }
+        ipaymuChannel={form?.ipaymuPaymentChannel}
+        ipaymuChannels={form?.ipaymuPaymentChannels}
       />
     );
   }
@@ -390,9 +396,17 @@ export default function Checkout2026View({
               {isIndo ? "Menyiapkan Pesanan Anda..." : "Preparing Your Order..."}
             </h2>
             <p className="text-xs sm:text-sm text-slate-400 mb-5 leading-relaxed">
-              {isIndo
-                ? "Sistem sedang menghubungkan ke gateway pembayaran resmi Duitku..."
-                : "Securely connecting you to the official Duitku payment gateway..."}
+              {form?.paymentOptionId === "ipaymu"
+                ? isIndo
+                  ? "Sistem sedang menghubungkan ke gateway pembayaran resmi iPaymu..."
+                  : "Securely connecting you to the official iPaymu payment gateway..."
+                : form?.paymentOptionId === "duitku"
+                  ? isIndo
+                    ? "Sistem sedang menghubungkan ke gateway pembayaran resmi Duitku..."
+                    : "Securely connecting you to the official Duitku payment gateway..."
+                  : isIndo
+                    ? "Sistem sedang menyiapkan pesanan dan instruksi pembayaran Anda..."
+                    : "Securely preparing your order and payment instructions..."}
             </p>
 
             {/* Security Badge */}
@@ -919,7 +933,10 @@ export default function Checkout2026View({
                 {T.paymentMethod}
               </h2>
             </div>
-            {!form?.duitkuPaymentMethod && form?.paymentOptionId === "duitku" && (
+            {((!form?.duitkuPaymentMethod && form?.paymentOptionId === "duitku") ||
+              (!form?.ipaymuPaymentChannel &&
+                form?.paymentOptionId === "ipaymu" &&
+                form?.ipaymuCheckoutMode !== "hosted_redirect")) && (
               <span className="text-[11px] font-semibold text-[#fe6f05] bg-[#fe6f05]/10 border border-[#fe6f05]/30 px-2.5 py-0.5 rounded-full">
                 {isIndo ? "Pilih saluran pembayaran" : "Choose channel"}
               </span>
@@ -929,79 +946,147 @@ export default function Checkout2026View({
           <div className="space-y-2 mt-3">
             {form?.paymentOptions?.map((opt) => {
               const isSelected = form?.paymentOptionId === opt.id;
+              const optionTitle =
+                opt.id === "duitku"
+                  ? "Duitku POP (Instant VA, E-Wallet, QRIS)"
+                  : opt.id === "ipaymu"
+                    ? "iPaymu (Instant VA, QRIS, E-Wallet, Minimarket)"
+                    : opt.title;
               return (
-                <div
-                  key={opt.id}
-                  className={`co26-shopee-payment-option ${isSelected ? "is-selected" : ""}`}
-                  onClick={() => form?.setPaymentOptionId?.(opt.id)}
-                  role="button"
-                  tabIndex={0}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className={`co26-radio-dot ${isSelected ? "is-checked" : ""}`}>
-                      {isSelected && <span className="co26-radio-inner" />}
-                    </span>
-                    <div>
-                      <strong className="text-xs sm:text-sm font-bold text-slate-100 block">
-                        {opt.id === "duitku" ? "Duitku POP (Instant VA, E-Wallet, QRIS)" : opt.title}
-                      </strong>
+                <div key={opt.id} className="space-y-2">
+                  <div
+                    className={`co26-shopee-payment-option ${isSelected ? "is-selected" : ""}`}
+                    onClick={() => form?.setPaymentOptionId?.(opt.id)}
+                    role="button"
+                    tabIndex={0}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className={`co26-radio-dot ${isSelected ? "is-checked" : ""}`}>
+                        {isSelected && <span className="co26-radio-inner" />}
+                      </span>
+                      <div>
+                        <strong className="text-xs sm:text-sm font-bold text-slate-100 block">
+                          {optionTitle}
+                        </strong>
+                      </div>
                     </div>
                   </div>
+
+                  {/* Exclusive Accordion: Duitku POP Channels */}
+                  {isSelected && opt.id === "duitku" && Array.isArray(form?.duitkuPaymentMethods) && (
+                    <div
+                      className={`co26-shopee-channel-box p-3 rounded-xl bg-slate-900/60 border transition-all duration-200 ${
+                        !form?.duitkuPaymentMethod &&
+                        status?.error &&
+                        (status.error.includes("saluran pembayaran") || status.error.includes("payment channel"))
+                          ? "border-[#fe6f05] ring-2 ring-[#fe6f05]/40"
+                          : "border-slate-700/60"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-2.5">
+                        <p className="text-xs font-bold text-slate-300">
+                          {T.chooseChannel}:
+                        </p>
+                        <span className="text-[11px] font-medium text-slate-400">
+                          {form?.duitkuPaymentMethod
+                            ? form.duitkuPaymentMethods.find((m) => m.code === form.duitkuPaymentMethod)?.label || ""
+                            : (isIndo ? "Belum ada yang dipilih" : "None selected")}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {form.duitkuPaymentMethods.map((method) => {
+                          const isMethodSelected = form?.duitkuPaymentMethod === method.code;
+                          const brand = DUITKU_CHANNEL_BRANDS[method.code] || {
+                            mark: method.code,
+                            tone: "default",
+                          };
+
+                          return (
+                            <button
+                              key={method.code}
+                              type="button"
+                              onClick={() => form?.setDuitkuPaymentMethod?.(method.code)}
+                              className={`co26-shopee-channel-btn ${isMethodSelected ? "is-selected" : ""}`}
+                            >
+                              <span className={`co26-duitku-tag tone-${brand.tone}`}>
+                                {brand.mark}
+                              </span>
+                              <span className="text-xs font-semibold text-slate-200 truncate">
+                                {method.label}
+                              </span>
+                              {isMethodSelected && (
+                                <Check size={14} className="text-[#fe6f05] ml-auto shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Exclusive Accordion: iPaymu Payment Channels */}
+                  {isSelected && opt.id === "ipaymu" && (
+                    form?.ipaymuCheckoutMode === "hosted_redirect" ? (
+                      <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-700/60 text-xs text-slate-300 flex items-start gap-2">
+                        <Info size={15} className="text-[#fe6f05] shrink-0 mt-0.5" />
+                        <span>
+                          {isIndo
+                            ? "Anda akan diarahkan ke halaman pembayaran aman iPaymu untuk memilih Virtual Account, QRIS, E-Wallet, atau Minimarket."
+                            : "You will be redirected to the official iPaymu payment page to select your Virtual Account, QRIS, E-Wallet, or Retail channel."}
+                        </span>
+                      </div>
+                    ) : Array.isArray(form?.ipaymuPaymentChannels) ? (
+                      <div
+                        className={`co26-shopee-channel-box p-3 rounded-xl bg-slate-900/60 border transition-all duration-200 ${
+                          !form?.ipaymuPaymentChannel &&
+                          status?.error &&
+                          (status.error.includes("saluran pembayaran") || status.error.includes("payment channel"))
+                            ? "border-[#fe6f05] ring-2 ring-[#fe6f05]/40"
+                            : "border-slate-700/60"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-2.5">
+                          <p className="text-xs font-bold text-slate-300">
+                            {T.chooseChannel}:
+                          </p>
+                          <span className="text-[11px] font-medium text-slate-400">
+                            {form?.ipaymuPaymentChannel
+                              ? form.ipaymuPaymentChannels.find((m) => m.code === form.ipaymuPaymentChannel)?.label || ""
+                              : (isIndo ? "Belum ada yang dipilih" : "None selected")}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {form.ipaymuPaymentChannels.map((channel) => {
+                            const isChannelSelected = form?.ipaymuPaymentChannel === channel.code;
+                            const mark = channel.mark || String(channel.paymentChannel || "").toUpperCase().slice(0, 4);
+                            const tone = channel.tone || "default";
+
+                            return (
+                              <button
+                                key={channel.code}
+                                type="button"
+                                onClick={() => form?.setIpaymuPaymentChannel?.(channel.code)}
+                                className={`co26-shopee-channel-btn ${isChannelSelected ? "is-selected" : ""}`}
+                              >
+                                <span className={`co26-duitku-tag tone-${tone}`}>
+                                  {mark}
+                                </span>
+                                <span className="text-xs font-semibold text-slate-200 truncate">
+                                  {channel.label}
+                                </span>
+                                {isChannelSelected && (
+                                  <Check size={14} className="text-[#fe6f05] ml-auto shrink-0" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : null
+                  )}
                 </div>
               );
             })}
-
-            {/* If Duitku selected, display channel options */}
-            {form?.paymentOptionId === "duitku" && Array.isArray(form?.duitkuPaymentMethods) && (
-              <div
-                className={`co26-shopee-channel-box mt-3 p-3 rounded-xl bg-slate-900/60 border transition-all duration-200 ${
-                  !form?.duitkuPaymentMethod &&
-                  status?.error &&
-                  (status.error.includes("saluran pembayaran") || status.error.includes("payment channel"))
-                    ? "border-[#fe6f05] ring-2 ring-[#fe6f05]/40"
-                    : "border-slate-700/60"
-                }`}
-              >
-                <div className="flex items-center justify-between mb-2.5">
-                  <p className="text-xs font-bold text-slate-300">
-                    {T.chooseChannel}:
-                  </p>
-                  <span className="text-[11px] font-medium text-slate-400">
-                    {form?.duitkuPaymentMethod
-                      ? form.duitkuPaymentMethods.find((m) => m.code === form.duitkuPaymentMethod)?.label || ""
-                      : (isIndo ? "Belum ada yang dipilih" : "None selected")}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {form.duitkuPaymentMethods.map((method) => {
-                    const isMethodSelected = form?.duitkuPaymentMethod === method.code;
-                    const brand = DUITKU_CHANNEL_BRANDS[method.code] || {
-                      mark: method.code,
-                      tone: "default",
-                    };
-
-                    return (
-                      <button
-                        key={method.code}
-                        type="button"
-                        onClick={() => form?.setDuitkuPaymentMethod?.(method.code)}
-                        className={`co26-shopee-channel-btn ${isMethodSelected ? "is-selected" : ""}`}
-                      >
-                        <span className={`co26-duitku-tag tone-${brand.tone}`}>
-                          {brand.mark}
-                        </span>
-                        <span className="text-xs font-semibold text-slate-200 truncate">
-                          {method.label}
-                        </span>
-                        {isMethodSelected && (
-                          <Check size={14} className="text-[#fe6f05] ml-auto shrink-0" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </div>
         </section>
 

@@ -5,8 +5,8 @@ export interface PaymentAttributes {
   suborderId: number;
   storeId: number;
   storePaymentProfileId?: number | null;
-  paymentChannel: "QRIS" | "DUITKU";
-  paymentType: "QRIS_STATIC" | "DUITKU_POP";
+  paymentChannel: "QRIS" | "DUITKU" | "IPAYMU";
+  paymentType: "QRIS_STATIC" | "DUITKU_POP" | "IPAYMU_REDIRECT" | "IPAYMU_DIRECT";
   externalReference?: string | null;
   internalReference: string;
   amount: number;
@@ -52,8 +52,8 @@ export class Payment
   declare suborderId: number;
   declare storeId: number;
   declare storePaymentProfileId?: number | null;
-  declare paymentChannel: "QRIS" | "DUITKU";
-  declare paymentType: "QRIS_STATIC" | "DUITKU_POP";
+  declare paymentChannel: "QRIS" | "DUITKU" | "IPAYMU";
+  declare paymentType: "QRIS_STATIC" | "DUITKU_POP" | "IPAYMU_REDIRECT" | "IPAYMU_DIRECT";
   declare externalReference?: string | null;
   declare internalReference: string;
   declare amount: number;
@@ -137,13 +137,13 @@ export class Payment
           },
         },
         paymentChannel: {
-          type: DataTypes.ENUM("QRIS", "DUITKU"),
+          type: DataTypes.ENUM("QRIS", "DUITKU", "IPAYMU"),
           allowNull: false,
           defaultValue: "QRIS",
           field: "payment_channel",
         },
         paymentType: {
-          type: DataTypes.ENUM("QRIS_STATIC", "DUITKU_POP"),
+          type: DataTypes.ENUM("QRIS_STATIC", "DUITKU_POP", "IPAYMU_REDIRECT", "IPAYMU_DIRECT"),
           allowNull: false,
           defaultValue: "QRIS_STATIC",
           field: "payment_type",

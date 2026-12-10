@@ -24,6 +24,7 @@ import { PaymentStatusLog } from "./PaymentStatusLog.js";
 import { OrderCollectionClaim } from "./OrderCollectionClaim.js";
 import { OrderPaymentAttempt } from "./OrderPaymentAttempt.js";
 import { DuitkuCallbackInbox } from "./DuitkuCallbackInbox.js";
+import { IpaymuCallbackInbox } from "./IpaymuCallbackInbox.js";
 import { OrderPaymentAttemptEvent } from "./OrderPaymentAttemptEvent.js";
 import { OrderPaymentSecurityEvent } from "./OrderPaymentSecurityEvent.js";
 import { Shipment } from "./Shipment.js";
@@ -119,6 +120,7 @@ function initModels() {
     OrderCollectionClaim.initModel(sequelize);
     OrderPaymentAttempt.initModel(sequelize);
     DuitkuCallbackInbox.initModel(sequelize);
+    IpaymuCallbackInbox.initModel(sequelize);
     OrderPaymentAttemptEvent.initModel(sequelize);
     OrderPaymentSecurityEvent.initModel(sequelize);
     Shipment.initModel(sequelize);
@@ -161,6 +163,7 @@ function initModels() {
         OrderCollectionClaim,
         OrderPaymentAttempt,
         DuitkuCallbackInbox,
+        IpaymuCallbackInbox,
         OrderPaymentAttemptEvent,
         OrderPaymentSecurityEvent,
         Shipment,
@@ -474,4 +477,4 @@ export async function resetDbDev() {
         await sequelize.query("SET FOREIGN_KEY_CHECKS = 1;");
     }
 }
-export { sequelize, User, Store, StoreRole, StoreMember, StoreAuditLog, StorePaymentProfile, StorePaymentProfileRequest, StoreApplication, Product, Category, ProductCategory, Cart, CartItem, Order, OrderItem, Suborder, SuborderItem, Payment, PaymentProof, PaymentStatusLog, OrderCollectionClaim, OrderPaymentAttempt, DuitkuCallbackInbox, OrderPaymentAttemptEvent, OrderPaymentSecurityEvent, Shipment, TrackingEvent, Coupon, ProductReview, Attribute, Language, Currency, Notification, UserAddress, UserRegistrationVerification, StoreWithdrawal, NewsletterSubscriber, BugReport, StoreShowcase, StoreShowcaseProduct, };
+export { sequelize, User, Store, StoreRole, StoreMember, StoreAuditLog, StorePaymentProfile, StorePaymentProfileRequest, StoreApplication, Product, Category, ProductCategory, Cart, CartItem, Order, OrderItem, Suborder, SuborderItem, Payment, PaymentProof, PaymentStatusLog, OrderCollectionClaim, OrderPaymentAttempt, DuitkuCallbackInbox, IpaymuCallbackInbox, OrderPaymentAttemptEvent, OrderPaymentSecurityEvent, Shipment, TrackingEvent, Coupon, ProductReview, Attribute, Language, Currency, Notification, UserAddress, UserRegistrationVerification, StoreWithdrawal, NewsletterSubscriber, BugReport, StoreShowcase, StoreShowcaseProduct, };

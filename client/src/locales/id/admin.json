@@ -97,7 +97,9 @@
     "Processing": "Diproses",
     "Delivered": "Terkirim",
     "Active Stores": "Toko Aktif",
-    "Weekly Sales Overview": "Ringkasan Penjualan Mingguan",
+    "Weekly Sales Overview": "Ringkasan Penjualan 7 Hari",
+    "Sales Overview 30d": "Ringkasan Penjualan 30 Hari",
+    "Sales Overview 90d": "Ringkasan Penjualan 90 Hari",
     "Best Selling Products": "Produk Terlaris",
     "Top performers in selected range": "Performa teratas di rentang waktu yang dipilih",
     "Loading dashboard data": "Memuat data dasbor",
@@ -119,10 +121,13 @@
     "up": "naik",
     "down": "turun",
     "across the selected period.": " selama periode yang dipilih.",
+    "Sales are flat across the selected period.": "Penjualan cenderung stabil selama periode yang dipilih.",
     "Revenue by Product": "Pendapatan per Produk",
     "Revenue contribution from leading products": "Kontribusi pendapatan dari produk unggulan",
     "Order Status Funnel": "Corong Status Pesanan",
     "Current all-time fulfillment distribution": "Distribusi pemenuhan keseluruhan saat ini",
+    "Pending": "Menunggu",
+    "Paid": "Dibayar",
     "Shipped": "Dikirim",
     "Cancelled": "Dibatalkan",
     "vs yesterday": "vs kemarin",
@@ -139,9 +144,22 @@
     "Retry": "Coba lagi",
     "Sales": "Penjualan",
     "Orders": "Pesanan",
+    "ordersUnit": "pesanan",
     "Total Sales": "Total Penjualan",
     "View All Orders": "Lihat Semua Pesanan",
-    "sold": "terjual"
+    "sold": "terjual",
+    "Unnamed product": "Produk tanpa nama",
+    "Guest": "Tamu",
+    "netSalesHint": "Omzet bersih tanpa pesanan dibatalkan",
+    "UpdatedAt": "Diperbarui {{time}}",
+    "activeQueueCount": "{{count}} pesanan perlu diproses",
+    "queueClear": "Semua antrean pesanan aman",
+    "triage": {
+      "title": "Perlu Tindakan Admin",
+      "ordersToProcess": "Pesanan Diproses",
+      "storeApplications": "Aplikasi Toko",
+      "withdrawals": "Penarikan Dana"
+    }
   },
   "quickActions": {
     "Add Product": "Tambah Produk",
@@ -2201,6 +2219,8 @@
         "gaKeyInvalid": "Format Google Analytics ID tidak valid (contoh: G-XXXXXXXXXX, AW-..., atau UA-...).",
         "duitkuSandboxInvalid": "Merchant Code atau API Key Sandbox Duitku hanya boleh berisi huruf dan angka.",
         "duitkuProductionInvalid": "Merchant Code atau API Key Production Duitku hanya boleh berisi huruf dan angka.",
+        "ipaymuSandboxInvalid": "Nomor VA atau API Key Sandbox iPaymu tidak sesuai format.",
+        "ipaymuProductionInvalid": "Nomor VA atau API Key Production iPaymu tidak sesuai format.",
         "tawkInvalid": "Property ID dan Widget ID Tawk.to hanya boleh berisi karakter alfanumerik (6–64 karakter).",
         "missingWhenEnabled": "{{provider}} diaktifkan, namun kredensial wajibnya belum lengkap.",
         "fixBeforeSave": "Perbaiki format input yang tidak valid sebelum menyimpan."
@@ -2208,6 +2228,7 @@
       "statuses": {
         "ready": "Siap",
         "readyLive": "Siap & Live",
+        "standby": "Siaga (Standby)",
         "off": "Nonaktif",
         "disabled": "Nonaktif",
         "missing": "Kredensial Kurang",
@@ -2217,6 +2238,8 @@
       },
       "runtimeNotes": {
         "liveCheckout": "Didukung di halaman Checkout Pembeli.",
+        "standbyCheckout": "Kredensial siap (Siaga). Tidak tampil di checkout baru karena mode Gateway Tunggal sedang memilih gateway lain, tetapi webhook pelunasan untuk pesanan lama tetap aktif.",
+        "ipaymuDomainHint": "Untuk Production, pastikan domain returnUrl, cancelUrl, dan notifyUrl sudah didaftarkan di Dashboard iPaymu agar tidak terkena error 406 invalid domain.",
         "liveIntegration": "Skrip aktif dimuat otomatis di Storefront.",
         "stripeFlow": "Aktif untuk pembayaran ulang / jalur Stripe pesanan; belum tampil di pilihan utama Checkout v2.",
         "codFlow": "Aktif di API order backend; halaman Checkout saat ini memprioritaskan Duitku & Manual QRIS.",
@@ -2227,6 +2250,7 @@
       "secretSavedHint": "Kosongkan jika tidak ingin mengganti secret yang sudah tersimpan.",
       "copyHelper": {
         "duitkuCallbackLabel": "URL Callback Duitku (Tempel di Dashboard Duitku)",
+        "ipaymuCallbackLabel": "URL Callback / Notify iPaymu (Tempel di Dashboard iPaymu)",
         "stripeWebhookLabel": "URL Webhook Stripe (Tempel di Stripe Developers -> Webhooks)",
         "gaHint": "Mendukung Google Analytics 4 (G-XXXXXXXXXX) atau Google Ads (AW-...). Skrip otomatis dipasang ke Storefront saat aktif.",
         "tawkHint": "Ambil Property ID & Widget ID dari kode embed Tawk.to: embed.tawk.to/{PropertyID}/{WidgetID}",
@@ -2237,7 +2261,19 @@
         "subtitle": "Atur metode yang tersedia bagi pembeli saat checkout beserta kredensial gateway.",
         "availabilityLabel": "Ketersediaan Checkout Aktif",
         "primaryGroupTitle": "Metode Utama & Checkout Toko",
-        "gatewayGroupTitle": "Payment Gateway Terintegrasi"
+        "gatewayGroupTitle": "Payment Gateway Terintegrasi",
+        "routing": {
+          "title": "Kebijakan Anti-Bentrok Gateway Otomatis",
+          "desc": "Atur bagaimana Duitku POP dan iPaymu tampil di halaman Checkout agar saluran pembayaran (VA/QRIS/E-Wallet) tidak duplikat.",
+          "modeLabel": "Mode Tampilan Checkout",
+          "modeSingle": "Gateway Tunggal / Eksklusif (Direkomendasikan)",
+          "modeSingleHint": "Hanya 1 gateway otomatis yang tampil di /checkout. Gateway satunya tetap tersimpan sebagai cadangan (Hot Standby) & webhook pesanan lama tetap aktif.",
+          "modeMulti": "Multi-Gateway (Accordion Pilihan Pembeli)",
+          "modeMultiHint": "Keduanya tampil sebagai opsi radio terpisah (hanya 1 yang terbuka saat dipilih) sehingga pembeli bebas memilih gateway.",
+          "primaryLabel": "Gateway Otomatis Utama (Prioritas #1)",
+          "primaryDuitku": "Duitku POP Gateway",
+          "primaryIpaymu": "iPaymu Payment Gateway"
+        }
       },
       "providers": {
         "cod": {
@@ -2263,6 +2299,29 @@
           "productionApiKeyLabel": "Production API Key",
           "productionApiKeyPlaceholder": "Masukkan Production API Key Duitku",
           "savedKeyPlaceholder": "API Key tersimpan (isi untuk mengganti)"
+        },
+        "ipaymu": {
+          "title": "iPaymu Payment Gateway",
+          "desc": "Virtual Account, QRIS, E-Wallet, dan Minimarket (Alfamart/Indomaret) otomatis via iPaymu API v2.",
+          "environmentLabel": "Lingkungan (Environment)",
+          "envSandbox": "Sandbox (Uji Coba)",
+          "envProduction": "Production (Live)",
+          "checkoutModeLabel": "Mode Pemilihan Saluran di Checkout",
+          "checkoutModeChannelSelect": "Pilih Channel di Halaman Checkout Toko (Konsisten dengan Duitku)",
+          "checkoutModeHostedRedirect": "Pilih Channel Langsung di Halaman iPaymu (Ringkas)",
+          "sandboxVaLabel": "Sandbox VA Number",
+          "sandboxVaPlaceholder": "Contoh: 0000001234567890",
+          "sandboxApiKeyLabel": "Sandbox API Key",
+          "sandboxApiKeyPlaceholder": "Masukkan Sandbox API Key iPaymu",
+          "productionVaLabel": "Production VA Number",
+          "productionVaPlaceholder": "Masukkan Production VA Number iPaymu",
+          "productionApiKeyLabel": "Production API Key",
+          "productionApiKeyPlaceholder": "Masukkan Production API Key iPaymu",
+          "savedKeyPlaceholder": "API Key tersimpan (isi untuk mengganti)",
+          "testConnection": "Uji Koneksi API iPaymu",
+          "testingConnection": "Menguji koneksi...",
+          "testSuccess": "Koneksi iPaymu berhasil ({{count}} saluran pembayaran aktif).",
+          "testFailed": "Gagal terhubung ke API iPaymu."
         },
         "stripe": {
           "title": "Stripe Checkout",

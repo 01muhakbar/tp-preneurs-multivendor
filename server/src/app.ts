@@ -85,6 +85,7 @@ import storeCustomizationRouter from "./routes/store.customization.js";
 import storeSettingsRouter from "./routes/store.settings.js";
 import stripeWebhookRouter from "./routes/store.stripeWebhook.js";
 import duitkuCallbackRouter from "./routes/duitku.callback.js";
+import ipaymuCallbackRouter from "./routes/ipaymu.callback.js";
 import publicRouter from "./routes/public.js";
 import healthRouter from "./routes/health.js";
 import { Order, OrderPaymentAttempt } from "./models/index.js";
@@ -132,6 +133,7 @@ app.use(requestIdMiddleware);
 app.use(cookieParser());
 app.use("/api/store", stripeWebhookRouter);
 app.use("/api/payments/duitku", duitkuCallbackRouter);
+app.use("/api/payments/ipaymu", ipaymuCallbackRouter);
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 
@@ -250,6 +252,9 @@ app.get(["/site.webmanifest", "/manifest.webmanifest"], (_req, res) => {
 });
 
 app.get("/payments/return", async (req, res) => {
+  const rawProvider = Array.isArray(req.query.provider) ? req.query.provider[0] : req.query.provider;
+  const provider = String(rawProvider || "").trim().toLowerCase() === "ipaymu" ? "ipaymu" : "duitku";
+
   let orderId: string | null = null;
   const rawOrderId = req.query.orderId;
   const firstOrderId = Array.isArray(rawOrderId) ? rawOrderId[0] : rawOrderId;
@@ -257,12 +262,13 @@ app.get("/payments/return", async (req, res) => {
     orderId = firstOrderId.trim();
   }
 
-  const rawMerchantOrderId = req.query.merchantOrderId;
+  const rawMerchantOrderId =
+    req.query.merchantOrderId ?? req.query.referenceId ?? req.query.reference_id;
   const merchantOrderId = (
     Array.isArray(rawMerchantOrderId) ? rawMerchantOrderId[0] : rawMerchantOrderId
   ) as string | undefined;
 
-  const rawReference = req.query.reference;
+  const rawReference = req.query.reference ?? req.query.sid ?? req.query.trx_id;
   const reference = (
     Array.isArray(rawReference) ? rawReference[0] : rawReference
   ) as string | undefined;
@@ -306,7 +312,11 @@ app.get("/payments/return", async (req, res) => {
   const target = new URL(targetPath, normalizeClientBaseUrl());
   const allowedKeys = [
     "merchantOrderId",
+    "referenceId",
     "reference",
+    "sid",
+    "trx_id",
+    "status",
     "resultCode",
     "responseCode",
     "statusCode",
@@ -321,7 +331,25 @@ app.get("/payments/return", async (req, res) => {
   if (!target.searchParams.has("resultCode") && target.searchParams.has("responseCode")) {
     target.searchParams.set("resultCode", target.searchParams.get("responseCode")!);
   }
-  target.searchParams.set("duitkuReturn", "1");
+  target.searchParams.set("paymentReturn", "1");
+  target.searchParams.set("provider", provider);
+  if (provider === "ipaymu") {
+    target.searchParams.set("ipaymuReturn", "1");
+  } else {
+    target.searchParams.set("duitkuReturn", "1");
+  }
+  return res.redirect(302, target.toString());
+});
+
+app.get("/payments/cancel", async (req, res) => {
+  const rawOrderId = Array.isArray(req.query.orderId) ? req.query.orderId[0] : req.query.orderId;
+  const orderId = typeof rawOrderId === "string" && rawOrderId.trim() ? rawOrderId.trim() : null;
+  const rawProvider = Array.isArray(req.query.provider) ? req.query.provider[0] : req.query.provider;
+  const provider = String(rawProvider || "ipaymu").trim().toLowerCase() || "ipaymu";
+  const targetPath = orderId ? `/user/my-orders/${encodeURIComponent(orderId)}` : "/user/my-orders";
+  const target = new URL(targetPath, normalizeClientBaseUrl());
+  target.searchParams.set("paymentCancelled", "1");
+  target.searchParams.set("provider", provider);
   return res.redirect(302, target.toString());
 });
 

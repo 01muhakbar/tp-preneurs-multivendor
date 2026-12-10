@@ -206,14 +206,24 @@ function QrPaymentCard({ payment, isSubmitting, onCopyAmount, onCopyReference, o
 
 function HostedPaymentCard({ payment, isSubmitting, onCopyAmount, onCopyReference, onCancelPayment, t }) {
   const paymentUrl = payment?.primaryPayment?.paymentUrl || payment?.paymentUrl || payment?.collection?.paymentUrl || "";
+  const railUpper = String(
+    payment?.primaryPayment?.collectionRail ||
+      payment?.collectionRail ||
+      payment?.collection?.collectionRail ||
+      payment?.primaryPayment?.method ||
+      ""
+  ).toUpperCase();
+  const isIpaymu = railUpper.includes("IPAYMU");
+  const gatewayName = isIpaymu ? "iPaymu" : "Duitku";
+  const gatewayRailLabel = isIpaymu ? "iPaymu Gateway" : "Duitku POP";
   return (
     <article className="tp-payment-qr-card tp-payment-hosted-card">
       <div className="tp-payment-qr-card__heading">
         <div>
-          <h2>Duitku Payment</h2>
-          <p>Complete this payment on the Duitku hosted payment page.</p>
+          <h2>{gatewayName} Payment</h2>
+          <p>Complete this payment on the {gatewayName} hosted payment page.</p>
         </div>
-        <span>{payment?.primaryPayment?.method || "Duitku POP"}</span>
+        <span>{payment?.primaryPayment?.method || gatewayRailLabel}</span>
       </div>
       <div className="tp-payment-qr-card__body">
         <div className="tp-payment-hosted-card__icon" aria-hidden="true">
@@ -222,7 +232,7 @@ function HostedPaymentCard({ payment, isSubmitting, onCopyAmount, onCopyReferenc
         <dl className="tp-payment-qr-card__details">
           <div><dt>{t("orderPayment.amount")}</dt><dd className="is-amount">{payment.amountDisplay}</dd></div>
           <div><dt>{t("orderPayment.timeRemaining")}</dt><dd className="is-due">{payment.dueAtLabel}</dd></div>
-          <div><dt>{t("orderPayment.destination")}</dt><dd>Duitku POP</dd><small>{payment?.primaryPayment?.attemptStatus || payment?.attemptStatus || "-"}</small></div>
+          <div><dt>{t("orderPayment.destination")}</dt><dd>{gatewayRailLabel}</dd><small>{payment?.primaryPayment?.attemptStatus || payment?.attemptStatus || "-"}</small></div>
           <div><dt>{t("orderPayment.merchant")}</dt><dd>{payment?.primaryPayment?.storeName || payment.qr.storeName}</dd><small>{payment?.primaryPayment?.callbackState || payment?.callbackState || "NONE"}</small></div>
           <div><dt>{t("orderPayment.referenceId")}</dt><dd title={payment.paymentReference}>{payment.paymentReference}</dd><button type="button" onClick={onCopyReference} aria-label="Copy payment reference"><Copy aria-hidden="true" /></button></div>
         </dl>
@@ -235,14 +245,14 @@ function HostedPaymentCard({ payment, isSubmitting, onCopyAmount, onCopyReferenc
         {paymentUrl ? (
           <a href={paymentUrl} target="_blank" rel="noopener noreferrer" className="is-primary">
             <WalletCards aria-hidden="true" />
-            Open Duitku Payment
+            Open {gatewayName} Payment
           </a>
         ) : null}
         {onCancelPayment ? <button type="button" className="is-danger" onClick={onCancelPayment} disabled={isSubmitting}><X aria-hidden="true" />{t("orderPayment.cancelPayment")}</button> : null}
       </div>
       <div className="tp-payment-qr-card__notice">
         <ShieldCheck aria-hidden="true" />
-        <span>Payment proof upload is disabled for Duitku hosted payments. Settlement must come from Duitku callback reconciliation.</span>
+        <span>Payment proof upload is disabled for {gatewayName} hosted payments. Settlement must come from {gatewayName} callback reconciliation.</span>
       </div>
     </article>
   );

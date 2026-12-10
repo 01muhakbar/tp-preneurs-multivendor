@@ -24,6 +24,7 @@ import { PaymentStatusLog } from "./PaymentStatusLog.js";
 import { OrderCollectionClaim } from "./OrderCollectionClaim.js";
 import { OrderPaymentAttempt } from "./OrderPaymentAttempt.js";
 import { DuitkuCallbackInbox } from "./DuitkuCallbackInbox.js";
+import { IpaymuCallbackInbox } from "./IpaymuCallbackInbox.js";
 import { OrderPaymentAttemptEvent } from "./OrderPaymentAttemptEvent.js";
 import { OrderPaymentSecurityEvent } from "./OrderPaymentSecurityEvent.js";
 import { Shipment } from "./Shipment.js";
@@ -133,6 +134,7 @@ function initModels() {
   OrderCollectionClaim.initModel(sequelize);
   OrderPaymentAttempt.initModel(sequelize);
   DuitkuCallbackInbox.initModel(sequelize);
+  IpaymuCallbackInbox.initModel(sequelize);
   OrderPaymentAttemptEvent.initModel(sequelize);
   OrderPaymentSecurityEvent.initModel(sequelize);
   Shipment.initModel(sequelize);
@@ -176,6 +178,7 @@ function initModels() {
     OrderCollectionClaim,
     OrderPaymentAttempt,
     DuitkuCallbackInbox,
+    IpaymuCallbackInbox,
     OrderPaymentAttemptEvent,
     OrderPaymentSecurityEvent,
     Shipment,
@@ -562,6 +565,7 @@ export {
   OrderCollectionClaim,
   OrderPaymentAttempt,
   DuitkuCallbackInbox,
+  IpaymuCallbackInbox,
   OrderPaymentAttemptEvent,
   OrderPaymentSecurityEvent,
   Shipment,

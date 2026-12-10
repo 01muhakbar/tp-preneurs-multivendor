@@ -13,9 +13,11 @@ export const CANONICAL_BRANDING_SELLER_LOGO_URL =
 
 export const DEFAULT_STORE_SETTINGS = {
   payments: {
+    gatewayRoutingMode: "SINGLE_PRIMARY",
+    primaryGateway: "DUITKU",
     cashOnDeliveryEnabled: true,
     manualTransferEnabled: true,
-    stripeEnabled: true,
+    stripeEnabled: false,
     stripeKey: "",
     stripeSecret: "",
     stripeWebhookSecret: "",
@@ -28,6 +30,13 @@ export const DEFAULT_STORE_SETTINGS = {
     duitkuSandboxApiKey: "",
     duitkuProductionMerchantCode: "",
     duitkuProductionApiKey: "",
+    ipaymuEnabled: false,
+    ipaymuEnvironment: "sandbox",
+    ipaymuCheckoutMode: "channel_select",
+    ipaymuSandboxVa: "",
+    ipaymuSandboxApiKey: "",
+    ipaymuProductionVa: "",
+    ipaymuProductionApiKey: "",
   },
   socialLogin: {
     googleEnabled: true,
@@ -118,6 +127,7 @@ const PAYMENT_RUNTIME_SUPPORTED = {
   STRIPE: true,
   RAZORPAY: false,
   DUITKU: true,
+  IPAYMU: true,
 } as const;
 
 const SOCIAL_RUNTIME_SUPPORTED = {
@@ -133,6 +143,8 @@ const RAZORPAY_KEY_ID_REGEX = /^rzp_(test|live)_[A-Za-z0-9]+$/;
 const RAZORPAY_SECRET_REGEX = /^[A-Za-z0-9_-]{8,128}$/;
 const DUITKU_MERCHANT_CODE_REGEX = /^[A-Za-z0-9]+$/;
 const DUITKU_API_KEY_REGEX = /^[A-Za-z0-9]+$/;
+const IPAYMU_VA_REGEX = /^[A-Za-z0-9]{6,64}$/;
+const IPAYMU_API_KEY_REGEX = /^[A-Za-z0-9._-]{8,128}$/;
 const GOOGLE_ANALYTICS_KEY_REGEX = /^(G|AW|UA)-[A-Z0-9-]+$/;
 const TAWK_ID_REGEX = /^[A-Za-z0-9]{6,64}$/;
 
@@ -169,6 +181,21 @@ const toBool = (value: unknown, fallback = false) => {
 const normalizeDuitkuEnvironment = (value: unknown, fallback = "sandbox") => {
   const normalized = toText(value, fallback).toLowerCase();
   return normalized === "production" ? "production" : "sandbox";
+};
+
+const normalizeGatewayRoutingMode = (value: unknown, fallback = "SINGLE_PRIMARY") => {
+  const normalized = toText(value, fallback).toUpperCase();
+  return normalized === "MULTI_GATEWAY_CHOICE" ? "MULTI_GATEWAY_CHOICE" : "SINGLE_PRIMARY";
+};
+
+const normalizePrimaryGateway = (value: unknown, fallback = "DUITKU") => {
+  const normalized = toText(value, fallback).toUpperCase();
+  return normalized === "IPAYMU" ? "IPAYMU" : "DUITKU";
+};
+
+const normalizeIpaymuCheckoutMode = (value: unknown, fallback = "channel_select") => {
+  const normalized = toText(value, fallback).toLowerCase();
+  return normalized === "hosted_redirect" ? "hosted_redirect" : "channel_select";
 };
 
 const mergeDeep = (base: any, source: any): any => {
@@ -378,10 +405,22 @@ export const sanitizeStoreSettings = (rawData: unknown) => {
   delete sourceWithoutLegacyDuitkuRoot.duitkuSandboxApiKey;
   delete sourceWithoutLegacyDuitkuRoot.duitkuProductionMerchantCode;
   delete sourceWithoutLegacyDuitkuRoot.duitkuProductionApiKey;
+  delete sourceWithoutLegacyDuitkuRoot.ipaymuEnabled;
+  delete sourceWithoutLegacyDuitkuRoot.ipaymuEnvironment;
+  delete sourceWithoutLegacyDuitkuRoot.ipaymuCheckoutMode;
+  delete sourceWithoutLegacyDuitkuRoot.ipaymuSandboxVa;
+  delete sourceWithoutLegacyDuitkuRoot.ipaymuSandboxApiKey;
+  delete sourceWithoutLegacyDuitkuRoot.ipaymuProductionVa;
+  delete sourceWithoutLegacyDuitkuRoot.ipaymuProductionApiKey;
+  delete sourceWithoutLegacyDuitkuRoot.gatewayRoutingMode;
+  delete sourceWithoutLegacyDuitkuRoot.primaryGateway;
   const paymentsSource = isPlainObject(source.payments) ? source.payments : {};
   const paymentMethodsSource = isPlainObject(source.paymentMethods) ? source.paymentMethods : {};
   const duitkuMethodSource = isPlainObject(paymentMethodsSource.duitku)
     ? paymentMethodsSource.duitku
+    : {};
+  const ipaymuMethodSource = isPlainObject(paymentMethodsSource.ipaymu)
+    ? paymentMethodsSource.ipaymu
     : {};
   const socialLoginSource = isPlainObject(source.socialLogin) ? source.socialLogin : {};
   const analyticsSource = isPlainObject(source.analytics) ? source.analytics : {};
@@ -393,6 +432,26 @@ export const sanitizeStoreSettings = (rawData: unknown) => {
       duitkuMethodSource.environment ??
       source.duitkuEnvironment,
     defaults.payments.duitkuEnvironment
+  );
+  const ipaymuEnvironment = normalizeDuitkuEnvironment(
+    paymentsSource.ipaymuEnvironment ??
+      ipaymuMethodSource.environment ??
+      source.ipaymuEnvironment,
+    defaults.payments.ipaymuEnvironment
+  );
+  const ipaymuCheckoutMode = normalizeIpaymuCheckoutMode(
+    paymentsSource.ipaymuCheckoutMode ??
+      ipaymuMethodSource.checkoutMode ??
+      source.ipaymuCheckoutMode,
+    defaults.payments.ipaymuCheckoutMode
+  );
+  const gatewayRoutingMode = normalizeGatewayRoutingMode(
+    paymentsSource.gatewayRoutingMode ?? source.gatewayRoutingMode,
+    defaults.payments.gatewayRoutingMode
+  );
+  const primaryGateway = normalizePrimaryGateway(
+    paymentsSource.primaryGateway ?? source.primaryGateway,
+    defaults.payments.primaryGateway
   );
   const fallbackDuitkuMerchantCode =
     duitkuEnvironment === "production"
@@ -417,6 +476,8 @@ export const sanitizeStoreSettings = (rawData: unknown) => {
     payments: {
       ...defaults.payments,
       ...paymentsSource,
+      gatewayRoutingMode,
+      primaryGateway,
       cashOnDeliveryEnabled: toBool(
         paymentsSource.cashOnDeliveryEnabled,
         defaults.payments.cashOnDeliveryEnabled
@@ -435,9 +496,6 @@ export const sanitizeStoreSettings = (rawData: unknown) => {
       ),
       razorPayKeyId: toText(paymentsSource.razorPayKeyId, ""),
       razorPayKeySecret: toText(paymentsSource.razorPayKeySecret, ""),
-      paypalEnabled: toBool(paymentsSource.paypalEnabled, defaults.payments.paypalEnabled),
-      paypalClientId: toText(paymentsSource.paypalClientId, ""),
-      paypalSecretKey: toText(paymentsSource.paypalSecretKey, ""),
       duitkuEnabled: toBool(
         paymentsSource.duitkuEnabled ?? duitkuMethodSource.enabled ?? source.duitkuEnabled,
         defaults.payments.duitkuEnabled
@@ -465,6 +523,34 @@ export const sanitizeStoreSettings = (rawData: unknown) => {
         paymentsSource.duitkuProductionApiKey ??
           duitkuMethodSource.productionApiKey ??
           (duitkuEnvironment === "production" ? fallbackDuitkuApiKey : ""),
+        ""
+      ),
+      ipaymuEnabled: toBool(
+        paymentsSource.ipaymuEnabled ?? ipaymuMethodSource.enabled ?? source.ipaymuEnabled,
+        defaults.payments.ipaymuEnabled
+      ),
+      ipaymuEnvironment,
+      ipaymuCheckoutMode,
+      ipaymuSandboxVa: toText(
+        paymentsSource.ipaymuSandboxVa ?? ipaymuMethodSource.sandboxVa ?? source.ipaymuSandboxVa,
+        ""
+      ),
+      ipaymuSandboxApiKey: toText(
+        paymentsSource.ipaymuSandboxApiKey ??
+          ipaymuMethodSource.sandboxApiKey ??
+          source.ipaymuSandboxApiKey,
+        ""
+      ),
+      ipaymuProductionVa: toText(
+        paymentsSource.ipaymuProductionVa ??
+          ipaymuMethodSource.productionVa ??
+          source.ipaymuProductionVa,
+        ""
+      ),
+      ipaymuProductionApiKey: toText(
+        paymentsSource.ipaymuProductionApiKey ??
+          ipaymuMethodSource.productionApiKey ??
+          source.ipaymuProductionApiKey,
         ""
       ),
     },
@@ -556,6 +642,7 @@ export const sanitizeStoreSettings = (rawData: unknown) => {
   }
   sanitized.paymentMethods.duitku = {
     ...(sanitized.paymentMethods.duitku || {}),
+    enabled: sanitized.payments.duitkuEnabled,
     environment: sanitized.payments.duitkuEnvironment,
     sandboxMerchantCode: sanitized.payments.duitkuSandboxMerchantCode,
     sandboxApiKey: sanitized.payments.duitkuSandboxApiKey,
@@ -563,6 +650,18 @@ export const sanitizeStoreSettings = (rawData: unknown) => {
     productionApiKey: sanitized.payments.duitkuProductionApiKey,
     apiKey: sanitized.payments.duitkuEnvironment === "production" ? sanitized.payments.duitkuProductionApiKey : sanitized.payments.duitkuSandboxApiKey,
     merchantCode: sanitized.payments.duitkuEnvironment === "production" ? sanitized.payments.duitkuProductionMerchantCode : sanitized.payments.duitkuSandboxMerchantCode,
+  };
+  sanitized.paymentMethods.ipaymu = {
+    ...(sanitized.paymentMethods.ipaymu || {}),
+    enabled: sanitized.payments.ipaymuEnabled,
+    environment: sanitized.payments.ipaymuEnvironment,
+    checkoutMode: sanitized.payments.ipaymuCheckoutMode,
+    sandboxVa: sanitized.payments.ipaymuSandboxVa,
+    sandboxApiKey: sanitized.payments.ipaymuSandboxApiKey,
+    productionVa: sanitized.payments.ipaymuProductionVa,
+    productionApiKey: sanitized.payments.ipaymuProductionApiKey,
+    va: sanitized.payments.ipaymuEnvironment === "production" ? sanitized.payments.ipaymuProductionVa : sanitized.payments.ipaymuSandboxVa,
+    apiKey: sanitized.payments.ipaymuEnvironment === "production" ? sanitized.payments.ipaymuProductionApiKey : sanitized.payments.ipaymuSandboxApiKey,
   };
 
   return sanitized;
@@ -588,6 +687,10 @@ export const mergeStoreSettingsForUpdate = (existingRaw: unknown, incomingRaw: u
         toText(incoming.payments.duitkuSandboxApiKey, "") || existing.payments.duitkuSandboxApiKey,
       duitkuProductionApiKey:
         toText(incoming.payments.duitkuProductionApiKey, "") || existing.payments.duitkuProductionApiKey,
+      ipaymuSandboxApiKey:
+        toText(incoming.payments.ipaymuSandboxApiKey, "") || existing.payments.ipaymuSandboxApiKey,
+      ipaymuProductionApiKey:
+        toText(incoming.payments.ipaymuProductionApiKey, "") || existing.payments.ipaymuProductionApiKey,
     },
     socialLogin: {
       ...incoming.socialLogin,
@@ -744,6 +847,15 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
     configuredButUnavailableLabel: "Configured, runtime unavailable",
   });
 
+  const gatewayRoutingMode = normalizeGatewayRoutingMode(
+    settings.payments.gatewayRoutingMode,
+    "SINGLE_PRIMARY"
+  );
+  const primaryGateway = normalizePrimaryGateway(
+    settings.payments.primaryGateway,
+    "DUITKU"
+  );
+
   const duitkuEnvEnabled =
     settings.payments.duitkuEnabled !== undefined && settings.payments.duitkuEnabled !== null
       ? Boolean(settings.payments.duitkuEnabled)
@@ -752,19 +864,30 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
     settings.payments.duitkuEnvironment,
     process.env.DUITKU_ENV || "sandbox"
   );
+  const duitkuProcessEnvMode = normalizeDuitkuEnvironment(process.env.DUITKU_ENV, "sandbox");
   const duitkuEnvMerchantCode = toText(process.env.DUITKU_MERCHANT_CODE, "");
   const duitkuEnvApiKey = toText(process.env.DUITKU_API_KEY, "");
   const duitkuSandboxMerchantCode =
-    toText(settings.payments.duitkuSandboxMerchantCode, "") || duitkuEnvMerchantCode;
+    toText(settings.payments.duitkuSandboxMerchantCode, "") ||
+    toText(process.env.DUITKU_SANDBOX_MERCHANT_CODE, "") ||
+    (duitkuProcessEnvMode === "sandbox" ? duitkuEnvMerchantCode : "");
   const duitkuSandboxApiKey =
-    toText(settings.payments.duitkuSandboxApiKey, "") || duitkuEnvApiKey;
+    toText(settings.payments.duitkuSandboxApiKey, "") ||
+    toText(process.env.DUITKU_SANDBOX_API_KEY, "") ||
+    (duitkuProcessEnvMode === "sandbox" ? duitkuEnvApiKey : "");
   const duitkuProductionMerchantCode =
-    toText(settings.payments.duitkuProductionMerchantCode, "") || duitkuEnvMerchantCode;
+    toText(settings.payments.duitkuProductionMerchantCode, "") ||
+    toText(process.env.DUITKU_PRODUCTION_MERCHANT_CODE, "") ||
+    (duitkuProcessEnvMode === "production" ? duitkuEnvMerchantCode : "");
   const duitkuProductionApiKey =
-    toText(settings.payments.duitkuProductionApiKey, "") || duitkuEnvApiKey;
+    toText(settings.payments.duitkuProductionApiKey, "") ||
+    toText(process.env.DUITKU_PRODUCTION_API_KEY, "") ||
+    (duitkuProcessEnvMode === "production" ? duitkuEnvApiKey : "");
 
-  const duitkuMerchantCode = duitkuEnvironment === "sandbox" ? duitkuSandboxMerchantCode : duitkuProductionMerchantCode;
-  const duitkuApiKey = duitkuEnvironment === "sandbox" ? duitkuSandboxApiKey : duitkuProductionApiKey;
+  const duitkuMerchantCode =
+    duitkuEnvironment === "sandbox" ? duitkuSandboxMerchantCode : duitkuProductionMerchantCode;
+  const duitkuApiKey =
+    duitkuEnvironment === "sandbox" ? duitkuSandboxApiKey : duitkuProductionApiKey;
   const duitkuMissingFields = [];
   const duitkuInvalidFields = [];
   if (!duitkuMerchantCode) duitkuMissingFields.push("duitkuMerchantCode");
@@ -781,6 +904,13 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
     duitkuEnvEnabled &&
     duitkuValid &&
     PAYMENT_RUNTIME_SUPPORTED.DUITKU;
+  const duitkuCheckoutActive =
+    duitkuEffectiveEnabled &&
+    (gatewayRoutingMode !== "SINGLE_PRIMARY" || primaryGateway === "DUITKU");
+  const duitkuStandby =
+    duitkuValid &&
+    gatewayRoutingMode === "SINGLE_PRIMARY" &&
+    primaryGateway !== "DUITKU";
   const duitkuStatus = buildStatus({
     requestedEnabled: duitkuEnvEnabled,
     configured: duitkuConfigured,
@@ -790,6 +920,77 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
     missingFields: duitkuMissingFields,
     invalidFields: duitkuInvalidFields,
     configuredButUnavailableLabel: "Configured, runtime unavailable",
+    readyLabel: duitkuStandby ? "Standby" : "Ready",
+  });
+
+  const ipaymuEnvEnabled =
+    settings.payments.ipaymuEnabled !== undefined && settings.payments.ipaymuEnabled !== null
+      ? Boolean(settings.payments.ipaymuEnabled)
+      : toBool(process.env.IPAYMU_ENABLED, false);
+  const ipaymuEnvironment = normalizeDuitkuEnvironment(
+    settings.payments.ipaymuEnvironment,
+    process.env.IPAYMU_ENV || "sandbox"
+  );
+  const ipaymuCheckoutMode = normalizeIpaymuCheckoutMode(
+    settings.payments.ipaymuCheckoutMode,
+    "channel_select"
+  );
+  const ipaymuProcessEnvMode = normalizeDuitkuEnvironment(process.env.IPAYMU_ENV, "sandbox");
+  const ipaymuEnvVa = toText(process.env.IPAYMU_VA, "");
+  const ipaymuEnvApiKey = toText(process.env.IPAYMU_API_KEY, "");
+  const ipaymuSandboxVa =
+    toText(settings.payments.ipaymuSandboxVa, "") ||
+    toText(process.env.IPAYMU_SANDBOX_VA, "") ||
+    (ipaymuProcessEnvMode === "sandbox" ? ipaymuEnvVa : "");
+  const ipaymuSandboxApiKey =
+    toText(settings.payments.ipaymuSandboxApiKey, "") ||
+    toText(process.env.IPAYMU_SANDBOX_API_KEY, "") ||
+    (ipaymuProcessEnvMode === "sandbox" ? ipaymuEnvApiKey : "");
+  const ipaymuProductionVa =
+    toText(settings.payments.ipaymuProductionVa, "") ||
+    toText(process.env.IPAYMU_PRODUCTION_VA, "") ||
+    (ipaymuProcessEnvMode === "production" ? ipaymuEnvVa : "");
+  const ipaymuProductionApiKey =
+    toText(settings.payments.ipaymuProductionApiKey, "") ||
+    toText(process.env.IPAYMU_PRODUCTION_API_KEY, "") ||
+    (ipaymuProcessEnvMode === "production" ? ipaymuEnvApiKey : "");
+
+  const ipaymuVa = ipaymuEnvironment === "sandbox" ? ipaymuSandboxVa : ipaymuProductionVa;
+  const ipaymuApiKey =
+    ipaymuEnvironment === "sandbox" ? ipaymuSandboxApiKey : ipaymuProductionApiKey;
+  const ipaymuMissingFields = [];
+  const ipaymuInvalidFields = [];
+  if (!ipaymuVa) ipaymuMissingFields.push("ipaymuVa");
+  if (!ipaymuApiKey) ipaymuMissingFields.push("ipaymuApiKey");
+  if (ipaymuVa && !IPAYMU_VA_REGEX.test(ipaymuVa)) {
+    ipaymuInvalidFields.push("ipaymuVa");
+  }
+  if (ipaymuApiKey && !IPAYMU_API_KEY_REGEX.test(ipaymuApiKey)) {
+    ipaymuInvalidFields.push("ipaymuApiKey");
+  }
+  const ipaymuConfigured = Boolean(ipaymuVa && ipaymuApiKey);
+  const ipaymuValid = ipaymuConfigured && ipaymuInvalidFields.length === 0;
+  const ipaymuEffectiveEnabled =
+    ipaymuEnvEnabled &&
+    ipaymuValid &&
+    PAYMENT_RUNTIME_SUPPORTED.IPAYMU;
+  const ipaymuCheckoutActive =
+    ipaymuEffectiveEnabled &&
+    (gatewayRoutingMode !== "SINGLE_PRIMARY" || primaryGateway === "IPAYMU");
+  const ipaymuStandby =
+    ipaymuValid &&
+    gatewayRoutingMode === "SINGLE_PRIMARY" &&
+    primaryGateway !== "IPAYMU";
+  const ipaymuStatus = buildStatus({
+    requestedEnabled: ipaymuEnvEnabled,
+    configured: ipaymuConfigured,
+    valid: ipaymuValid,
+    effectiveEnabled: ipaymuEffectiveEnabled,
+    runtimeSupported: PAYMENT_RUNTIME_SUPPORTED.IPAYMU,
+    missingFields: ipaymuMissingFields,
+    invalidFields: ipaymuInvalidFields,
+    configuredButUnavailableLabel: "Configured, runtime unavailable",
+    readyLabel: ipaymuStandby ? "Standby" : "Ready",
   });
 
   const cashOnDeliveryStatus = buildStatus({
@@ -893,18 +1094,36 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
   });
 
   const availableMethods = [];
-  if (Boolean(settings.payments.cashOnDeliveryEnabled)) {
-    availableMethods.push({
-      code: "COD",
-      label: "Cash on Delivery",
-      description: "Pay when your order arrives.",
-    });
+  const orderedGateways =
+    primaryGateway === "IPAYMU" ? (["IPAYMU", "DUITKU"] as const) : (["DUITKU", "IPAYMU"] as const);
+  for (const gw of orderedGateways) {
+    if (gw === "DUITKU" && duitkuCheckoutActive) {
+      availableMethods.push({
+        code: "DUITKU",
+        label: "Duitku POP",
+        description: "Pay with Duitku POP payment gateway (VA, E-Wallet, QRIS, Retail).",
+      });
+    }
+    if (gw === "IPAYMU" && ipaymuCheckoutActive) {
+      availableMethods.push({
+        code: "IPAYMU",
+        label: "iPaymu",
+        description: "Pay with iPaymu payment gateway (VA, QRIS, E-Wallet, Minimarket).",
+      });
+    }
   }
   if (Boolean(settings.payments.manualTransferEnabled)) {
     availableMethods.push({
       code: "MANUAL_QRIS",
       label: "Manual Transfer (QRIS by Store)",
       description: "Pay via manual transfer or QRIS by Store.",
+    });
+  }
+  if (Boolean(settings.payments.cashOnDeliveryEnabled)) {
+    availableMethods.push({
+      code: "COD",
+      label: "Cash on Delivery",
+      description: "Pay when your order arrives.",
     });
   }
   if (stripeEffectiveEnabled) {
@@ -914,13 +1133,6 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
       description: "Pay securely with card via Stripe Checkout.",
     });
   }
-  if (duitkuEffectiveEnabled) {
-    availableMethods.push({
-      code: "DUITKU",
-      label: "Duitku",
-      description: "Pay with Duitku payment gateway.",
-    });
-  }
 
   const fatalIssues = [];
   for (const field of [
@@ -928,6 +1140,7 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
     ...stripeWebhookInvalidFields,
     ...razorPayInvalidFields,
     ...duitkuInvalidFields,
+    ...ipaymuInvalidFields,
   ]) {
     fatalIssues.push({
       section: "payments",
@@ -950,11 +1163,70 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
     });
   }
 
+  const redactedPaymentMethods: Record<string, any> = {
+    ...(isPlainObject(settings.paymentMethods) ? settings.paymentMethods : {}),
+  };
+  if (isPlainObject(redactedPaymentMethods.stripe)) {
+    redactedPaymentMethods.stripe = {
+      ...redactedPaymentMethods.stripe,
+      secret: "",
+      webhookSecret: "",
+    };
+  }
+  if (isPlainObject(redactedPaymentMethods.razorpay)) {
+    redactedPaymentMethods.razorpay = {
+      ...redactedPaymentMethods.razorpay,
+      keySecret: "",
+    };
+  }
+  if (isPlainObject(redactedPaymentMethods.duitku)) {
+    redactedPaymentMethods.duitku = {
+      ...redactedPaymentMethods.duitku,
+      sandboxApiKey: "",
+      productionApiKey: "",
+      apiKey: "",
+    };
+  }
+  if (isPlainObject(redactedPaymentMethods.ipaymu)) {
+    redactedPaymentMethods.ipaymu = {
+      ...redactedPaymentMethods.ipaymu,
+      sandboxApiKey: "",
+      productionApiKey: "",
+      apiKey: "",
+    };
+  }
+
+  const redactedSocialLogin: Record<string, any> = {
+    ...settings.socialLogin,
+    googleSecretKey: "",
+    githubSecret: "",
+    facebookSecret: "",
+    facebookAppSecret: "",
+  };
+  if (isPlainObject(redactedSocialLogin.google)) {
+    redactedSocialLogin.google = { ...redactedSocialLogin.google, secret: "" };
+  }
+  if (isPlainObject(redactedSocialLogin.github)) {
+    redactedSocialLogin.github = { ...redactedSocialLogin.github, secret: "" };
+  }
+  if (isPlainObject(redactedSocialLogin.facebook)) {
+    redactedSocialLogin.facebook = { ...redactedSocialLogin.facebook, secret: "" };
+  }
+
+  const adminSafeRootSettings: any = { ...settings };
+  delete adminSafeRootSettings.stripeSecret;
+  delete adminSafeRootSettings.stripeWebhookSecret;
+  delete adminSafeRootSettings.razorpayKeySecret;
+  delete adminSafeRootSettings.googleSecretKey;
+  delete adminSafeRootSettings.githubSecret;
+  delete adminSafeRootSettings.facebookSecret;
+  delete adminSafeRootSettings.facebookAppSecret;
+
   return {
     persisted: settings,
     admin: {
       storeSettings: {
-        ...settings,
+        ...adminSafeRootSettings,
         payments: {
           ...settings.payments,
           stripeSecret: "",
@@ -962,16 +1234,22 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
           razorPayKeySecret: "",
           duitkuSandboxApiKey: "",
           duitkuProductionApiKey: "",
+          ipaymuSandboxApiKey: "",
+          ipaymuProductionApiKey: "",
         },
-        socialLogin: {
-          ...settings.socialLogin,
-          googleSecretKey: "",
-          githubSecret: "",
-          facebookSecret: "",
-        },
+        paymentMethods: redactedPaymentMethods,
+        socialLogin: redactedSocialLogin,
       },
       diagnostics: {
         payments: {
+          routing: {
+            gatewayRoutingMode,
+            primaryGateway,
+            activeAutomaticGateways: [
+              ...(duitkuCheckoutActive ? ["DUITKU"] : []),
+              ...(ipaymuCheckoutActive ? ["IPAYMU"] : []),
+            ],
+          },
           checkout: {
             availableMethods,
             availableMethodCodes: availableMethods.map((method) => method.code),
@@ -1026,6 +1304,9 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
             valid: duitkuValid,
             runtimeSupported: PAYMENT_RUNTIME_SUPPORTED.DUITKU,
             effectiveEnabled: duitkuEffectiveEnabled,
+            checkoutActive: duitkuCheckoutActive,
+            standby: duitkuStandby,
+            webhookReady: duitkuValid,
             sandboxMerchantCodeConfigured: Boolean(duitkuSandboxMerchantCode),
             sandboxApiKeyConfigured: Boolean(duitkuSandboxApiKey),
             sandboxApiKeyMask: maskSecret(duitkuSandboxApiKey),
@@ -1034,6 +1315,25 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
             productionApiKeyMask: maskSecret(duitkuProductionApiKey),
             secretConfigured: Boolean(duitkuApiKey),
             status: duitkuStatus,
+          },
+          ipaymu: {
+            requestedEnabled: ipaymuEnvEnabled,
+            configured: ipaymuConfigured,
+            valid: ipaymuValid,
+            runtimeSupported: PAYMENT_RUNTIME_SUPPORTED.IPAYMU,
+            effectiveEnabled: ipaymuEffectiveEnabled,
+            checkoutActive: ipaymuCheckoutActive,
+            standby: ipaymuStandby,
+            webhookReady: ipaymuValid,
+            checkoutMode: ipaymuCheckoutMode,
+            sandboxVaConfigured: Boolean(ipaymuSandboxVa),
+            sandboxApiKeyConfigured: Boolean(ipaymuSandboxApiKey),
+            sandboxApiKeyMask: maskSecret(ipaymuSandboxApiKey),
+            productionVaConfigured: Boolean(ipaymuProductionVa),
+            productionApiKeyConfigured: Boolean(ipaymuProductionApiKey),
+            productionApiKeyMask: maskSecret(ipaymuProductionApiKey),
+            secretConfigured: Boolean(ipaymuApiKey),
+            status: ipaymuStatus,
           },
         },
         socialLogin: {
@@ -1082,11 +1382,15 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
     public: {
       storeSettings: {
         payments: {
+          gatewayRoutingMode,
+          primaryGateway,
           cashOnDeliveryEnabled: Boolean(settings.payments.cashOnDeliveryEnabled),
           manualTransferEnabled: Boolean(settings.payments.manualTransferEnabled),
           stripeEnabled: stripeEffectiveEnabled,
           razorPayEnabled: razorPayEffectiveEnabled,
-          duitkuEnabled: duitkuEffectiveEnabled,
+          duitkuEnabled: duitkuCheckoutActive,
+          ipaymuEnabled: ipaymuCheckoutActive,
+          ipaymuCheckoutMode,
           stripeKey: stripeEffectiveEnabled ? stripeKey : "",
           razorPayKeyId: razorPayEffectiveEnabled ? razorPayKeyId : "",
           methods: availableMethods,

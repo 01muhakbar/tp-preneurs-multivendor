@@ -71,9 +71,25 @@ export default function AccountOrderDetailPage() {
       : "all";
 
   const duitkuReturn = searchParams.get("duitkuReturn") === "1";
+  const ipaymuReturn = searchParams.get("ipaymuReturn") === "1";
+  const paymentReturn = searchParams.get("paymentReturn") === "1" || duitkuReturn || ipaymuReturn;
+  const paymentCancelled = searchParams.get("paymentCancelled") === "1";
   const resultCode = searchParams.get("resultCode") || searchParams.get("responseCode");
-  const returnReference = searchParams.get("reference") || searchParams.get("merchantOrderId") || "";
-  const isPaymentSuccessReturn = duitkuReturn && (resultCode === "00" || resultCode === "0");
+  const returnStatus = String(searchParams.get("status") || "").trim().toLowerCase();
+  const returnReference =
+    searchParams.get("reference") ||
+    searchParams.get("referenceId") ||
+    searchParams.get("merchantOrderId") ||
+    searchParams.get("trx_id") ||
+    "";
+  const isPaymentSuccessReturn =
+    (duitkuReturn && (resultCode === "00" || resultCode === "0")) ||
+    (ipaymuReturn &&
+      !paymentCancelled &&
+      (returnStatus === "berhasil" ||
+        returnStatus === "success" ||
+        searchParams.get("statusCode") === "1" ||
+        (!returnStatus && !resultCode)));
 
   const [isSuccessModalDismissed, setIsSuccessModalDismissed] = useState(false);
   const showPaymentSuccessModal = isPaymentSuccessReturn && !isSuccessModalDismissed;
@@ -128,9 +144,13 @@ export default function AccountOrderDetailPage() {
     return () => clearInterval(interval);
   }, [isPaymentSuccessReturn]);
 
-  // Unsuccessful return notification
+  // Unsuccessful or cancelled return notification
   useEffect(() => {
-    if (duitkuReturn && resultCode && resultCode !== "00" && resultCode !== "0") {
+    const duitkuFailed = duitkuReturn && resultCode && resultCode !== "00" && resultCode !== "0";
+    const ipaymuFailed =
+      ipaymuReturn &&
+      (returnStatus === "expired" || returnStatus === "failed" || returnStatus === "cancel");
+    if (duitkuFailed || ipaymuFailed || paymentCancelled) {
       toast.error(
         isIndo
           ? "Pembayaran belum terselesaikan. Anda dapat mencoba kembali melalui tombol Bayar Sekarang."
@@ -138,20 +158,33 @@ export default function AccountOrderDetailPage() {
       );
       const clean = new URLSearchParams(searchParams);
       clean.delete("duitkuReturn");
+      clean.delete("ipaymuReturn");
+      clean.delete("paymentReturn");
+      clean.delete("paymentCancelled");
+      clean.delete("provider");
+      clean.delete("status");
       clean.delete("resultCode");
       clean.delete("responseCode");
       setSearchParams(clean, { replace: true });
     }
-  }, [duitkuReturn, resultCode, isIndo, searchParams, setSearchParams]);
+  }, [duitkuReturn, ipaymuReturn, paymentCancelled, returnStatus, resultCode, isIndo, searchParams, setSearchParams]);
 
   const handleCloseSuccessModal = () => {
     setIsSuccessModalDismissed(true);
     const clean = new URLSearchParams(searchParams);
     clean.delete("duitkuReturn");
+    clean.delete("ipaymuReturn");
+    clean.delete("paymentReturn");
+    clean.delete("paymentCancelled");
+    clean.delete("provider");
+    clean.delete("status");
     clean.delete("resultCode");
     clean.delete("responseCode");
     clean.delete("reference");
+    clean.delete("referenceId");
     clean.delete("merchantOrderId");
+    clean.delete("sid");
+    clean.delete("trx_id");
     clean.delete("statusCode");
     setSearchParams(clean, { replace: true });
   };

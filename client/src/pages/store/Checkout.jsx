@@ -10,6 +10,7 @@ import { useCart } from "../../hooks/useCart.ts";
 import { useCartStore } from "../../store/cart.store.ts";
 import {
   createMultiStoreCheckoutOrder,
+  fetchIpaymuPaymentChannels,
   previewCheckoutByStore,
 } from "../../api/public/storeCheckout.ts";
 import { quoteStoreCoupon } from "../../api/public/storeCoupons.ts";
@@ -60,10 +61,28 @@ const PAYMENT_OPTIONS = [
     Icon: CreditCard,
   },
   {
+    id: "ipaymu",
+    title: "iPaymu (Virtual Account, QRIS, E-Wallet, Minimarket)",
+    Icon: CreditCard,
+  },
+  {
     id: "qris",
     title: "Manual Transfer (QRIS by Store)",
     Icon: WalletCards,
   },
+];
+
+const FALLBACK_IPAYMU_CHANNELS = [
+  { code: "va:bca", paymentMethod: "va", paymentChannel: "bca", label: "BCA VA", mark: "BCA", tone: "bca", category: "Virtual Account" },
+  { code: "va:bni", paymentMethod: "va", paymentChannel: "bni", label: "BNI VA", mark: "BNI", tone: "bni", category: "Virtual Account" },
+  { code: "va:bri", paymentMethod: "va", paymentChannel: "bri", label: "BRI VA", mark: "BRI", tone: "bri", category: "Virtual Account" },
+  { code: "va:mandiri", paymentMethod: "va", paymentChannel: "mandiri", label: "Mandiri VA", mark: "MDR", tone: "mandiri", category: "Virtual Account" },
+  { code: "va:bsi", paymentMethod: "va", paymentChannel: "bsi", label: "BSI VA", mark: "BSI", tone: "bsi", category: "Virtual Account" },
+  { code: "va:permata", paymentMethod: "va", paymentChannel: "permata", label: "Permata VA", mark: "PRM", tone: "permata", category: "Virtual Account" },
+  { code: "va:cimb", paymentMethod: "va", paymentChannel: "cimb", label: "CIMB Niaga VA", mark: "CIMB", tone: "cimb", category: "Virtual Account" },
+  { code: "qris:qris", paymentMethod: "qris", paymentChannel: "qris", label: "QRIS (Semua E-Wallet)", mark: "QRIS", tone: "qris", category: "QRIS" },
+  { code: "cstore:indomaret", paymentMethod: "cstore", paymentChannel: "indomaret", label: "Indomaret", mark: "IDM", tone: "indomaret", category: "Retail" },
+  { code: "cstore:alfamart", paymentMethod: "cstore", paymentChannel: "alfamart", label: "Alfamart", mark: "ALFA", tone: "retail", category: "Retail" },
 ];
 
 const DUITKU_PAYMENT_METHOD_OPTIONS = [
@@ -1403,6 +1422,7 @@ export default function CheckoutPage() {
   const [addressStatus, setAddressStatus] = useState("");
   const [paymentOptionId, setPaymentOptionId] = useState(PAYMENT_OPTIONS[0].id);
   const [duitkuPaymentMethod, setDuitkuPaymentMethod] = useState(DEFAULT_DUITKU_PAYMENT_METHOD);
+  const [ipaymuPaymentChannel, setIpaymuPaymentChannel] = useState("");
   const [couponCode, setCouponCode] = useState(
     () => location.state?.platformCouponCode || ""
   );
@@ -2017,11 +2037,53 @@ export default function CheckoutPage() {
     : checkoutPreviewStatus.reason === "PREVIEW_ERROR"
       ? "Latest checkout snapshot is unavailable. Totals stay hidden until preview recovers."
       : "Waiting for the latest backend snapshot before showing checkout totals.";
+  const isPlatformGatewaySelected = paymentOptionId === "duitku" || paymentOptionId === "ipaymu";
   const isPreviewBlockingSubmission =
     previewBlocksPricingActions ||
     (!checkoutPreviewQuery.isError &&
-      ((paymentOptionId !== "duitku" && previewHasPaymentBlocker) ||
+      ((!isPlatformGatewaySelected && previewHasPaymentBlocker) ||
         checkoutPreviewInvalidItems.length > 0));
+
+  const isIpaymuEnabledInSettings = useMemo(() => {
+    const availableMethods = Array.isArray(publicStoreSettings?.payments?.methods)
+      ? publicStoreSettings.payments.methods
+      : [];
+    const availableCodes = availableMethods
+      .map((method) => String(method?.code || "").trim().toUpperCase())
+      .filter(Boolean);
+    return (
+      availableCodes.includes("IPAYMU") ||
+      publicStoreSettings?.payments?.ipaymuEnabled === true
+    );
+  }, [publicStoreSettings]);
+
+  const ipaymuChannelsQuery = useQuery({
+    queryKey: ["ipaymu-payment-channels"],
+    queryFn: fetchIpaymuPaymentChannels,
+    enabled: isIpaymuEnabledInSettings,
+    staleTime: 10 * 60 * 1000,
+    retry: 1,
+  });
+
+  const ipaymuPaymentChannels = useMemo(() => {
+    const liveChannels = ipaymuChannelsQuery.data?.channels;
+    if (Array.isArray(liveChannels) && liveChannels.length > 0) {
+      return liveChannels;
+    }
+    return FALLBACK_IPAYMU_CHANNELS;
+  }, [ipaymuChannelsQuery.data]);
+
+  const ipaymuCheckoutMode =
+    String(
+      ipaymuChannelsQuery.data?.checkoutMode ||
+        publicStoreSettings?.payments?.ipaymuCheckoutMode ||
+        "channel_select"
+    )
+      .trim()
+      .toLowerCase() === "hosted_redirect"
+      ? "hosted_redirect"
+      : "channel_select";
+
   const paymentOptions = useMemo(() => {
     const availableMethods = Array.isArray(publicStoreSettings?.payments?.methods)
       ? publicStoreSettings.payments.methods
@@ -2036,6 +2098,10 @@ export default function CheckoutPage() {
       ? availableCodes.includes("DUITKU") || publicStoreSettings?.payments?.duitkuEnabled === true
       : true;
 
+    const isIpaymuAvailable =
+      availableCodes.includes("IPAYMU") ||
+      publicStoreSettings?.payments?.ipaymuEnabled === true;
+
     const allStoresManualPaymentReady =
       checkoutPreviewGroups.length > 0 &&
       checkoutPreviewGroups.every((group) => group?.paymentAvailable === true);
@@ -2049,10 +2115,29 @@ export default function CheckoutPage() {
           publicStoreSettings?.payments?.manualTransferEnabled === true
         : true) && allStoresManualPaymentReady;
 
-    return PAYMENT_OPTIONS.filter((option) => {
+    const primaryGateway = String(
+      publicStoreSettings?.payments?.primaryGateway || "DUITKU"
+    )
+      .trim()
+      .toUpperCase();
+
+    const filtered = PAYMENT_OPTIONS.filter((option) => {
       if (option.id === "duitku") return isDuitkuAvailable;
+      if (option.id === "ipaymu") return isIpaymuAvailable;
       if (option.id === "qris") return isManualTransferAvailable;
       return true;
+    });
+
+    // Order automatic gateways so the configured Primary Gateway appears first
+    return filtered.sort((a, b) => {
+      const rank = (id) => {
+        if (id === "qris") return 30;
+        if (primaryGateway === "IPAYMU") {
+          return id === "ipaymu" ? 10 : 20;
+        }
+        return id === "duitku" ? 10 : 20;
+      };
+      return rank(a.id) - rank(b.id);
     });
   }, [checkoutPreviewGroups, publicStoreSettings]);
   const paymentMethodNotice = previewHasPaymentBlocker
@@ -2062,20 +2147,42 @@ export default function CheckoutPage() {
       ? "Payment methods appear after the latest backend checkout preview is ready."
       : "No active payment method is available for this cart.";
 
+  // Exclusive switching handler: switching gateway clears the other gateway's sub-channel
+  const handleSelectPaymentOption = useCallback((nextId) => {
+    setPaymentOptionId(nextId);
+    if (nextId !== "duitku") {
+      setDuitkuPaymentMethod("");
+    }
+    if (nextId !== "ipaymu") {
+      setIpaymuPaymentChannel("");
+    }
+    setError((prev) =>
+      prev && (prev.includes("saluran pembayaran") || prev.includes("payment channel")) ? "" : prev
+    );
+  }, []);
+
   useEffect(() => {
     if (paymentOptions.length === 0) return;
     const hasSelected = paymentOptions.some((option) => option.id === paymentOptionId);
     if (hasSelected) return;
-    setPaymentOptionId(paymentOptions[0].id);
-  }, [paymentOptions, paymentOptionId]);
+    handleSelectPaymentOption(paymentOptions[0].id);
+  }, [paymentOptions, paymentOptionId, handleSelectPaymentOption]);
 
   const hasDuitkuChannelSelection =
     paymentOptionId !== "duitku" ||
     DUITKU_PAYMENT_METHOD_OPTIONS.some((option) => option.code === duitkuPaymentMethod);
 
+  const hasIpaymuChannelSelection =
+    paymentOptionId !== "ipaymu" ||
+    ipaymuCheckoutMode === "hosted_redirect" ||
+    ipaymuPaymentChannels.some((option) => option.code === ipaymuPaymentChannel);
+
+  const hasPaymentChannelSelection = hasDuitkuChannelSelection && hasIpaymuChannelSelection;
+
   const hasPaymentSelected = Boolean(
     paymentOptionId &&
-    (paymentOptionId !== "duitku" || (duitkuPaymentMethod && DUITKU_PAYMENT_METHOD_OPTIONS.some((option) => option.code === duitkuPaymentMethod)))
+      hasDuitkuChannelSelection &&
+      hasIpaymuChannelSelection
   );
 
   const hasAddressSelected = Boolean(
@@ -2085,6 +2192,13 @@ export default function CheckoutPage() {
 
   const handleSelectDuitkuPaymentMethod = (code) => {
     setDuitkuPaymentMethod(code);
+    if (error && (error.includes("saluran pembayaran") || error.includes("payment channel"))) {
+      setError("");
+    }
+  };
+
+  const handleSelectIpaymuPaymentChannel = (code) => {
+    setIpaymuPaymentChannel(code);
     if (error && (error.includes("saluran pembayaran") || error.includes("payment channel"))) {
       setError("");
     }
@@ -2927,7 +3041,7 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (!hasDuitkuChannelSelection) {
+    if (!hasPaymentChannelSelection) {
       const channelMsg = isIndo
         ? "Silakan pilih salah satu saluran pembayaran terlebih dahulu."
         : "Please choose a payment channel.";
@@ -2963,6 +3077,11 @@ export default function CheckoutPage() {
         };
       });
 
+      const selectedIpaymuChannelObj =
+        paymentOptionId === "ipaymu" && ipaymuPaymentChannel
+          ? ipaymuPaymentChannels.find((ch) => ch.code === ipaymuPaymentChannel) || null
+          : null;
+
       const submitPayload = {
         customer: {
           ...parsedCustomer.data,
@@ -2979,8 +3098,21 @@ export default function CheckoutPage() {
         groupShipping,
         useDefaultShipping,
         shippingDetails: useDefaultShipping ? undefined : shippingDetailsPayload,
-        paymentMethod: paymentOptionId === "duitku" ? "DUITKU" : "QRIS",
+        paymentMethod:
+          paymentOptionId === "ipaymu"
+            ? "IPAYMU"
+            : paymentOptionId === "duitku"
+              ? "DUITKU"
+              : "QRIS",
         duitkuPaymentMethod: paymentOptionId === "duitku" ? duitkuPaymentMethod : undefined,
+        ipaymuPaymentMethod:
+          paymentOptionId === "ipaymu" && selectedIpaymuChannelObj?.paymentMethod
+            ? selectedIpaymuChannelObj.paymentMethod
+            : undefined,
+        ipaymuPaymentChannel:
+          paymentOptionId === "ipaymu" && ipaymuPaymentChannel
+            ? selectedIpaymuChannelObj?.paymentChannel || ipaymuPaymentChannel
+            : undefined,
       };
       const checkoutRequestSignature = JSON.stringify({
         items: summaryItems
@@ -3008,6 +3140,8 @@ export default function CheckoutPage() {
         customer: submitPayload.customer || null,
         paymentMethod: submitPayload.paymentMethod || null,
         duitkuPaymentMethod: submitPayload.duitkuPaymentMethod || null,
+        ipaymuPaymentMethod: submitPayload.ipaymuPaymentMethod || null,
+        ipaymuPaymentChannel: submitPayload.ipaymuPaymentChannel || null,
       });
       const checkoutRequestKey = getCheckoutRequestKeyForSignature(checkoutRequestSignature);
       void preloadAccountPaymentRoute();
@@ -3058,7 +3192,14 @@ export default function CheckoutPage() {
         orderNumber: canonicalOrderNumber,
         compactOrderNo: canonicalOrderNumber,
         amount: Number(result?.amount || result?.total || total || 0),
+        provider:
+          paymentOptionId === "ipaymu"
+            ? "IPAYMU"
+            : paymentOptionId === "duitku"
+              ? "DUITKU"
+              : "QRIS",
         paymentMethod: duitkuPaymentMethod,
+        ipaymuChannel: ipaymuPaymentChannel,
         paymentUrl: nextPaymentUrl,
         createdAt: result?.createdAt || new Date(),
       };
@@ -3159,7 +3300,7 @@ export default function CheckoutPage() {
       paymentReady:
         hasItems &&
         paymentOptions.length > 0 &&
-        (!previewHasPaymentBlocker || paymentOptionId === "duitku"),
+        (!previewHasPaymentBlocker || isPlatformGatewaySelected),
     },
     cartItems: summaryItems,
     couponCode,
@@ -3182,11 +3323,16 @@ export default function CheckoutPage() {
           useSavedAddress: useDefaultShipping,
           lockAddress: lockAddressFields,
           paymentOptionId,
-          setPaymentOptionId,
+          setPaymentOptionId: handleSelectPaymentOption,
           paymentOptions,
           duitkuPaymentMethod,
           setDuitkuPaymentMethod: handleSelectDuitkuPaymentMethod,
           duitkuPaymentMethods: DUITKU_PAYMENT_METHOD_OPTIONS,
+          ipaymuPaymentChannel,
+          setIpaymuPaymentChannel: handleSelectIpaymuPaymentChannel,
+          ipaymuPaymentChannels,
+          ipaymuCheckoutMode,
+          ipaymuChannelsLoading: ipaymuChannelsQuery.isLoading,
         }}
         options={{
           provinces: provinceOptions,
@@ -3224,7 +3370,7 @@ export default function CheckoutPage() {
             : !hasPaymentSelected
               ? (isIndo ? "Pilih salah satu saluran pembayaran." : "Choose a payment channel.")
               : isPreviewBlockingSubmission
-                ? (paymentOptionId !== "duitku" && previewHasPaymentBlocker)
+                ? (!isPlatformGatewaySelected && previewHasPaymentBlocker)
                   ? (isIndo ? "Pembayaran tidak tersedia untuk toko ini." : "Payment is unavailable for one or more stores.")
                   : checkoutPreviewInvalidItems.length > 0
                     ? (isIndo ? "Periksa produk yang disorot sebelum memesan." : "Resolve invalid items before placing this order.")
