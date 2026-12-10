@@ -21,6 +21,7 @@ import {
 } from "../services/directPay/qrisDynamicGenerator.service.js";
 import {
   buildDirectBridgeSignature,
+  classifyIncomingPaymentNotification,
   parseIndonesianRupiahAmount,
   verifyDirectBridgeSignature,
 } from "../services/directPay/directBridgeSigner.service.js";
@@ -251,12 +252,21 @@ router.post("/direct-pay/test-bridge", async (req: Request, res: Response) => {
     }
     const sampleText =
       String(req.body?.sampleText || "").trim() ||
-      "Pembayaran QRIS masuk sebesar Rp 28.147 ke TP Preneurs";
-    const parsedAmount = parseIndonesianRupiahAmount({ text: sampleText });
+      "Pembayaran QRIS masuk sebesar Rp 28.147 berhasil diterima di Akbar Cahaya";
+    const sampleTitle = String(req.body?.sampleTitle || "").trim() || "DANA Bisnis";
+    const classification = classifyIncomingPaymentNotification({
+      title: sampleTitle,
+      text: sampleText,
+    });
+    const parsedAmount = parseIndonesianRupiahAmount({
+      title: sampleTitle,
+      text: sampleText,
+    });
     const timestamp = String(Math.floor(Date.now() / 1000));
     const sampleBody = JSON.stringify({
       event: "payment.received",
       deviceId: "test-simulator",
+      title: sampleTitle,
       text: sampleText,
       amount: parsedAmount,
     });
@@ -272,7 +282,9 @@ router.post("/direct-pay/test-bridge", async (req: Request, res: Response) => {
       success: true,
       data: {
         signatureVerified: verified.valid,
+        authMode: config.bridgeAuthMode,
         parsedAmount,
+        classification,
         sampleHeaderTimestamp: timestamp,
         sampleHeaderSignature: `${sig.slice(0, 12)}...`,
       },

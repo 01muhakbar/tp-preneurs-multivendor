@@ -40,6 +40,12 @@ export const normalizeDirectChannelType = (value) => {
         return "EWALLET";
     return "QRIS";
 };
+export const normalizeDirectBridgeAuthMode = (value) => {
+    const upper = trim(value).toUpperCase();
+    if (upper === "KEY_AND_TOKEN")
+        return "KEY_AND_TOKEN";
+    return "HMAC_STRICT";
+};
 export const sanitizeDirectPayChannels = (rawChannels) => {
     if (!Array.isArray(rawChannels))
         return [];
@@ -122,6 +128,7 @@ export const resolveDirectPayConfig = (env = process.env, dbSettings, options) =
         expiryMinutes: toInt(dp.expiryMinutes, 60, 10, 1440),
         allowManualProofFallback: toBool(dp.allowManualProofFallback, true),
         bridgeEnabled,
+        bridgeAuthMode: normalizeDirectBridgeAuthMode(dp.bridgeAuthMode),
         bridgeApiKey,
         bridgeWebhookSecret,
         channels,

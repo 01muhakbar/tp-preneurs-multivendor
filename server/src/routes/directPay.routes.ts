@@ -14,9 +14,11 @@ import {
   toPublicDirectPayChannel,
 } from "../services/directPay/directPayConfig.service.js";
 import {
+  classifyIncomingPaymentNotification,
   parseIndonesianRupiahAmount,
   sha256LowerHex,
   verifyDirectBridgeSignature,
+  verifyDirectBridgeToken,
 } from "../services/directPay/directBridgeSigner.service.js";
 import { expireStaleDirectSessions } from "../services/directPay/directPaySession.service.js";
 import { applyDirectPaymentSettlement } from "../services/payments/financialTransaction.service.js";
@@ -24,6 +26,98 @@ import { applyDirectPaymentSettlement } from "../services/payments/financialTran
 const router = express.Router();
 
 const BRIDGE_BODY_LIMIT = 64 * 1024;
+const HEARTBEAT_ONLINE_WINDOW_MS = 10 * 60 * 1000;
+
+let latestBridgeHeartbeat: {
+  lastSeenAt: string | null;
+  deviceId: string | null;
+  source: string | null;
+  authMethod: string | null;
+} = {
+  lastSeenAt: null,
+  deviceId: null,
+  source: null,
+  authMethod: null,
+};
+
+const recordBridgeHeartbeat = (input: {
+  deviceId?: string | null;
+  source?: string | null;
+  authMethod?: string | null;
+}) => {
+  latestBridgeHeartbeat = {
+    lastSeenAt: new Date().toISOString(),
+    deviceId: input.deviceId || latestBridgeHeartbeat.deviceId || "bridge-client",
+    source: input.source || latestBridgeHeartbeat.source || "webhook",
+    authMethod: input.authMethod || latestBridgeHeartbeat.authMethod || "HMAC",
+  };
+};
+
+const getBridgeHeartbeatStatus = () => {
+  const lastMs = latestBridgeHeartbeat.lastSeenAt
+    ? Date.parse(latestBridgeHeartbeat.lastSeenAt)
+    : Number.NaN;
+  const ageSeconds = Number.isFinite(lastMs)
+    ? Math.max(0, Math.floor((Date.now() - lastMs) / 1000))
+    : null;
+  return {
+    ...latestBridgeHeartbeat,
+    online: ageSeconds !== null && ageSeconds * 1000 <= HEARTBEAT_ONLINE_WINDOW_MS,
+    ageSeconds,
+  };
+};
+
+const verifyBridgeAuthRequest = (
+  req: express.Request,
+  rawBody: Buffer,
+  config: ReturnType<typeof resolveDirectPayConfig>
+): { valid: boolean; authMethod: "HMAC" | "TOKEN" | "NONE"; reason?: string } => {
+  const providedKey = String(req.get("x-bridge-key") || req.get("x-api-key") || "").trim();
+  if (config.bridgeApiKey && providedKey !== config.bridgeApiKey) {
+    return { valid: false, authMethod: "NONE", reason: "INVALID_BRIDGE_API_KEY" };
+  }
+
+  const timestamp = String(req.get("x-bridge-timestamp") || "").trim();
+  const signature = String(
+    req.get("x-bridge-signature") || req.get("x-signature") || ""
+  ).trim();
+
+  // Always accept valid HMAC-SHA256 in both modes
+  if (signature) {
+    const sigCheck = verifyDirectBridgeSignature({
+      timestamp,
+      rawBody,
+      signature,
+      secret: config.bridgeWebhookSecret,
+    });
+    if (sigCheck.valid) {
+      return { valid: true, authMethod: "HMAC" };
+    }
+    if (config.bridgeAuthMode === "HMAC_STRICT") {
+      return { valid: false, authMethod: "HMAC", reason: sigCheck.reason || "INVALID_SIGNATURE" };
+    }
+  }
+
+  // In KEY_AND_TOKEN mode (MacroDroid / Notification Forwarder), accept X-Bridge-Secret / X-Bridge-Token
+  if (config.bridgeAuthMode === "KEY_AND_TOKEN") {
+    const providedSecret = String(
+      req.get("x-bridge-secret") ||
+        req.get("x-bridge-token") ||
+        req.get("authorization")?.replace(/^Bearer\s+/i, "") ||
+        ""
+    ).trim();
+    const tokenCheck = verifyDirectBridgeToken({
+      providedSecret,
+      secret: config.bridgeWebhookSecret,
+    });
+    if (tokenCheck.valid) {
+      return { valid: true, authMethod: "TOKEN" };
+    }
+    return { valid: false, authMethod: "TOKEN", reason: tokenCheck.reason || "INVALID_BRIDGE_TOKEN" };
+  }
+
+  return { valid: false, authMethod: "HMAC", reason: "SIGNATURE_MISSING" };
+};
 
 const rawBridgeParser = express.raw({
   type: ["application/json", "application/x-www-form-urlencoded", "text/plain"],
@@ -146,10 +240,71 @@ router.get("/sessions/:orderId", requireAuth, async (req, res) => {
 });
 
 /**
- * Self-Hosted Bridge Webhook (HMAC-SHA256 signed).
- * Receives real-time incoming payment notifications from merchant Android Bridge /
- * Notification Listener (MacroDroid / Tasker / Custom APK), parses IDR amount,
- * matches exact active PENDING session with unique payableAmount, and settles Order automatically.
+ * Bridge Heartbeat endpoint (Dual-Mode Auth: HMAC-SHA256 or KEY_AND_TOKEN).
+ * Allows MacroDroid / Tasker / Google Apps Script to ping periodically so Admin
+ * can see live Bridge Online / Offline status.
+ */
+router.post("/bridge/heartbeat", rawBridgeParser, async (req, res) => {
+  try {
+    const dbSettings = await getPersistedStoreSettings();
+    const config = resolveDirectPayConfig(process.env, dbSettings, { bypassRouting: true });
+    if (!config.webhookEnabled || !config.bridgeWebhookSecret) {
+      return res.status(503).json({
+        success: false,
+        message: "Direct Pay Bridge is not configured.",
+      });
+    }
+
+    const rawBody = Buffer.isBuffer(req.body)
+      ? req.body
+      : typeof req.body === "string"
+        ? Buffer.from(req.body, "utf8")
+        : Buffer.from(JSON.stringify(req.body ?? {}), "utf8");
+
+    const authCheck = verifyBridgeAuthRequest(req, rawBody, config);
+    if (!authCheck.valid) {
+      return res.status(401).json({
+        success: false,
+        reason: authCheck.reason || "UNAUTHORIZED",
+      });
+    }
+
+    let payload: Record<string, any> = {};
+    try {
+      const text = rawBody.toString("utf8").trim();
+      if (text.startsWith("{")) payload = JSON.parse(text);
+    } catch {
+      // Optional body on heartbeat
+    }
+
+    const deviceId =
+      String(payload.deviceId || payload.device_id || req.get("x-bridge-device") || "bridge-device")
+        .trim()
+        .slice(0, 120);
+    const source = String(payload.source || payload.appPackage || "heartbeat")
+      .trim()
+      .slice(0, 80);
+
+    recordBridgeHeartbeat({ deviceId, source, authMethod: authCheck.authMethod });
+
+    return res.status(200).json({
+      success: true,
+      online: true,
+      authMethod: authCheck.authMethod,
+      serverTime: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error("[directPay/bridge/heartbeat] failed:", error);
+    return res.status(500).json({ success: false, message: "Heartbeat failed." });
+  }
+});
+
+/**
+ * Self-Hosted Bridge Webhook (Dual-Mode Auth: HMAC-SHA256 Strict or Key+Token HTTPS).
+ * Receives real-time incoming payment notifications from merchant Android Bridge
+ * (MacroDroid / Tasker / Custom APK) or 24/7 Google Apps Script Gmail reader,
+ * filters credit-only incoming funds, parses IDR amount, matches exact active PENDING
+ * session with unique payableAmount, and settles Order automatically.
  */
 router.post("/bridge/webhook", rawBridgeParser, async (req, res) => {
   try {
@@ -162,34 +317,14 @@ router.post("/bridge/webhook", rawBridgeParser, async (req, res) => {
       });
     }
 
-    const providedKey = String(
-      req.get("x-bridge-key") || req.get("x-api-key") || ""
-    ).trim();
-    if (config.bridgeApiKey && providedKey !== config.bridgeApiKey) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid Bridge API Key.",
-      });
-    }
-
     const rawBody = Buffer.isBuffer(req.body)
       ? req.body
       : typeof req.body === "string"
         ? Buffer.from(req.body, "utf8")
         : Buffer.from(JSON.stringify(req.body ?? {}), "utf8");
     const rawBodyDigest = sha256LowerHex(rawBody);
-
     const timestamp = String(req.get("x-bridge-timestamp") || "").trim();
-    const signature = String(
-      req.get("x-bridge-signature") || req.get("x-signature") || ""
-    ).trim();
-
-    const sigCheck = verifyDirectBridgeSignature({
-      timestamp,
-      rawBody,
-      signature,
-      secret: config.bridgeWebhookSecret,
-    });
+    const authCheck = verifyBridgeAuthRequest(req, rawBody, config);
 
     let payload: Record<string, any> = {};
     try {
@@ -221,7 +356,7 @@ router.post("/bridge/webhook", rawBridgeParser, async (req, res) => {
       `direct-bridge-v1\n${deviceId || ""}\n${timestamp || ""}\n${parsedAmount || ""}\n${rawBodyDigest}`
     );
 
-    if (!sigCheck.valid) {
+    if (!authCheck.valid) {
       await DirectBridgeEvent.create({
         deviceId,
         appPackage,
@@ -232,7 +367,7 @@ router.post("/bridge/webhook", rawBridgeParser, async (req, res) => {
         signatureState: "INVALID",
         bindingState: "UNMATCHED",
         processingResult: "QUARANTINED",
-        quarantineReason: sigCheck.reason || "INVALID_SIGNATURE",
+        quarantineReason: authCheck.reason || "INVALID_SIGNATURE",
         occurrenceKey: sha256LowerHex(`invalid:${Date.now()}:${occurrenceKey}`),
         rawBodyDigest,
         receivedAt: new Date(),
@@ -241,9 +376,16 @@ router.post("/bridge/webhook", rawBridgeParser, async (req, res) => {
       return res.status(401).json({
         success: false,
         accepted: false,
-        reason: sigCheck.reason || "INVALID_SIGNATURE",
+        reason: authCheck.reason || "INVALID_SIGNATURE",
       });
     }
+
+    // Authenticated request -> update live heartbeat status
+    recordBridgeHeartbeat({
+      deviceId: deviceId || appPackage || "bridge-device",
+      source: appPackage || channelHint || "webhook",
+      authMethod: authCheck.authMethod,
+    });
 
     // Deduplication check
     const existingEvent = await DirectBridgeEvent.findOne({ where: { occurrenceKey } });
@@ -258,6 +400,41 @@ router.post("/bridge/webhook", rawBridgeParser, async (req, res) => {
         bindingState: (existingEvent as any).bindingState,
         processingResult: (existingEvent as any).processingResult,
       });
+    }
+
+    // Credit-Only Classifier: ignore outgoing transfers, debits, OTPs, promos
+    const hasNotificationText = Boolean(titleRaw || textRaw);
+    if (hasNotificationText) {
+      const classification = classifyIncomingPaymentNotification({
+        appPackage,
+        title: titleRaw,
+        text: textRaw,
+      });
+      if (classification.decision !== "CREDIT") {
+        const ignoredEvent = await DirectBridgeEvent.create({
+          deviceId,
+          appPackage,
+          channelHint,
+          titleRaw,
+          textRaw,
+          parsedAmount,
+          signatureState: "VALID",
+          bindingState: "UNMATCHED",
+          processingResult: "IGNORED",
+          quarantineReason: `IGNORED_NON_CREDIT:${classification.reason}`,
+          occurrenceKey,
+          rawBodyDigest,
+          receivedAt: new Date(),
+        } as any);
+        return res.status(200).json({
+          success: true,
+          accepted: true,
+          matched: false,
+          ignored: true,
+          eventId: (ignoredEvent as any).id,
+          classification,
+        });
+      }
     }
 
     await expireStaleDirectSessions();
@@ -423,7 +600,70 @@ router.post("/admin/sessions/:sessionId/confirm", requireAdmin, async (req: any,
 });
 
 /**
- * Admin diagnostic endpoint: list recent Bridge events & pending direct sessions.
+ * Admin 1-Click Manual Match: link an UNMATCHED/AMBIGUOUS incoming bridge event
+ * (e.g., buyer forgot the 3-digit unique code) to a specific PENDING direct session
+ * and settle the Order atomically.
+ */
+router.post("/admin/bridge-events/:eventId/match-session", requireAdmin, async (req: any, res: any) => {
+  try {
+    const authUser = getAuthUser(req);
+    const eventId = Number(req.params.eventId);
+    const sessionId = Number(req.body?.sessionId);
+    if (!Number.isInteger(eventId) || eventId <= 0 || !Number.isInteger(sessionId) || sessionId <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "eventId dan sessionId wajib valid.",
+      });
+    }
+
+    const bridgeEvent = await DirectBridgeEvent.findByPk(eventId);
+    if (!bridgeEvent) {
+      return res.status(404).json({ success: false, message: "Log mutasi Bridge tidak ditemukan." });
+    }
+    if (String((bridgeEvent as any).processingResult || "").toUpperCase() === "APPLIED") {
+      return res.status(409).json({
+        success: false,
+        message: "Log mutasi ini sudah terpasang dan dilunasi sebelumnya.",
+      });
+    }
+
+    const note =
+      typeof req.body?.note === "string" && req.body.note.trim()
+        ? req.body.note.trim().slice(0, 500)
+        : `Admin memasangkan log mutasi Bridge #${eventId} (Rp ${Number((bridgeEvent as any).parsedAmount || 0).toLocaleString("id-ID")}) ke sesi #${sessionId}.`;
+
+    const result = await applyDirectPaymentSettlement({
+      sessionId,
+      bridgeEventId: eventId,
+      actorType: "ADMIN",
+      actorUserId: authUser.id,
+      note,
+    });
+
+    await bridgeEvent.update({
+      matchedSessionId: sessionId,
+      bindingState: "RESOLVED",
+      processingResult: "APPLIED",
+      quarantineReason: null,
+      resolvedAt: new Date(),
+    } as any);
+
+    return res.json({
+      success: true,
+      data: result,
+    });
+  } catch (error: any) {
+    const statusCode = Number(error?.statusCode || 500);
+    return res.status(statusCode >= 400 && statusCode < 600 ? statusCode : 500).json({
+      success: false,
+      code: error?.code || "DIRECT_BRIDGE_MATCH_FAILED",
+      message: error?.message || "Gagal memasangkan mutasi Bridge ke sesi pesanan.",
+    });
+  }
+});
+
+/**
+ * Admin diagnostic endpoint: list recent Bridge events, heartbeat & pending direct sessions.
  */
 router.get("/admin/bridge-events", requireAdmin, async (_req: any, res: any) => {
   try {
@@ -435,6 +675,14 @@ router.get("/admin/bridge-events", requireAdmin, async (_req: any, res: any) => 
       }),
       DirectPaymentSession.findAll({
         where: { status: "PENDING" },
+        include: [
+          {
+            model: Order,
+            as: "order",
+            attributes: ["id", "invoiceNo", "customerName", "totalAmount", "paymentStatus"],
+            required: false,
+          },
+        ],
         order: [["id", "DESC"]],
         limit: 30,
       }),
@@ -443,8 +691,22 @@ router.get("/admin/bridge-events", requireAdmin, async (_req: any, res: any) => 
     return res.json({
       success: true,
       data: {
+        heartbeat: getBridgeHeartbeatStatus(),
         events,
-        pendingSessions,
+        pendingSessions: pendingSessions.map((s: any) => ({
+          id: Number(s.id),
+          orderId: Number(s.orderId),
+          invoiceNo: s.order?.invoiceNo || `#${s.orderId}`,
+          customerName: s.order?.customerName || null,
+          referenceCode: s.referenceCode,
+          channelLabel: s.channelLabel,
+          channelType: s.channelType,
+          baseAmount: Number(s.baseAmount || 0),
+          uniqueCode: Number(s.uniqueCode || 0),
+          payableAmount: Number(s.payableAmount || 0),
+          expiresAt: s.expiresAt,
+          createdAt: s.createdAt,
+        })),
       },
     });
   } catch (error) {

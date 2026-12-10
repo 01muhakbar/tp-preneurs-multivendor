@@ -41,6 +41,7 @@ export const DEFAULT_STORE_SETTINGS = {
             expiryMinutes: 60,
             allowManualProofFallback: true,
             bridgeEnabled: false,
+            bridgeAuthMode: "HMAC_STRICT",
             bridgeApiKey: "",
             bridgeWebhookSecret: "",
             channels: [],
@@ -477,6 +478,9 @@ export const sanitizeStoreSettings = (rawData) => {
                     expiryMinutes: expiryNum,
                     allowManualProofFallback: toBool(dp.allowManualProofFallback, defaults.payments.platformDirect.allowManualProofFallback),
                     bridgeEnabled: toBool(dp.bridgeEnabled, defaults.payments.platformDirect.bridgeEnabled),
+                    bridgeAuthMode: String(dp.bridgeAuthMode || "").trim().toUpperCase() === "KEY_AND_TOKEN"
+                        ? "KEY_AND_TOKEN"
+                        : "HMAC_STRICT",
                     bridgeApiKey: toText(dp.bridgeApiKey, ""),
                     bridgeWebhookSecret: toText(dp.bridgeWebhookSecret, ""),
                     channels: sanitizeDirectPayChannels(dp.channels),
@@ -1235,6 +1239,9 @@ export const buildStoreSettingsContracts = (rawSettings) => {
                         standby: platformDirectStandby,
                         webhookReady: Boolean(dpBridgeSecret),
                         bridgeEnabled: Boolean(dpSettings.bridgeEnabled && dpBridgeSecret),
+                        bridgeAuthMode: String(dpSettings.bridgeAuthMode || "").trim().toUpperCase() === "KEY_AND_TOKEN"
+                            ? "KEY_AND_TOKEN"
+                            : "HMAC_STRICT",
                         bridgeApiKeyConfigured: Boolean(dpBridgeApiKey),
                         bridgeApiKeyMask: maskSecret(dpBridgeApiKey),
                         bridgeWebhookSecretConfigured: Boolean(dpBridgeSecret),

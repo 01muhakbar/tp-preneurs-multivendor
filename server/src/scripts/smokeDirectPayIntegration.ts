@@ -6,8 +6,10 @@ import {
 } from "../services/directPay/qrisDynamicGenerator.service.js";
 import {
   buildDirectBridgeSignature,
+  classifyIncomingPaymentNotification,
   parseIndonesianRupiahAmount,
   verifyDirectBridgeSignature,
+  verifyDirectBridgeToken,
 } from "../services/directPay/directBridgeSigner.service.js";
 import {
   buildStoreSettingsContracts,
@@ -99,7 +101,63 @@ const run = () => {
     maxSkewSeconds: 300,
   });
   assert.equal(expiredCheck.valid, false, "Expired timestamp (>5m skew) must fail replay protection");
-  console.log("   OK: Bridge HMAC-SHA256 signing & anti-replay verified.");
+
+  // Dual-Mode Simple Token check (MacroDroid mode)
+  assert.equal(verifyDirectBridgeToken({ providedSecret: secret, secret }).valid, true, "Matching Bridge token must pass");
+  assert.equal(verifyDirectBridgeToken({ providedSecret: "wrong_token", secret }).valid, false, "Wrong Bridge token must fail");
+  assert.equal(verifyDirectBridgeToken({ providedSecret: "", secret }).valid, false, "Empty Bridge token must fail");
+  console.log("   OK: Bridge HMAC-SHA256 & Dual-Mode Token auth verified.");
+
+  console.log("3b. Testing Credit-Only & Anti-Debit/Promo Notification Classifier...");
+  assert.equal(
+    classifyIncomingPaymentNotification({
+      title: "DANA Bisnis",
+      text: "Pembayaran QRIS masuk sebesar Rp 28.147 berhasil diterima di Akbar Cahaya",
+    }).decision,
+    "CREDIT",
+    "DANA Bisnis incoming QRIS must classify as CREDIT"
+  );
+  assert.equal(
+    classifyIncomingPaymentNotification({
+      title: "BCA Mobile",
+      text: "Dana masuk Rp 150.231 dari transfer antar bank",
+    }).decision,
+    "CREDIT",
+    "BCA incoming transfer must classify as CREDIT"
+  );
+  assert.equal(
+    classifyIncomingPaymentNotification({
+      title: "DANA",
+      text: "Transfer berhasil ke Budi sebesar Rp 28.147",
+    }).decision,
+    "IGNORE_DEBIT",
+    "Outgoing transfer must be ignored as IGNORE_DEBIT"
+  );
+  assert.equal(
+    classifyIncomingPaymentNotification({
+      title: "BCA",
+      text: "Anda telah membayar tagihan sebesar Rp 28.147",
+    }).decision,
+    "IGNORE_DEBIT",
+    "Outgoing bill payment must be ignored as IGNORE_DEBIT"
+  );
+  assert.equal(
+    classifyIncomingPaymentNotification({
+      title: "DANA Promo",
+      text: "Promo cashback hingga Rp 28.147 pakai DANA hari ini!",
+    }).decision,
+    "IGNORE_NON_PAYMENT",
+    "Promo/cashback notification must be ignored"
+  );
+  assert.equal(
+    classifyIncomingPaymentNotification({
+      title: "BRI",
+      text: "Kode OTP verifikasi Anda adalah 281470. Jangan berikan kode ini.",
+    }).decision,
+    "IGNORE_NON_PAYMENT",
+    "OTP notification must be ignored"
+  );
+  console.log("   OK: Credit-Only & Anti-Debit/Promo classifier verified.");
 
   console.log("4. Testing 3-Rail Anti-Conflict Routing Policy & Secret Redaction...");
   const baseChannels = [

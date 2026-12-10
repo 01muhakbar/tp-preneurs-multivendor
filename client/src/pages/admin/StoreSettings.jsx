@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import {
+  Activity,
   AlertTriangle,
   BarChart3,
   Check,
   CheckCircle2,
+  Code2,
   Copy,
   CreditCard,
   Eye,
@@ -14,6 +16,8 @@ import {
   Info,
   KeyRound,
   Layers,
+  Link2,
+  Mail,
   MessageSquare,
   Plus,
   QrCode,
@@ -21,6 +25,7 @@ import {
   RotateCcw,
   Save,
   ShieldAlert,
+  Smartphone,
   Trash2,
   Upload,
   Users,
@@ -31,8 +36,15 @@ import {
   renderQrisPayloadToDataUrl,
 } from "../../utils/decodeQrisImage.js";
 import {
+  buildGoogleAppsScriptTemplate,
+  buildMacroDroidJsonBody,
+  buildTaskerCurlSnippet,
+} from "../../utils/bridgeSetupTemplates.js";
+import {
+  fetchAdminDirectBridgeEvents,
   fetchAdminStoreSettings,
   generateAdminDirectBridgeKeys,
+  matchAdminDirectBridgeEvent,
   testAdminDirectBridge,
   testAdminIpaymuConnection,
   updateAdminStoreSettings,
@@ -82,6 +94,7 @@ const DEFAULT_FORM = {
   platformDirectExpiryMinutes: 60,
   platformDirectAllowManualProofFallback: true,
   platformDirectBridgeEnabled: false,
+  platformDirectBridgeAuthMode: "HMAC_STRICT",
   platformDirectBridgeApiKey: "",
   platformDirectBridgeWebhookSecret: "",
   platformDirectChannels: [],
@@ -279,6 +292,10 @@ const normalizeStoreSettings = (raw) => {
       platformDirect.bridgeEnabled,
       DEFAULT_FORM.platformDirectBridgeEnabled
     ),
+    platformDirectBridgeAuthMode:
+      text(platformDirect.bridgeAuthMode, "HMAC_STRICT").toUpperCase() === "KEY_AND_TOKEN"
+        ? "KEY_AND_TOKEN"
+        : "HMAC_STRICT",
     platformDirectBridgeApiKey: text(platformDirect.bridgeApiKey),
     platformDirectBridgeWebhookSecret: text(platformDirect.bridgeWebhookSecret),
     platformDirectChannels: Array.isArray(platformDirect.channels)
@@ -429,6 +446,7 @@ const buildUpdatePayload = (rawSettings, form) => {
         expiryMinutes: Number(form.platformDirectExpiryMinutes) || 60,
         allowManualProofFallback: form.platformDirectAllowManualProofFallback,
         bridgeEnabled: form.platformDirectBridgeEnabled,
+        bridgeAuthMode: form.platformDirectBridgeAuthMode,
         bridgeApiKey: form.platformDirectBridgeApiKey,
         bridgeWebhookSecret: form.platformDirectBridgeWebhookSecret,
         channels: (Array.isArray(form.platformDirectChannels) ? form.platformDirectChannels : []).map(
@@ -793,7 +811,40 @@ export default function StoreSettingsPage() {
   const duitkuCallbackUrl = `${originUrl}/api/payments/duitku/callback`;
   const ipaymuCallbackUrl = `${originUrl}/api/payments/ipaymu/callback`;
   const directBridgeWebhookUrl = `${originUrl}/api/payments/direct/bridge/webhook`;
+  const directBridgeHeartbeatUrl = `${originUrl}/api/payments/direct/bridge/heartbeat`;
   const stripeWebhookUrl = `${originUrl}/api/store/stripe/webhook`;
+
+  const [bridgeWizardTab, setBridgeWizardTab] = useState("gmail");
+  const [bridgeSimText, setBridgeSimText] = useState(
+    "Pembayaran QRIS masuk sebesar Rp 28.147 berhasil diterima di Akbar Cahaya"
+  );
+  const [bridgeSimResult, setBridgeSimResult] = useState(null);
+  const [selectedMatchByEvent, setSelectedMatchByEvent] = useState({});
+
+  const bridgeMonitorQuery = useQuery({
+    queryKey: ["admin", "direct-pay", "bridge-events"],
+    queryFn: fetchAdminDirectBridgeEvents,
+    enabled: Boolean(form.platformDirectEnabled && form.platformDirectBridgeEnabled),
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
+  });
+
+  const matchBridgeEventMutation = useMutation({
+    mutationFn: ({ eventId, sessionId }) => matchAdminDirectBridgeEvent(eventId, sessionId),
+    onSuccess: () => {
+      toast.success(t("storeSettings.providers.platformDirect.matchSuccess"));
+      bridgeMonitorQuery.refetch();
+      queryClient.invalidateQueries({ queryKey: ["admin", "payment-audit"], exact: false });
+      queryClient.invalidateQueries({ queryKey: ["admin-orders"], exact: false });
+    },
+    onError: (error) => {
+      toast.error(
+        error?.response?.data?.message ||
+          error?.message ||
+          t("storeSettings.providers.platformDirect.matchFailed")
+      );
+    },
+  });
 
   const [qrisPreviewByChannel, setQrisPreviewByChannel] = useState({});
   const [draggingQrisChannelId, setDraggingQrisChannelId] = useState(null);
@@ -924,18 +975,39 @@ export default function StoreSettingsPage() {
     mutationFn: () =>
       testAdminDirectBridge({
         bridgeWebhookSecret: form.platformDirectBridgeWebhookSecret || undefined,
+        sampleText: bridgeSimText || undefined,
       }),
     onSuccess: (data) => {
-      toast.success(
-        t("storeSettings.providers.platformDirect.testBridgeSuccess", {
-          amount: Number(data?.parsedAmount || 0).toLocaleString("id-ID"),
-        })
-      );
+      setBridgeSimResult(data || null);
+      const decision = data?.classification?.decision;
+      if (decision === "CREDIT") {
+        toast.success(
+          t("storeSettings.providers.platformDirect.testBridgeSuccess", {
+            amount: Number(data?.parsedAmount || 0).toLocaleString("id-ID"),
+          })
+        );
+      } else {
+        toast.success(
+          t("storeSettings.providers.platformDirect.testBridgeIgnored", {
+            reason: data?.classification?.reason || "NON_CREDIT",
+          })
+        );
+      }
     },
     onError: (error) => {
+      setBridgeSimResult(null);
       toast.error(error?.response?.data?.message || error?.message || "Gagal menguji Bridge.");
     },
   });
+
+  const copyPlainText = async (value, successMsg) => {
+    try {
+      await navigator.clipboard.writeText(String(value || ""));
+      toast.success(successMsg || t("storeSettings.toasts.copied"));
+    } catch {
+      toast.error(t("storeSettings.toasts.copyFailed"));
+    }
+  };
 
   const addDirectChannel = (type) => {
     const preset =
@@ -2406,6 +2478,39 @@ export default function StoreSettingsPage() {
                     disabled={!form.platformDirectEnabled}
                     onChange={(val) => setField("platformDirectBridgeEnabled", val)}
                   />
+
+                  {/* Dual-Mode Auth Selector */}
+                  <div className="store-settings-field">
+                    <label>{t("storeSettings.providers.platformDirect.bridgeAuthModeLabel")}</label>
+                    <div className="store-settings-toggle">
+                      <button
+                        type="button"
+                        className={
+                          form.platformDirectBridgeAuthMode === "HMAC_STRICT" ? "is-active" : ""
+                        }
+                        disabled={!form.platformDirectEnabled}
+                        onClick={() => setField("platformDirectBridgeAuthMode", "HMAC_STRICT")}
+                      >
+                        {t("storeSettings.providers.platformDirect.bridgeAuthHmac")}
+                      </button>
+                      <button
+                        type="button"
+                        className={
+                          form.platformDirectBridgeAuthMode === "KEY_AND_TOKEN" ? "is-active" : ""
+                        }
+                        disabled={!form.platformDirectEnabled}
+                        onClick={() => setField("platformDirectBridgeAuthMode", "KEY_AND_TOKEN")}
+                      >
+                        {t("storeSettings.providers.platformDirect.bridgeAuthToken")}
+                      </button>
+                    </div>
+                    <small className="store-settings-field__hint">
+                      {form.platformDirectBridgeAuthMode === "KEY_AND_TOKEN"
+                        ? t("storeSettings.providers.platformDirect.bridgeAuthTokenHint")
+                        : t("storeSettings.providers.platformDirect.bridgeAuthHmacHint")}
+                    </small>
+                  </div>
+
                   <CopyEndpointBox
                     label={t("storeSettings.providers.platformDirect.bridgeWebhookUrlLabel")}
                     url={directBridgeWebhookUrl}
@@ -2452,6 +2557,81 @@ export default function StoreSettingsPage() {
                     hint={directBridgeSecretConfigured ? t("storeSettings.secretSavedHint") : ""}
                     toggleAriaLabel={toggleAriaLabel}
                   />
+
+                  {/* Interactive Credit-Only Notification Simulator */}
+                  <div className="store-settings-bridge-sim">
+                    <label className="store-settings-field">
+                      <span className="store-settings-field__head">
+                        <span>{t("storeSettings.providers.platformDirect.simTitle")}</span>
+                      </span>
+                      <input
+                        type="text"
+                        className="store-settings-input"
+                        value={bridgeSimText}
+                        disabled={!form.platformDirectEnabled}
+                        onChange={(e) => setBridgeSimText(e.target.value)}
+                        placeholder="Pembayaran QRIS masuk sebesar Rp 28.147 berhasil diterima di Akbar Cahaya"
+                      />
+                    </label>
+                    <div className="store-settings-bridge-sim__chips">
+                      <button
+                        type="button"
+                        disabled={!form.platformDirectEnabled}
+                        onClick={() =>
+                          setBridgeSimText(
+                            "Pembayaran QRIS masuk sebesar Rp 28.147 berhasil diterima di Akbar Cahaya"
+                          )
+                        }
+                      >
+                        DANA QRIS Masuk
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!form.platformDirectEnabled}
+                        onClick={() =>
+                          setBridgeSimText("Transfer berhasil ke Budi sebesar Rp 28.147")
+                        }
+                      >
+                        Transfer Keluar (Debit)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!form.platformDirectEnabled}
+                        onClick={() =>
+                          setBridgeSimText("Promo cashback hingga Rp 28.147 pakai DANA hari ini!")
+                        }
+                      >
+                        Promo / Cashback
+                      </button>
+                    </div>
+                    {bridgeSimResult ? (
+                      <div
+                        className={`store-settings-bridge-sim__result ${
+                          bridgeSimResult.classification?.decision === "CREDIT"
+                            ? "is-credit"
+                            : "is-ignored"
+                        }`}
+                      >
+                        {bridgeSimResult.classification?.decision === "CREDIT" ? (
+                          <CheckCircle2 size={14} aria-hidden="true" />
+                        ) : (
+                          <ShieldAlert size={14} aria-hidden="true" />
+                        )}
+                        <span>
+                          {bridgeSimResult.classification?.decision === "CREDIT"
+                            ? t("storeSettings.providers.platformDirect.simCreditResult", {
+                                amount: Number(bridgeSimResult.parsedAmount || 0).toLocaleString(
+                                  "id-ID"
+                                ),
+                              })
+                            : t("storeSettings.providers.platformDirect.simIgnoredResult", {
+                                reason: bridgeSimResult.classification?.reason || "NON_CREDIT",
+                              })}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+
                   <div className="store-settings-action-row">
                     <button
                       type="button"
@@ -2472,6 +2652,350 @@ export default function StoreSettingsPage() {
                       <span>{t("storeSettings.providers.platformDirect.testBridge")}</span>
                     </button>
                   </div>
+
+                  {/* 3-Tab Auto-Settlement Setup Wizard */}
+                  {form.platformDirectBridgeEnabled ? (
+                    <div className="store-settings-bridge-wizard">
+                      <div className="store-settings-bridge-wizard__head">
+                        <strong>
+                          {t("storeSettings.providers.platformDirect.wizardTitle")}
+                        </strong>
+                        <small>
+                          {t("storeSettings.providers.platformDirect.wizardSubtitle")}
+                        </small>
+                      </div>
+                      <div className="store-settings-bridge-tabs">
+                        <button
+                          type="button"
+                          className={bridgeWizardTab === "gmail" ? "is-active" : ""}
+                          onClick={() => setBridgeWizardTab("gmail")}
+                        >
+                          <Mail size={13} aria-hidden="true" />
+                          <span>Gmail Apps Script (24/7)</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={bridgeWizardTab === "macrodroid" ? "is-active" : ""}
+                          onClick={() => setBridgeWizardTab("macrodroid")}
+                        >
+                          <Smartphone size={13} aria-hidden="true" />
+                          <span>Android MacroDroid (1–3 dtk)</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={bridgeWizardTab === "custom" ? "is-active" : ""}
+                          onClick={() => setBridgeWizardTab("custom")}
+                        >
+                          <Code2 size={13} aria-hidden="true" />
+                          <span>Tasker / Custom APK</span>
+                        </button>
+                      </div>
+
+                      {bridgeWizardTab === "gmail" ? (
+                        <div className="store-settings-bridge-tab-body">
+                          <ol className="store-settings-bridge-steps">
+                            <li>
+                              Buka <strong>script.google.com</strong> (login Gmail penerima notifikasi
+                              DANA Bisnis / BCA / BRI / Mandiri / GoBiz) lalu klik <em>New Project</em>.
+                            </li>
+                            <li>
+                              Klik tombol <strong>Salin Script 24/7</strong> di bawah, tempel di editor
+                              Google Apps Script, pastikan <code>BRIDGE_API_KEY</code> &amp;{" "}
+                              <code>BRIDGE_SECRET</code> sudah sesuai kunci Anda, lalu tekan <strong>Ctrl+S</strong>.
+                            </li>
+                            <li>
+                              Jalankan fungsi <code>checkPaymentEmails</code> 1x untuk memberi izin Gmail.
+                            </li>
+                            <li>
+                              Buka menu <strong>Triggers</strong> (ikon jam) -&gt; <em>Add Trigger</em> -&gt;
+                              pilih <code>checkPaymentEmails</code> -&gt; <em>Time-driven</em> -&gt;{" "}
+                              <strong>Every minute</strong>. Selesai! Berjalan gratis 24/7 tanpa HP menyala.
+                            </li>
+                          </ol>
+                          <div className="store-settings-action-row">
+                            <button
+                              type="button"
+                              className="store-settings-secondary store-settings-test-btn"
+                              onClick={() =>
+                                copyPlainText(
+                                  buildGoogleAppsScriptTemplate({
+                                    webhookUrl: directBridgeWebhookUrl,
+                                    heartbeatUrl: directBridgeHeartbeatUrl,
+                                    apiKey: form.platformDirectBridgeApiKey,
+                                    webhookSecret: form.platformDirectBridgeWebhookSecret,
+                                  }),
+                                  t("storeSettings.providers.platformDirect.scriptCopied")
+                                )
+                              }
+                            >
+                              <Copy size={14} aria-hidden="true" />
+                              <span>
+                                {t("storeSettings.providers.platformDirect.copyGmailScript")}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : bridgeWizardTab === "macrodroid" ? (
+                        <div className="store-settings-bridge-tab-body">
+                          {form.platformDirectBridgeAuthMode !== "KEY_AND_TOKEN" ? (
+                            <div className="store-settings-bridge-callout">
+                              <AlertTriangle size={14} aria-hidden="true" />
+                              <span>
+                                MacroDroid membutuhkan mode <strong>Simple Token HTTPS</strong> agar
+                                bisa mengirim notifikasi tanpa script HMAC.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setField("platformDirectBridgeAuthMode", "KEY_AND_TOKEN")
+                                }
+                              >
+                                Aktifkan Sekarang
+                              </button>
+                            </div>
+                          ) : null}
+                          <ol className="store-settings-bridge-steps">
+                            <li>
+                              Install <strong>MacroDroid</strong> di HP Android Merchant (beri izin{" "}
+                              <em>Notification Access</em> &amp; matikan optimasi baterai).
+                            </li>
+                            <li>
+                              <strong>Trigger:</strong> Device Events -&gt; <em>Notification Received</em>{" "}
+                              -&gt; pilih aplikasi <strong>DANA / DANA Bisnis / GoBiz / BCA / BRI / Mandiri</strong>.
+                            </li>
+                            <li>
+                              <strong>Action:</strong> Web Interactions -&gt; <em>HTTP Request</em> -&gt;
+                              Method <strong>POST</strong> -&gt; URL Webhook di atas -&gt; Content Type{" "}
+                              <code>application/json</code>.
+                            </li>
+                            <li>
+                              Tambahkan 2 HTTP Header: <code>X-Bridge-Key</code> (isi Bridge API Key) dan{" "}
+                              <code>X-Bridge-Secret</code> (isi Bridge Secret), lalu tempel JSON Body di bawah:
+                            </li>
+                          </ol>
+                          <pre className="store-settings-code-preview">
+                            {buildMacroDroidJsonBody()}
+                          </pre>
+                          <div className="store-settings-action-row">
+                            <button
+                              type="button"
+                              className="store-settings-secondary store-settings-test-btn"
+                              onClick={() =>
+                                copyPlainText(
+                                  buildMacroDroidJsonBody(),
+                                  "JSON Body MacroDroid disalin!"
+                                )
+                              }
+                            >
+                              <Copy size={14} aria-hidden="true" />
+                              <span>Salin JSON Body MacroDroid</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="store-settings-bridge-tab-body">
+                          <pre className="store-settings-code-preview">
+                            {buildTaskerCurlSnippet({
+                              webhookUrl: directBridgeWebhookUrl,
+                              apiKey: form.platformDirectBridgeApiKey,
+                              webhookSecret: form.platformDirectBridgeWebhookSecret,
+                            })}
+                          </pre>
+                          <div className="store-settings-action-row">
+                            <button
+                              type="button"
+                              className="store-settings-secondary store-settings-test-btn"
+                              onClick={() =>
+                                copyPlainText(
+                                  buildTaskerCurlSnippet({
+                                    webhookUrl: directBridgeWebhookUrl,
+                                    apiKey: form.platformDirectBridgeApiKey,
+                                    webhookSecret: form.platformDirectBridgeWebhookSecret,
+                                  }),
+                                  "Snippet HMAC-SHA256 disalin!"
+                                )
+                              }
+                            >
+                              <Copy size={14} aria-hidden="true" />
+                              <span>Salin Snippet HMAC-SHA256</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+
+                  {/* Live Bridge Monitor & Incoming Mutation Logs */}
+                  {form.platformDirectEnabled && form.platformDirectBridgeEnabled ? (
+                    <div className="store-settings-bridge-monitor">
+                      <div className="store-settings-bridge-monitor__head">
+                        <div className="store-settings-bridge-monitor__title">
+                          <Activity size={15} aria-hidden="true" />
+                          <strong>
+                            {t("storeSettings.providers.platformDirect.monitorTitle")}
+                          </strong>
+                          <span
+                            className={`store-settings-badge ${
+                              bridgeMonitorQuery.data?.heartbeat?.online
+                                ? "store-settings-badge--success"
+                                : "store-settings-badge--neutral"
+                            }`}
+                          >
+                            {bridgeMonitorQuery.data?.heartbeat?.online
+                              ? t("storeSettings.providers.platformDirect.monitorOnline")
+                              : t("storeSettings.providers.platformDirect.monitorStandby")}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="store-settings-secondary store-settings-test-btn"
+                          disabled={bridgeMonitorQuery.isFetching}
+                          onClick={() => bridgeMonitorQuery.refetch()}
+                        >
+                          <RefreshCw
+                            size={13}
+                            className={bridgeMonitorQuery.isFetching ? "is-spinning" : ""}
+                            aria-hidden="true"
+                          />
+                          <span>Refresh</span>
+                        </button>
+                      </div>
+
+                      <div className="store-settings-bridge-monitor__meta">
+                        <span>
+                          {t("storeSettings.providers.platformDirect.monitorPendingCount", {
+                            count: (bridgeMonitorQuery.data?.pendingSessions || []).length,
+                          })}
+                        </span>
+                        {bridgeMonitorQuery.data?.heartbeat?.lastSeenAt ? (
+                          <span>
+                            • Terakhir ping:{" "}
+                            {new Date(
+                              bridgeMonitorQuery.data.heartbeat.lastSeenAt
+                            ).toLocaleTimeString("id-ID")}{" "}
+                            ({bridgeMonitorQuery.data.heartbeat.deviceId || "bridge"})
+                          </span>
+                        ) : (
+                          <span>
+                            • Belum ada sinyal masuk (pasang Gmail Apps Script / MacroDroid di atas).
+                          </span>
+                        )}
+                      </div>
+
+                      {(bridgeMonitorQuery.data?.events || []).length === 0 ? (
+                        <p className="store-settings-bridge-monitor__empty">
+                          {t("storeSettings.providers.platformDirect.monitorEmpty")}
+                        </p>
+                      ) : (
+                        <div className="store-settings-bridge-log-list">
+                          {(bridgeMonitorQuery.data?.events || []).slice(0, 12).map((ev) => {
+                            const proc = String(ev.processingResult || "").toUpperCase();
+                            const canManualMatch =
+                              proc !== "APPLIED" &&
+                              String(ev.signatureState || "").toUpperCase() === "VALID" &&
+                              (bridgeMonitorQuery.data?.pendingSessions || []).length > 0;
+                            const chosenSessionId =
+                              selectedMatchByEvent[ev.id] ||
+                              String(bridgeMonitorQuery.data?.pendingSessions?.[0]?.id || "");
+                            return (
+                              <div key={ev.id} className="store-settings-bridge-log-row">
+                                <div className="store-settings-bridge-log-row__top">
+                                  <span
+                                    className={`store-settings-badge ${
+                                      proc === "APPLIED"
+                                        ? "store-settings-badge--success"
+                                        : proc === "IGNORED"
+                                          ? "store-settings-badge--neutral"
+                                          : "store-settings-badge--warning"
+                                    }`}
+                                  >
+                                    {proc === "APPLIED"
+                                      ? "Lunas Otomatis"
+                                      : proc === "IGNORED"
+                                        ? "Diabaikan (Non-Kredit)"
+                                        : ev.signatureState === "INVALID"
+                                          ? "Auth Invalid"
+                                          : "Belum Cocok"}
+                                  </span>
+                                  <strong>
+                                    {ev.parsedAmount
+                                      ? `Rp ${Number(ev.parsedAmount).toLocaleString("id-ID")}`
+                                      : "Nominal -"}
+                                  </strong>
+                                  <small>
+                                    {ev.appPackage || ev.deviceId || "Bridge"} •{" "}
+                                    {ev.receivedAt
+                                      ? new Date(ev.receivedAt).toLocaleString("id-ID", {
+                                          day: "2-digit",
+                                          month: "short",
+                                          hour: "2-digit",
+                                          minute: "2-digit",
+                                        })
+                                      : "-"}
+                                  </small>
+                                </div>
+                                {ev.titleRaw || ev.textRaw ? (
+                                  <p className="store-settings-bridge-log-row__text">
+                                    {ev.titleRaw ? <b>{ev.titleRaw}: </b> : null}
+                                    {String(ev.textRaw || "").slice(0, 180)}
+                                  </p>
+                                ) : null}
+                                {ev.quarantineReason && proc !== "APPLIED" ? (
+                                  <small className="store-settings-bridge-log-row__reason">
+                                    Info: {ev.quarantineReason}
+                                  </small>
+                                ) : null}
+                                {canManualMatch ? (
+                                  <div className="store-settings-bridge-match-row">
+                                    <select
+                                      className="store-settings-select"
+                                      value={chosenSessionId}
+                                      onChange={(e) =>
+                                        setSelectedMatchByEvent((prev) => ({
+                                          ...prev,
+                                          [ev.id]: e.target.value,
+                                        }))
+                                      }
+                                    >
+                                      {(bridgeMonitorQuery.data?.pendingSessions || []).map((ps) => (
+                                        <option key={ps.id} value={String(ps.id)}>
+                                          Order {ps.invoiceNo} — Rp{" "}
+                                          {Number(ps.payableAmount || 0).toLocaleString("id-ID")} (
+                                          {ps.channelLabel})
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      className="store-settings-secondary store-settings-test-btn"
+                                      disabled={
+                                        !chosenSessionId || matchBridgeEventMutation.isPending
+                                      }
+                                      onClick={() => {
+                                        if (
+                                          window.confirm(
+                                            `Pasangkan mutasi #${ev.id} dan lunasi sesi #${chosenSessionId} sekarang?`
+                                          )
+                                        ) {
+                                          matchBridgeEventMutation.mutate({
+                                            eventId: ev.id,
+                                            sessionId: Number(chosenSessionId),
+                                          });
+                                        }
+                                      }}
+                                    >
+                                      <Link2 size={13} aria-hidden="true" />
+                                      <span>Pasangkan &amp; Lunasi</span>
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
 
                 <RuntimeNote tone={platformDirectStandby ? "info" : "success"}>

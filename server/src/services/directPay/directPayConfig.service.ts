@@ -1,4 +1,9 @@
-import type { DirectChannelType, DirectPayChannelConfig, DirectPayConfig } from "./directPayTypes.js";
+import type {
+  DirectBridgeAuthMode,
+  DirectChannelType,
+  DirectPayChannelConfig,
+  DirectPayConfig,
+} from "./directPayTypes.js";
 
 const trim = (value: unknown) => String(value ?? "").trim();
 
@@ -38,6 +43,12 @@ export const normalizeDirectChannelType = (value: unknown): DirectChannelType =>
   if (upper === "BANK") return "BANK";
   if (upper === "EWALLET" || upper === "E_WALLET" || upper === "E-WALLET") return "EWALLET";
   return "QRIS";
+};
+
+export const normalizeDirectBridgeAuthMode = (value: unknown): DirectBridgeAuthMode => {
+  const upper = trim(value).toUpperCase();
+  if (upper === "KEY_AND_TOKEN") return "KEY_AND_TOKEN";
+  return "HMAC_STRICT";
 };
 
 export const sanitizeDirectPayChannels = (rawChannels: unknown): DirectPayChannelConfig[] => {
@@ -138,6 +149,7 @@ export const resolveDirectPayConfig = (
     expiryMinutes: toInt(dp.expiryMinutes, 60, 10, 1440),
     allowManualProofFallback: toBool(dp.allowManualProofFallback, true),
     bridgeEnabled,
+    bridgeAuthMode: normalizeDirectBridgeAuthMode(dp.bridgeAuthMode),
     bridgeApiKey,
     bridgeWebhookSecret,
     channels,

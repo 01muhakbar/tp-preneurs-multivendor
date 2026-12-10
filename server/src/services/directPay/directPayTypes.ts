@@ -1,4 +1,5 @@
 export type DirectChannelType = "QRIS" | "BANK" | "EWALLET";
+export type DirectBridgeAuthMode = "HMAC_STRICT" | "KEY_AND_TOKEN";
 
 export type DirectPayChannelConfig = {
   id: string;
@@ -26,6 +27,7 @@ export type DirectPayConfig = {
   expiryMinutes: number;
   allowManualProofFallback: boolean;
   bridgeEnabled: boolean;
+  bridgeAuthMode: DirectBridgeAuthMode;
   bridgeApiKey: string;
   bridgeWebhookSecret: string;
   channels: DirectPayChannelConfig[];

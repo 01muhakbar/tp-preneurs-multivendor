@@ -50,6 +50,80 @@ export const verifyDirectBridgeSignature = (input) => {
     }
     return { valid: false, reason: "INVALID_SIGNATURE" };
 };
+export const verifyDirectBridgeToken = (input) => {
+    const secret = String(input.secret || "").trim();
+    if (!secret)
+        return { valid: false, reason: "BRIDGE_SECRET_NOT_CONFIGURED" };
+    const provided = String(input.providedSecret || "").trim();
+    if (!provided)
+        return { valid: false, reason: "BRIDGE_TOKEN_MISSING" };
+    const a = Buffer.from(provided, "utf8");
+    const b = Buffer.from(secret, "utf8");
+    if (a.length !== b.length)
+        return { valid: false, reason: "INVALID_BRIDGE_TOKEN" };
+    return timingSafeEqual(a, b) ? { valid: true } : { valid: false, reason: "INVALID_BRIDGE_TOKEN" };
+};
+const NON_PAYMENT_PATTERNS = [
+    { rule: "OTP_OR_VERIFICATION", regex: /\b(otp|kode\s*verifikasi|verification\s*code|kode\s*rahasia|jangan\s*berikan\s*kode)\b/i },
+    { rule: "PROMO_OR_CASHBACK", regex: /\b(promo|diskon|voucher|cashback\s*hingga|cashback\s*s\/?d|gratis\s*ongkir|kupon|hadiah|menangkan|undian|klaim\s*sekarang|hemat\s*hingga)\b/i },
+    { rule: "BILL_OR_REMINDER", regex: /\b(tagihan\s*anda|jatuh\s*tempo|bayar\s*sekarang|yuk\s*bayar|pengingat\s*pembayaran|cicilan)\b/i },
+];
+const OUTGOING_DEBIT_PATTERNS = [
+    { rule: "DEBIT_TRANSFER_OUT", regex: /\b(transfer\s*(?:berhasil\s*)?(?:ke|dikirim)|kirim\s*(?:uang|dana|saldo)|berhasil\s*dikirim|terkirim\s*ke)\b/i },
+    { rule: "DEBIT_PAYMENT_OUT", regex: /\b(anda\s*(?:telah\s*)?(?:membayar|melakukan\s*pembayaran)|pembayaran\s*(?:anda\s*)?(?:ke|di|berhasil\s*ke)|bayar\s*(?:ke|di|tagihan)|transaksi\s*keluar|dana\s*keluar|uang\s*keluar)\b/i },
+    { rule: "DEBIT_WITHDRAW_OR_PURCHASE", regex: /\b(penarikan\s*(?:dana|saldo|tunai)|tarik\s*(?:dana|saldo|tunai)|pembelian\s*(?:berhasil|pulsa|paket|token)|debit\s*(?:sebesar|rp|idr)|saldo\s*berkurang|potongan\s*biaya)\b/i },
+];
+const INCOMING_CREDIT_PATTERNS = [
+    { rule: "CREDIT_QRIS_RECEIVED", regex: /\b(pembayaran\s*qris|qris\s*(?:masuk|diterima|berhasil)|pembayaran\s*(?:berhasil\s*)?diterima|telah\s*menerima\s*pembayaran|menerima\s*(?:pembayaran|dana|uang|transfer))\b/i },
+    { rule: "CREDIT_INCOMING_FUNDS", regex: /\b(dana\s*masuk|uang\s*masuk|transfer\s*masuk|saldo\s*masuk|pemasukan|transaksi\s*masuk|mutasi\s*kredit|kredit\s*(?:sebesar|rp|idr)|cr\s*(?:rp|idr))\b/i },
+    { rule: "CREDIT_GENERIC_RECEIVED", regex: /\b(berhasil\s*diterima|diterima\s*(?:dari|sebesar|rp|idr)|received\s*(?:payment|transfer|rp|idr)|incoming\s*transfer|payment\s*received|credited)\b/i },
+    { rule: "CREDIT_MERCHANT_SETTLE", regex: /\b(transaksi\s*merchant|pembayaran\s*pelanggan|pesanan\s*dibayar|dana\s*bisnis|gobiz|qris\s*akbar)\b/i },
+];
+/**
+ * Classifies incoming Android / Gmail bridge notifications to ensure ONLY verified
+ * incoming credit transactions can trigger automatic order settlement.
+ * Rejects outgoing transfers, debits, OTP codes, promos, and bill reminders.
+ */
+export const classifyIncomingPaymentNotification = (input) => {
+    const combined = `${String(input.title || "")} ${String(input.text || "")}`.trim();
+    if (!combined) {
+        return {
+            decision: "IGNORE_NON_PAYMENT",
+            reason: "EMPTY_NOTIFICATION_TEXT",
+        };
+    }
+    for (const item of NON_PAYMENT_PATTERNS) {
+        if (item.regex.test(combined)) {
+            return {
+                decision: "IGNORE_NON_PAYMENT",
+                reason: `NON_PAYMENT_${item.rule}`,
+                matchedRule: item.rule,
+            };
+        }
+    }
+    for (const item of OUTGOING_DEBIT_PATTERNS) {
+        if (item.regex.test(combined)) {
+            return {
+                decision: "IGNORE_DEBIT",
+                reason: `OUTGOING_${item.rule}`,
+                matchedRule: item.rule,
+            };
+        }
+    }
+    for (const item of INCOMING_CREDIT_PATTERNS) {
+        if (item.regex.test(combined)) {
+            return {
+                decision: "CREDIT",
+                reason: "INCOMING_CREDIT_CONFIRMED",
+                matchedRule: item.rule,
+            };
+        }
+    }
+    return {
+        decision: "IGNORE_NON_PAYMENT",
+        reason: "NO_INCOMING_CREDIT_SIGNAL",
+    };
+};
 /**
  * Extracts an integer IDR amount from Indonesian bank / QRIS / e-wallet notification text.
  * Supports formats such as:

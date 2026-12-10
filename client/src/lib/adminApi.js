@@ -1315,6 +1315,19 @@ export const testAdminDirectBridge = async (payload = {}) => {
   return data?.data ?? data;
 };
 
+export const fetchAdminDirectBridgeEvents = async () => {
+  const { data } = await adminApi.get("/payments/direct/admin/bridge-events");
+  return data?.data ?? data;
+};
+
+export const matchAdminDirectBridgeEvent = async (eventId, sessionId, note = "") => {
+  const { data } = await adminApi.post(
+    `/payments/direct/admin/bridge-events/${encodeURIComponent(String(eventId))}/match-session`,
+    { sessionId, note: note || undefined }
+  );
+  return data?.data ?? data;
+};
+
 export const fetchAdminMaintenance = async () => {
   const { data } = await adminApi.get("/admin/maintenance");
   return data?.data ?? data;
