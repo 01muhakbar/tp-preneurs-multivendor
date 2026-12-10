@@ -17,6 +17,7 @@ import {
   Truck,
 } from "lucide-react";
 import {
+  confirmAdminDirectPaySession,
   fetchAdminPaymentAuditDetail,
   reconcileAdminPaymentAudit,
 } from "../../api/adminPaymentAudit.ts";
@@ -109,7 +110,13 @@ const DETAIL_COPY = {
     techDetailToggle: "Lihat detail audit teknis",
     noLogs: "Belum ada riwayat aktivitas.",
     railGateway: "Duitku (Payment Gateway)",
+    railIpaymu: "iPaymu (Payment Gateway)",
+    railDirect: "Pembayaran Langsung Platform (0% Biaya)",
     railManual: "QRIS / Transfer Toko",
+    confirmDirectBtn: "Konfirmasi Lunas Direct Pay",
+    confirmingDirectBtn: "Mengonfirmasi...",
+    confirmDirectSuccess: "Pembayaran Direct Pay berhasil dikonfirmasi lunas!",
+    confirmDirectFail: "Gagal mengonfirmasi pelunasan Direct Pay.",
     copyOrder: "Salin No. Pesanan",
     copiedOrder: "Nomor pesanan berhasil disalin!",
     visitStore: "Lihat Toko",
@@ -216,7 +223,13 @@ const DETAIL_COPY = {
     techDetailToggle: "View technical metadata",
     noLogs: "No activity logs recorded yet.",
     railGateway: "Duitku (Payment Gateway)",
+    railIpaymu: "iPaymu (Payment Gateway)",
+    railDirect: "Platform Direct Pay (0% Fee)",
     railManual: "Store QRIS / Transfer",
+    confirmDirectBtn: "Confirm Direct Pay Settlement",
+    confirmingDirectBtn: "Confirming...",
+    confirmDirectSuccess: "Platform Direct Pay settled successfully!",
+    confirmDirectFail: "Failed to settle Platform Direct Pay session.",
     copyOrder: "Copy Order ID",
     copiedOrder: "Order ID copied to clipboard!",
     visitStore: "Visit Store",
@@ -392,6 +405,31 @@ export default function AdminPaymentAuditDetailPage() {
     },
   });
 
+  const confirmDirectMutation = useMutation({
+    mutationFn: (sessionId) =>
+      confirmAdminDirectPaySession(sessionId, {
+        note: "Konfirmasi manual 1-klik oleh Admin melalui Audit Pembayaran.",
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["admin", "payment-audit", "detail", orderId],
+      });
+      await queryClient.invalidateQueries({
+        queryKey: ["admin", "payment-audit"],
+        exact: false,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["admin-order"], exact: false });
+      await queryClient.invalidateQueries({ queryKey: ["admin-orders"], exact: false });
+      setReconcileNotice({ type: "success", message: dict.confirmDirectSuccess });
+      toast.success(dict.confirmDirectSuccess);
+    },
+    onError: (err) => {
+      const msg = err?.response?.data?.message || err?.message || dict.confirmDirectFail;
+      setReconcileNotice({ type: "error", message: msg });
+      toast.error(msg);
+    },
+  });
+
   const handleCopyOrder = (textToCopy) => {
     if (!textToCopy) return;
     if (navigator?.clipboard?.writeText) {
@@ -467,7 +505,23 @@ export default function AdminPaymentAuditDetailPage() {
     ? `Halo ${parent.customerName || "Pelanggan"}, terkait status pembayaran pesanan ${displayOrderNo} di TP Preneurs:`
     : `Hello ${parent.customerName || "Customer"}, regarding your order payment status ${displayOrderNo} on TP Preneurs:`;
   const buyerWaHref = normalizeWaHref(buyerPhone, buyerWaMessage);
-  const isParentGateway = String(parentCollection.rail || "").toUpperCase().includes("DUITKU");
+  const parentRailUpper = String(parentCollection.rail || "").toUpperCase();
+  const isParentDirect = parentRailUpper.includes("PLATFORM_DIRECT");
+  const isParentIpaymu = parentRailUpper.includes("IPAYMU");
+  const isParentGateway = parentRailUpper.includes("DUITKU") || isParentIpaymu || isParentDirect;
+  const parentRailDisplay = isParentDirect
+    ? dict.railDirect
+    : isParentIpaymu
+      ? dict.railIpaymu
+      : parentRailUpper.includes("DUITKU")
+        ? dict.railGateway
+        : dict.railManual;
+  const directSession = detail.directSession || null;
+  const canConfirmDirectSession = Boolean(
+    directSession?.id &&
+      String(parent.paymentStatus || "").toUpperCase() !== "PAID" &&
+      String(directSession.status || "").toUpperCase() !== "PAID"
+  );
   const modeLabel =
     parent.checkoutMode === "MULTI_STORE"
       ? dict.multiStore
@@ -598,7 +652,7 @@ export default function AdminPaymentAuditDetailPage() {
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
                 <span className="pad2026-muted block">{dict.channelLabel}:</span>
-                <strong className="block">{isParentGateway ? dict.railGateway : dict.railManual}</strong>
+                <strong className="block">{parentRailDisplay}</strong>
               </div>
               <div>
                 <span className="pad2026-muted block">{dict.paymentMethod}:</span>
@@ -621,6 +675,56 @@ export default function AdminPaymentAuditDetailPage() {
                 <span>{formatDateTime(parent.updatedAt, isId)}</span>
               </div>
             </div>
+            {directSession ? (
+              <div
+                className="mt-3 pt-3 border-t flex flex-wrap items-center justify-between gap-3"
+                style={{ borderColor: "var(--pad-border)" }}
+              >
+                <div className="text-xs space-y-0.5">
+                  <strong className="block text-emerald-400">
+                    Sesi Direct Pay: {directSession.channelLabel || directSession.bankOrProviderCode} ({directSession.status})
+                  </strong>
+                  <span className="pad2026-muted block">
+                    Nominal Persis: <strong>{formatCurrency(directSession.payableAmount)}</strong>
+                    {directSession.uniqueCode > 0
+                      ? ` (Base ${formatCurrency(directSession.baseAmount)} + Unik ${directSession.uniqueCode})`
+                      : ""}
+                    {directSession.settledSource ? ` • Sumber: ${directSession.settledSource}` : ""}
+                  </span>
+                </div>
+                {canConfirmDirectSession ? (
+                  <button
+                    type="button"
+                    disabled={confirmDirectMutation.isPending}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          isId
+                            ? `Konfirmasi pelunasan Direct Pay sebesar ${formatCurrency(directSession.payableAmount)} untuk pesanan ${displayOrderNo}?`
+                            : `Confirm Platform Direct Pay settlement of ${formatCurrency(directSession.payableAmount)} for ${displayOrderNo}?`
+                        )
+                      ) {
+                        setReconcileNotice(null);
+                        confirmDirectMutation.mutate(directSession.id);
+                      }
+                    }}
+                    className="pad2026-btn-sync"
+                    style={{
+                      background: "linear-gradient(135deg, #059669, #10b981)",
+                      borderColor: "#10b981",
+                      color: "#ffffff",
+                    }}
+                  >
+                    <CheckCircle2 size={14} aria-hidden="true" />
+                    <span>
+                      {confirmDirectMutation.isPending
+                        ? dict.confirmingDirectBtn
+                        : dict.confirmDirectBtn}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {parentCollection.paymentUrl ? (
               <div className="mt-2.5 pt-2 border-t" style={{ borderColor: "var(--pad-border)" }}>
                 <a

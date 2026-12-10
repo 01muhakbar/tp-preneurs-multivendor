@@ -28,7 +28,7 @@ export class OrderCollectionClaim extends Model {
                 },
             },
             rail: {
-                type: DataTypes.ENUM("DUITKU_POP", "IPAYMU", "QRIS_STATIC"),
+                type: DataTypes.ENUM("DUITKU_POP", "IPAYMU", "PLATFORM_DIRECT", "QRIS_STATIC"),
                 allowNull: false,
             },
             claimState: {
@@ -38,7 +38,7 @@ export class OrderCollectionClaim extends Model {
                 field: "claim_state",
             },
             claimSource: {
-                type: DataTypes.ENUM("DUITKU_CREATE_INVOICE", "IPAYMU_CREATE_PAYMENT", "QRIS_FALLBACK", "ADMIN_RECOVERY"),
+                type: DataTypes.ENUM("DUITKU_CREATE_INVOICE", "IPAYMU_CREATE_PAYMENT", "PLATFORM_DIRECT_SESSION", "QRIS_FALLBACK", "ADMIN_RECOVERY"),
                 allowNull: false,
                 field: "claim_source",
             },

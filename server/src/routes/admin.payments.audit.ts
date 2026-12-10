@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 import { Router } from "express";
 import {
+  DirectPaymentSession,
   DuitkuCallbackInbox,
   Order,
   OrderCollectionClaim,
@@ -668,6 +669,7 @@ const summarizeAuditRow = (order: any) => {
   const isGateway =
     railUpper.includes("DUITKU") ||
     railUpper.includes("IPAYMU") ||
+    railUpper.includes("PLATFORM_DIRECT") ||
     railUpper.includes("STRIPE") ||
     railUpper.includes("MIDTRANS");
   const isTerminalUnpaid =
@@ -1198,9 +1200,46 @@ router.get("/:orderId", async (req, res) => {
       }
     }
 
+    let directSession: Record<string, any> | null = null;
+    if (orderId > 0) {
+      try {
+        const latestDirect = await DirectPaymentSession.findOne({
+          where: { orderId },
+          order: [["id", "DESC"]],
+        });
+        if (latestDirect) {
+          const s = latestDirect as any;
+          directSession = {
+            id: Number(s.id),
+            orderId: Number(s.orderId),
+            referenceCode: String(s.referenceCode || ""),
+            channelId: String(s.channelId || ""),
+            channelType: String(s.channelType || "QRIS"),
+            channelLabel: String(s.channelLabel || ""),
+            bankOrProviderCode: String(s.bankOrProviderCode || ""),
+            accountNumber: s.accountNumber || null,
+            accountName: s.accountName || null,
+            merchantName: s.merchantName || null,
+            baseAmount: Number(s.baseAmount || 0),
+            uniqueCode: Number(s.uniqueCode || 0),
+            payableAmount: Number(s.payableAmount || 0),
+            status: String(s.status || "PENDING"),
+            settledSource: s.settledSource || null,
+            settledAt: s.settledAt || null,
+            expiresAt: s.expiresAt || null,
+          };
+        }
+      } catch {
+        // DirectPaymentSession table may not exist in legacy environments
+      }
+    }
+
     return res.json({
       success: true,
-      data: serializeAuditDetail(order),
+      data: {
+        ...serializeAuditDetail(order),
+        directSession,
+      },
     });
   } catch (error) {
     console.error("[admin/payments/audit:detail] error", error);

@@ -6,6 +6,8 @@ import {
   OrderPaymentAttempt,
   DuitkuCallbackInbox,
   IpaymuCallbackInbox,
+  DirectPaymentSession,
+  DirectBridgeEvent,
   OrderPaymentAttemptEvent,
   Suborder,
   Payment,
@@ -199,7 +201,11 @@ const requireClaim = (claim: any) => {
   return claim;
 };
 
-const ensureClaim = (claim: any, rail: "DUITKU_POP" | "IPAYMU" | "QRIS_STATIC", state = "CLAIMED") => {
+const ensureClaim = (
+  claim: any,
+  rail: "DUITKU_POP" | "IPAYMU" | "PLATFORM_DIRECT" | "QRIS_STATIC",
+  state = "CLAIMED"
+) => {
   requireClaim(claim);
   const currentRail = normalizeUpper(getAttr(claim, "rail"));
   const currentState = normalizeUpper(getAttr(claim, "claimState"));
@@ -323,7 +329,7 @@ const idrCurrencyFormatter = new Intl.NumberFormat("id-ID", {
 
 const dispatchGatewaySettlementNotifications = async (
   orderId: number,
-  gateway: { code: "DUITKU" | "IPAYMU"; name: string }
+  gateway: { code: "DUITKU" | "IPAYMU" | "PLATFORM_DIRECT"; name: string }
 ) => {
   try {
     const order = await Order.findByPk(orderId);
@@ -420,6 +426,12 @@ const dispatchDuitkuSettlementNotifications = (orderId: number) =>
 
 const dispatchIpaymuSettlementNotifications = (orderId: number) =>
   dispatchGatewaySettlementNotifications(orderId, { code: "IPAYMU", name: "iPaymu" });
+
+const dispatchDirectPaySettlementNotifications = (orderId: number) =>
+  dispatchGatewaySettlementNotifications(orderId, {
+    code: "PLATFORM_DIRECT",
+    name: "Direct Pay Platform",
+  });
 
 const dispatchDuitkuFailureNotifications = async (orderId: number) => {
   try {
@@ -947,6 +959,10 @@ export const cancelBuyerPayment = async (input: {
         });
       }
     }
+    await DirectPaymentSession.update(
+      { status: "CANCELLED", activeAmountLock: null, cancelledAt: now } as any,
+      { where: { orderId, status: "PENDING" }, transaction: ctx.transaction }
+    ).catch(() => {});
     for (const payment of payments) {
       const oldStatus = normalizeUpper(getAttr(payment, "status")) || "CREATED";
       if (!["PAID", "CANCELLED"].includes(oldStatus)) {
@@ -1059,7 +1075,7 @@ export const activateQrisFallback = async (input: {
     if (currentRail === "QRIS_STATIC" && currentState === "CLAIMED") {
       return { ok: true, action: "IDEMPOTENT", idempotent: true, orderId, claimState: "CLAIMED" };
     }
-    if (!["DUITKU_POP", "IPAYMU"].includes(currentRail) || !["FAILED", "EXPIRED", "CANCELLED"].includes(currentState)) {
+    if (!["DUITKU_POP", "IPAYMU", "PLATFORM_DIRECT"].includes(currentRail) || !["FAILED", "EXPIRED", "CANCELLED"].includes(currentState)) {
       throw new FinancialTransactionError("QRIS_FALLBACK_NOT_ALLOWED", "QRIS fallback requires terminal non-paid gateway claim.");
     }
     const terminalAttempt = attempts.some((attempt: any) =>
@@ -1573,6 +1589,190 @@ export const applyIpaymuCallback = async (input: {
     await dispatchIpaymuSettlementNotifications(orderId);
   } else if (result.action === "APPLIED_EXPIRED" && !result.idempotent && orderId > 0) {
     await dispatchDuitkuFailureNotifications(orderId);
+  }
+
+  return result;
+};
+
+export const applyDirectPaymentSettlement = async (input: {
+  sessionId: number;
+  bridgeEventId?: number | null;
+  actorType?: ActorType;
+  actorUserId?: number | null;
+  note?: string | null;
+  traceId?: string | null;
+  lockTrace?: LockTrace;
+}): Promise<FinancialResult> => {
+  const sessionId = asId(input.sessionId, "sessionId");
+  const initialSession = await DirectPaymentSession.findByPk(sessionId, {
+    attributes: ["id", "orderId", "paymentAttemptId"],
+  });
+  if (!initialSession) {
+    throw new FinancialTransactionError("DIRECT_SESSION_NOT_FOUND", "Direct payment session not found.", 404);
+  }
+  const orderId = toNumber(getAttr(initialSession, "orderId"), 0);
+  const attemptId = toNumber(getAttr(initialSession, "paymentAttemptId"), 0) || null;
+
+  const result = await withTransaction(async (ctx) => {
+    const order = await lockParentOrder(ctx, orderId);
+    const claim = requireClaim(await lockClaim(ctx, orderId));
+    const attempts = await lockAttempts(ctx, orderId, attemptId);
+    const attempt = attempts[0] || null;
+    const suborders = await lockSuborders(ctx, orderId);
+    const suborderIds = suborders
+      .map((suborder: any) => toNumber(getAttr(suborder, "id"), 0))
+      .filter(Boolean);
+    const payments = await lockPayments(ctx, suborderIds);
+
+    trace(ctx, "EVIDENCE");
+    const session = await DirectPaymentSession.findByPk(sessionId, {
+      transaction: ctx.transaction,
+      lock: ctx.transaction.LOCK.UPDATE,
+    });
+    if (!session) {
+      throw new FinancialTransactionError("DIRECT_SESSION_NOT_FOUND", "Direct payment session not found.", 404);
+    }
+    const bridgeEvent = input.bridgeEventId
+      ? await DirectBridgeEvent.findByPk(input.bridgeEventId, {
+          transaction: ctx.transaction,
+          lock: ctx.transaction.LOCK.UPDATE,
+        })
+      : null;
+
+    if (
+      normalizeUpper(getAttr(session, "status")) === "PAID" ||
+      normalizeUpper(getAttr(claim, "claimState")) === "PAID"
+    ) {
+      if (bridgeEvent) {
+        await bridgeEvent.update(
+          { processingResult: "IGNORED", quarantineReason: null, resolvedAt: new Date() } as any,
+          { transaction: ctx.transaction }
+        );
+      }
+      return {
+        ok: true,
+        action: "IDEMPOTENT",
+        idempotent: true,
+        orderId,
+        claimState: "PAID",
+        attemptStatus: attempt ? getAttr(attempt, "status") : "PAID",
+        processingResult: "IGNORED",
+      };
+    }
+
+    ensureClaim(claim, "PLATFORM_DIRECT", "CLAIMED");
+    const now = new Date();
+    const settledBy = input.actorType === "ADMIN" ? "ADMIN_MANUAL" : "BRIDGE_WEBHOOK";
+    const channelType = normalizeUpper(getAttr(session, "channelType"));
+    const paymentType =
+      channelType === "BANK"
+        ? "DIRECT_BANK_TRANSFER"
+        : channelType === "EWALLET"
+          ? "DIRECT_EWALLET"
+          : "DIRECT_QRIS_DYNAMIC";
+    const referenceCode = String(getAttr(session, "referenceCode") || "").trim() || null;
+
+    await session.update(
+      {
+        status: "PAID",
+        activeAmountLock: null,
+        settledBy,
+        settledByUserId: input.actorUserId ?? null,
+        paidAt: now,
+      } as any,
+      { transaction: ctx.transaction }
+    );
+
+    if (attempt) {
+      await attempt.update(
+        {
+          status: "PAID",
+          paidAt: now,
+          providerLastCode: settledBy,
+          providerLastMessage: input.note ? String(input.note).slice(0, 255) : "PAID",
+        } as any,
+        { transaction: ctx.transaction }
+      );
+    }
+
+    await claim.update(
+      { claimState: "PAID", paidAt: now, terminalAt: now } as any,
+      { transaction: ctx.transaction }
+    );
+
+    for (const suborder of suborders) {
+      await suborder.update(
+        {
+          paymentMethod: "PLATFORM_DIRECT",
+          paymentStatus: "PAID",
+          fulfillmentStatus: normalizeUpper(getAttr(suborder, "fulfillmentStatus")) || "UNFULFILLED",
+          paidAt: now,
+        } as any,
+        { transaction: ctx.transaction }
+      );
+    }
+
+    for (const payment of payments) {
+      const oldStatus = normalizeUpper(getAttr(payment, "status")) || "CREATED";
+      await payment.update(
+        {
+          status: "PAID",
+          paymentChannel: "PLATFORM_DIRECT",
+          paymentType,
+          paidAt: now,
+          paidByOrderPaymentAttemptId: attempt ? toNumber(getAttr(attempt, "id"), 0) : null,
+          externalReference: getAttr(payment, "externalReference") || referenceCode,
+        } as any,
+        { transaction: ctx.transaction }
+      );
+      await appendPaymentLogIfChanged(
+        payment,
+        oldStatus,
+        "PAID",
+        {
+          actorType: input.actorType || "WEBHOOK",
+          actorId: input.actorUserId ?? null,
+          note: input.note || "Platform Direct Pay settled allocation as PAID.",
+          source:
+            settledBy === "ADMIN_MANUAL"
+              ? "direct-pay:admin:confirm"
+              : "direct-pay:bridge:paid",
+          traceId: input.traceId,
+        },
+        ctx.transaction
+      );
+    }
+
+    if (bridgeEvent) {
+      await bridgeEvent.update(
+        {
+          matchedSessionId: sessionId,
+          bindingState: "BOUND",
+          processingResult: "APPLIED",
+          quarantineReason: null,
+          resolvedAt: now,
+        } as any,
+        { transaction: ctx.transaction }
+      );
+    }
+
+    await recalculateParentOrderPaymentStatus(orderId, ctx.transaction);
+    await order.reload({ transaction: ctx.transaction });
+    await updateParentToProcessingIfPaid(order, ctx.transaction);
+
+    return {
+      ok: true,
+      action: "APPLIED_PAID",
+      idempotent: false,
+      orderId,
+      claimState: "PAID",
+      attemptStatus: "PAID",
+      processingResult: "APPLIED",
+    };
+  }, input.lockTrace);
+
+  if (result.action === "APPLIED_PAID" && !result.idempotent && orderId > 0) {
+    await dispatchDirectPaySettlementNotifications(orderId);
   }
 
   return result;

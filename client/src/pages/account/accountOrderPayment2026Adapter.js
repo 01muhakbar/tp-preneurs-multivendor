@@ -43,7 +43,19 @@ const normalizeCollection = (...sources) => {
   };
 };
 
+const isPlatformDirectCollection = (collection, payment) => {
+  const rail = text(collection?.collectionRail).toUpperCase();
+  const channel = text(payment?.paymentChannel).toUpperCase();
+  const type = text(payment?.paymentType || payment?.method).toUpperCase();
+  return (
+    rail === "PLATFORM_DIRECT" ||
+    channel === "PLATFORM_DIRECT" ||
+    type.startsWith("DIRECT_")
+  );
+};
+
 const isHostedGatewayCollection = (collection, payment) => {
+  if (isPlatformDirectCollection(collection, payment)) return false;
   const rail = text(collection?.collectionRail).toUpperCase();
   const channel = text(payment?.paymentChannel).toUpperCase();
   const type = text(payment?.paymentType || payment?.method).toUpperCase();
@@ -60,6 +72,7 @@ const isHostedGatewayCollection = (collection, payment) => {
 
 const isQrisCollection = (collection, payment) => {
   if (isHostedGatewayCollection(collection, payment)) return false;
+  if (isPlatformDirectCollection(collection, payment)) return false;
   const channel = text(payment?.paymentChannel || payment?.method).toUpperCase();
   const type = text(payment?.paymentType || payment?.method).toUpperCase();
   return channel === "QRIS" || type === "QRIS_STATIC";
@@ -265,6 +278,7 @@ const normalizeGroup = (value, index, orderReference, detailedPayment) => {
     payment.internalReference || payment.externalReference || group.suborderNumber
   );
   const hasPaymentProof = Boolean(payment.proofSubmitted || payment.proof);
+  const directPlatformPayment = isPlatformDirectCollection(collection, payment);
   const hostedPayment = isHostedGatewayCollection(collection, payment);
   const qrisProofPayment = isQrisCollection(collection, payment);
   const canNotifyStore = laneStatus === "PAID" || hasPaymentProof;
@@ -296,14 +310,21 @@ const normalizeGroup = (value, index, orderReference, detailedPayment) => {
       0
     ),
     paymentReference,
-    method: hostedPayment
+    method: directPlatformPayment
       ? text(
           payment.paymentMethodLabel ||
             group.paymentMethodLabel ||
             collection.paymentMethodLabel,
-          text(collection?.collectionRail).toUpperCase() === "IPAYMU" ? "iPaymu" : "Duitku POP"
+          "Platform Direct Pay"
         )
-      : text(payment.paymentType || payment.paymentChannel || group.paymentMethod, "QRIS"),
+      : hostedPayment
+        ? text(
+            payment.paymentMethodLabel ||
+              group.paymentMethodLabel ||
+              collection.paymentMethodLabel,
+            text(collection?.collectionRail).toUpperCase() === "IPAYMU" ? "iPaymu" : "Duitku POP"
+          )
+        : text(payment.paymentType || payment.paymentChannel || group.paymentMethod, "QRIS"),
     collection,
     collectionRail: collection.collectionRail,
     claimState: collection.claimState,
@@ -311,6 +332,7 @@ const normalizeGroup = (value, index, orderReference, detailedPayment) => {
     paymentUrl: collection.paymentUrl,
     callbackState: collection.callbackState,
     manualReviewReason: collection.manualReviewReason,
+    isDirectPlatformPayment: directPlatformPayment,
     isHostedRedirect: hostedPayment,
     isQrisProofPayment: qrisProofPayment,
     merchantName: text(payment.merchantName || group.merchantName, "Not set"),
@@ -328,7 +350,9 @@ const normalizeGroup = (value, index, orderReference, detailedPayment) => {
     proof: payment.proof || null,
     proofSubmitted: hasPaymentProof,
     whatsappContact,
-    canConfirmTransfer: Boolean(payment.id && qrisProofPayment && confirmActionability.enabled),
+    canConfirmTransfer: Boolean(
+      payment.id && (qrisProofPayment || directPlatformPayment) && confirmActionability.enabled
+    ),
     confirmReason: text(confirmActionability.action?.reason || confirmActionability.reason),
     canCancelPayment: Boolean(payment.id && cancelActionability.enabled),
     cancelReason: text(cancelActionability.action?.reason || cancelActionability.reason),

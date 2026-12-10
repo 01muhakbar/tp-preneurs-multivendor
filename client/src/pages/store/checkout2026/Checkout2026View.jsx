@@ -936,7 +936,8 @@ export default function Checkout2026View({
             {((!form?.duitkuPaymentMethod && form?.paymentOptionId === "duitku") ||
               (!form?.ipaymuPaymentChannel &&
                 form?.paymentOptionId === "ipaymu" &&
-                form?.ipaymuCheckoutMode !== "hosted_redirect")) && (
+                form?.ipaymuCheckoutMode !== "hosted_redirect") ||
+              (!form?.directChannelId && form?.paymentOptionId === "platform_direct")) && (
               <span className="text-[11px] font-semibold text-[#fe6f05] bg-[#fe6f05]/10 border border-[#fe6f05]/30 px-2.5 py-0.5 rounded-full">
                 {isIndo ? "Pilih saluran pembayaran" : "Choose channel"}
               </span>
@@ -947,11 +948,15 @@ export default function Checkout2026View({
             {form?.paymentOptions?.map((opt) => {
               const isSelected = form?.paymentOptionId === opt.id;
               const optionTitle =
-                opt.id === "duitku"
-                  ? "Duitku POP (Instant VA, E-Wallet, QRIS)"
-                  : opt.id === "ipaymu"
-                    ? "iPaymu (Instant VA, QRIS, E-Wallet, Minimarket)"
-                    : opt.title;
+                opt.id === "platform_direct"
+                  ? isIndo
+                    ? "Pembayaran Langsung Platform (QRIS Dinamis, Bank & E-Wallet)"
+                    : "Platform Direct Pay (Dynamic QRIS, Bank & E-Wallet)"
+                  : opt.id === "duitku"
+                    ? "Duitku POP (Instant VA, E-Wallet, QRIS)"
+                    : opt.id === "ipaymu"
+                      ? "iPaymu (Instant VA, QRIS, E-Wallet, Minimarket)"
+                      : opt.title;
               return (
                 <div key={opt.id} className="space-y-2">
                   <div
@@ -960,17 +965,104 @@ export default function Checkout2026View({
                     role="button"
                     tabIndex={0}
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 w-full">
                       <span className={`co26-radio-dot ${isSelected ? "is-checked" : ""}`}>
                         {isSelected && <span className="co26-radio-inner" />}
                       </span>
-                      <div>
-                        <strong className="text-xs sm:text-sm font-bold text-slate-100 block">
-                          {optionTitle}
-                        </strong>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <strong className="text-xs sm:text-sm font-bold text-slate-100 block">
+                            {optionTitle}
+                          </strong>
+                          {opt.id === "platform_direct" && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                              {isIndo ? "0% Biaya Admin" : "0% Fee"}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
+
+                  {/* Exclusive Accordion: Platform Direct Pay Channels */}
+                  {isSelected && opt.id === "platform_direct" && Array.isArray(form?.directPayChannels) && (
+                    <div
+                      className={`co26-shopee-channel-box p-3 rounded-xl bg-slate-900/60 border transition-all duration-200 ${
+                        !form?.directChannelId &&
+                        status?.error &&
+                        (status.error.includes("saluran pembayaran") || status.error.includes("payment channel"))
+                          ? "border-[#fe6f05] ring-2 ring-[#fe6f05]/40"
+                          : "border-slate-700/60"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-2.5 gap-2">
+                        <p className="text-xs font-bold text-slate-300">
+                          {T.chooseChannel}:
+                        </p>
+                        <span className="text-[11px] font-medium text-slate-400">
+                          {form?.directChannelId
+                            ? form.directPayChannels.find((ch) => ch.id === form.directChannelId)?.label || ""
+                            : (isIndo ? "Belum ada yang dipilih" : "None selected")}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {form.directPayChannels.map((channel) => {
+                          const isChannelSelected = form?.directChannelId === channel.id;
+                          const codeUpper = String(channel.code || channel.type || "PAY").toUpperCase();
+                          const mark = codeUpper.slice(0, 4);
+                          const tone =
+                            channel.type === "QRIS"
+                              ? "qris"
+                              : codeUpper.includes("BCA")
+                                ? "bca"
+                                : codeUpper.includes("BNI")
+                                  ? "bni"
+                                  : codeUpper.includes("BRI")
+                                    ? "bri"
+                                    : codeUpper.includes("MANDIRI") || codeUpper.includes("MDR")
+                                      ? "mandiri"
+                                      : codeUpper.includes("BSI")
+                                        ? "bsi"
+                                        : codeUpper.includes("DANA")
+                                          ? "dana"
+                                          : codeUpper.includes("OVO")
+                                            ? "ovo"
+                                            : "default";
+
+                          return (
+                            <button
+                              key={channel.id}
+                              type="button"
+                              onClick={() => form?.setDirectChannelId?.(channel.id)}
+                              className={`co26-shopee-channel-btn ${isChannelSelected ? "is-selected" : ""}`}
+                            >
+                              <span className={`co26-duitku-tag tone-${tone}`}>
+                                {mark}
+                              </span>
+                              <span className="text-xs font-semibold text-slate-200 truncate">
+                                {channel.label}
+                              </span>
+                              {isChannelSelected && (
+                                <Check size={14} className="text-[#fe6f05] ml-auto shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-2.5 flex items-start gap-1.5">
+                        <Info size={13} className="text-emerald-400 shrink-0 mt-0.5" />
+                        <span>
+                          {form?.directPayUniqueCodeEnabled
+                            ? isIndo
+                              ? "Nominal akan ditambah 3 digit kode unik otomatis agar pembayaran Anda terdeteksi & lunas otomatis tanpa biaya admin gateway."
+                              : "A 3-digit unique code will be added to your total for automatic instant payment verification with zero gateway fee."
+                            : isIndo
+                              ? "Dana langsung masuk ke rekening/QRIS resmi platform tanpa potongan gateway."
+                              : "Funds go directly to the official platform QRIS/account with zero gateway fees."}
+                        </span>
+                      </p>
+                    </div>
+                  )}
 
                   {/* Exclusive Accordion: Duitku POP Channels */}
                   {isSelected && opt.id === "duitku" && Array.isArray(form?.duitkuPaymentMethods) && (

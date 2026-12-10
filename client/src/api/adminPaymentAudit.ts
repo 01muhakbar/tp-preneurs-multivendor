@@ -428,3 +428,14 @@ export const reconcileAdminPaymentAudit = async (
   );
   return data?.data ?? null;
 };
+
+export const confirmAdminDirectPaySession = async (
+  sessionId: string | number,
+  payload?: { note?: string }
+) => {
+  const { data } = await api.post(
+    `/payments/direct/admin/sessions/${encodeURIComponent(String(sessionId))}/confirm`,
+    payload || {}
+  );
+  return data?.data ?? data;
+};

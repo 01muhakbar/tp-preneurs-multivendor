@@ -12,19 +12,26 @@ import {
   Eye,
   EyeOff,
   Info,
+  KeyRound,
   Layers,
   MessageSquare,
+  Plus,
+  QrCode,
   RefreshCw,
   RotateCcw,
   Save,
   ShieldAlert,
+  Trash2,
   Users,
   Wifi,
 } from "lucide-react";
 import {
   fetchAdminStoreSettings,
+  generateAdminDirectBridgeKeys,
+  testAdminDirectBridge,
   testAdminIpaymuConnection,
   updateAdminStoreSettings,
+  validateAdminDirectQris,
 } from "../../lib/adminApi.js";
 import "./StoreSettings.css";
 
@@ -63,6 +70,16 @@ const DEFAULT_FORM = {
   ipaymuSandboxApiKey: "",
   ipaymuProductionVa: "",
   ipaymuProductionApiKey: "",
+  platformDirectEnabled: false,
+  platformDirectUniqueCodeEnabled: true,
+  platformDirectUniqueCodeMin: 1,
+  platformDirectUniqueCodeMax: 999,
+  platformDirectExpiryMinutes: 60,
+  platformDirectAllowManualProofFallback: true,
+  platformDirectBridgeEnabled: false,
+  platformDirectBridgeApiKey: "",
+  platformDirectBridgeWebhookSecret: "",
+  platformDirectChannels: [],
   googleLogin: false,
   googleClientId: "",
   googleSecretKey: "",
@@ -121,6 +138,7 @@ const normalizeStoreSettings = (raw) => {
     : {};
   const duitku = isPlainObject(paymentMethods.duitku) ? paymentMethods.duitku : {};
   const ipaymu = isPlainObject(paymentMethods.ipaymu) ? paymentMethods.ipaymu : {};
+  const platformDirect = isPlainObject(payments.platformDirect) ? payments.platformDirect : {};
   const social = isPlainObject(source.socialLogin) ? source.socialLogin : {};
   const google = isPlainObject(social.google) ? social.google : {};
   const github = isPlainObject(social.github) ? social.github : {};
@@ -130,6 +148,17 @@ const normalizeStoreSettings = (raw) => {
   const chat = isPlainObject(source.chat) ? source.chat : {};
   const tawk = isPlainObject(chat.tawk) ? chat.tawk : {};
 
+  const rawPrimaryGateway = text(
+    payments.primaryGateway ?? source.primaryGateway,
+    DEFAULT_FORM.primaryGateway
+  ).toUpperCase();
+  const normalizedPrimaryGateway =
+    rawPrimaryGateway === "IPAYMU"
+      ? "IPAYMU"
+      : rawPrimaryGateway === "PLATFORM_DIRECT"
+        ? "PLATFORM_DIRECT"
+        : "DUITKU";
+
   return {
     gatewayRoutingMode:
       text(
@@ -138,13 +167,7 @@ const normalizeStoreSettings = (raw) => {
       ).toUpperCase() === "MULTI_GATEWAY_CHOICE"
         ? "MULTI_GATEWAY_CHOICE"
         : "SINGLE_PRIMARY",
-    primaryGateway:
-      text(
-        payments.primaryGateway ?? source.primaryGateway,
-        DEFAULT_FORM.primaryGateway
-      ).toUpperCase() === "IPAYMU"
-        ? "IPAYMU"
-        : "DUITKU",
+    primaryGateway: normalizedPrimaryGateway,
     cashOnDelivery: bool(
       source.cashOnDelivery ?? payments.cashOnDeliveryEnabled ?? cod.enabled,
       DEFAULT_FORM.cashOnDelivery
@@ -232,6 +255,45 @@ const normalizeStoreSettings = (raw) => {
         payments.ipaymuProductionApiKey ||
         ipaymu.productionApiKey
     ),
+    platformDirectEnabled: bool(
+      platformDirect.enabled,
+      DEFAULT_FORM.platformDirectEnabled
+    ),
+    platformDirectUniqueCodeEnabled: bool(
+      platformDirect.uniqueCodeEnabled,
+      DEFAULT_FORM.platformDirectUniqueCodeEnabled
+    ),
+    platformDirectUniqueCodeMin: Number(platformDirect.uniqueCodeMin ?? 1) || 1,
+    platformDirectUniqueCodeMax: Number(platformDirect.uniqueCodeMax ?? 999) || 999,
+    platformDirectExpiryMinutes: Number(platformDirect.expiryMinutes ?? 60) || 60,
+    platformDirectAllowManualProofFallback: bool(
+      platformDirect.allowManualProofFallback,
+      DEFAULT_FORM.platformDirectAllowManualProofFallback
+    ),
+    platformDirectBridgeEnabled: bool(
+      platformDirect.bridgeEnabled,
+      DEFAULT_FORM.platformDirectBridgeEnabled
+    ),
+    platformDirectBridgeApiKey: text(platformDirect.bridgeApiKey),
+    platformDirectBridgeWebhookSecret: text(platformDirect.bridgeWebhookSecret),
+    platformDirectChannels: Array.isArray(platformDirect.channels)
+      ? platformDirect.channels.map((ch) => ({
+          id: text(ch.id, `ch_${Math.random().toString(36).slice(2, 8)}`),
+          type: text(ch.type, "QRIS").toUpperCase(),
+          code: text(ch.code, "qris").toLowerCase(),
+          label: text(ch.label, "QRIS Dinamis Platform"),
+          enabled: bool(ch.enabled, true),
+          accountNumber: text(ch.accountNumber),
+          accountName: text(ch.accountName),
+          merchantName: text(ch.merchantName),
+          qrisStaticPayload: text(ch.qrisStaticPayload),
+          qrImageUrl: text(ch.qrImageUrl),
+          instructionText: text(ch.instructionText),
+          matchKeywords: Array.isArray(ch.matchKeywords)
+            ? ch.matchKeywords.join(", ")
+            : text(ch.matchKeywords),
+        }))
+      : [],
     googleLogin: bool(
       source.googleLogin ?? social.googleEnabled ?? google.enabled,
       DEFAULT_FORM.googleLogin
@@ -354,6 +416,36 @@ const buildUpdatePayload = (rawSettings, form) => {
       ipaymuSandboxApiKey: form.ipaymuSandboxApiKey,
       ipaymuProductionVa: form.ipaymuProductionVa,
       ipaymuProductionApiKey: form.ipaymuProductionApiKey,
+      platformDirect: {
+        enabled: form.platformDirectEnabled,
+        uniqueCodeEnabled: form.platformDirectUniqueCodeEnabled,
+        uniqueCodeMin: Number(form.platformDirectUniqueCodeMin) || 1,
+        uniqueCodeMax: Number(form.platformDirectUniqueCodeMax) || 999,
+        expiryMinutes: Number(form.platformDirectExpiryMinutes) || 60,
+        allowManualProofFallback: form.platformDirectAllowManualProofFallback,
+        bridgeEnabled: form.platformDirectBridgeEnabled,
+        bridgeApiKey: form.platformDirectBridgeApiKey,
+        bridgeWebhookSecret: form.platformDirectBridgeWebhookSecret,
+        channels: (Array.isArray(form.platformDirectChannels) ? form.platformDirectChannels : []).map(
+          (ch) => ({
+            id: ch.id,
+            type: ch.type,
+            code: ch.code,
+            label: ch.label,
+            enabled: Boolean(ch.enabled),
+            accountNumber: ch.accountNumber || "",
+            accountName: ch.accountName || "",
+            merchantName: ch.merchantName || "",
+            qrisStaticPayload: ch.qrisStaticPayload || "",
+            qrImageUrl: ch.qrImageUrl || "",
+            instructionText: ch.instructionText || "",
+            matchKeywords: String(ch.matchKeywords || "")
+              .split(",")
+              .map((k) => k.trim())
+              .filter(Boolean),
+          })
+        ),
+      },
     },
     paymentMethods: {
       ...paymentMethods,
@@ -695,7 +787,112 @@ export default function StoreSettingsPage() {
 
   const duitkuCallbackUrl = `${originUrl}/api/payments/duitku/callback`;
   const ipaymuCallbackUrl = `${originUrl}/api/payments/ipaymu/callback`;
+  const directBridgeWebhookUrl = `${originUrl}/api/payments/direct/bridge/webhook`;
   const stripeWebhookUrl = `${originUrl}/api/store/stripe/webhook`;
+
+  const validateQrisMutation = useMutation({
+    mutationFn: (payload) => validateAdminDirectQris(payload),
+    onSuccess: (data) => {
+      toast.success(
+        t("storeSettings.providers.platformDirect.qrisValidSuccess", {
+          merchant: data?.merchantName || "Merchant Platform",
+        })
+      );
+    },
+    onError: (error) => {
+      toast.error(error?.response?.data?.message || error?.message || "Payload QRIS tidak valid.");
+    },
+  });
+
+  const generateBridgeKeysMutation = useMutation({
+    mutationFn: () => generateAdminDirectBridgeKeys(),
+    onSuccess: (data) => {
+      if (data?.bridgeApiKey) setField("platformDirectBridgeApiKey", data.bridgeApiKey);
+      if (data?.bridgeWebhookSecret) {
+        setField("platformDirectBridgeWebhookSecret", data.bridgeWebhookSecret);
+      }
+      setVisibleSecrets((cur) => ({
+        ...cur,
+        directBridgeKey: true,
+        directBridgeSecret: true,
+      }));
+      toast.success(t("storeSettings.providers.platformDirect.keysGenerated"));
+    },
+    onError: (error) => {
+      toast.error(error?.response?.data?.message || error?.message || "Gagal membuat kunci Bridge.");
+    },
+  });
+
+  const testBridgeMutation = useMutation({
+    mutationFn: () =>
+      testAdminDirectBridge({
+        bridgeWebhookSecret: form.platformDirectBridgeWebhookSecret || undefined,
+      }),
+    onSuccess: (data) => {
+      toast.success(
+        t("storeSettings.providers.platformDirect.testBridgeSuccess", {
+          amount: Number(data?.parsedAmount || 0).toLocaleString("id-ID"),
+        })
+      );
+    },
+    onError: (error) => {
+      toast.error(error?.response?.data?.message || error?.message || "Gagal menguji Bridge.");
+    },
+  });
+
+  const addDirectChannel = (type) => {
+    const preset =
+      type === "QRIS"
+        ? {
+            type: "QRIS",
+            code: "qris",
+            label: "QRIS Dinamis TP Preneurs",
+            merchantName: "TP PRENEURS",
+            matchKeywords: "QRIS, GOPAY, DANA, OVO",
+          }
+        : type === "EWALLET"
+          ? {
+              type: "EWALLET",
+              code: "dana",
+              label: "DANA Langsung",
+              merchantName: "",
+              matchKeywords: "DANA",
+            }
+          : {
+              type: "BANK",
+              code: "bca",
+              label: "Transfer Bank BCA",
+              merchantName: "",
+              matchKeywords: "BCA, MYBCA, MBCA",
+            };
+    const nextChannel = {
+      id: `${type.toLowerCase()}_${Date.now().toString(36)}`,
+      ...preset,
+      enabled: true,
+      accountNumber: "",
+      accountName: "",
+      qrisStaticPayload: "",
+      qrImageUrl: "",
+      instructionText: "",
+    };
+    setField("platformDirectChannels", [...(form.platformDirectChannels || []), nextChannel]);
+  };
+
+  const updateDirectChannel = (channelId, patch) => {
+    setField(
+      "platformDirectChannels",
+      (form.platformDirectChannels || []).map((ch) =>
+        ch.id === channelId ? { ...ch, ...patch } : ch
+      )
+    );
+  };
+
+  const removeDirectChannel = (channelId) => {
+    setField(
+      "platformDirectChannels",
+      (form.platformDirectChannels || []).filter((ch) => ch.id !== channelId)
+    );
+  };
 
   const testIpaymuMutation = useMutation({
     mutationFn: () => {
@@ -777,6 +974,10 @@ export default function StoreSettingsPage() {
     diagnostics?.payments?.ipaymu?.productionVaConfigured === true;
   const ipaymuProductionSecretConfigured =
     diagnostics?.payments?.ipaymu?.productionApiKeyConfigured === true;
+  const directBridgeKeyConfigured =
+    diagnostics?.payments?.platformDirect?.bridgeApiKeyConfigured === true;
+  const directBridgeSecretConfigured =
+    diagnostics?.payments?.platformDirect?.bridgeWebhookSecretConfigured === true;
 
   const googleSecretConfigured = hasConfiguredSecret(diagnostics, ["socialLogin", "google"]);
   const githubSecretConfigured = hasConfiguredSecret(diagnostics, ["socialLogin", "github"]);
@@ -792,6 +993,11 @@ export default function StoreSettingsPage() {
   const duitkuProductionMask = text(diagnostics?.payments?.duitku?.productionApiKeyMask, "");
   const ipaymuSandboxMask = text(diagnostics?.payments?.ipaymu?.sandboxApiKeyMask, "");
   const ipaymuProductionMask = text(diagnostics?.payments?.ipaymu?.productionApiKeyMask, "");
+  const directBridgeKeyMask = text(diagnostics?.payments?.platformDirect?.bridgeApiKeyMask, "");
+  const directBridgeSecretMask = text(
+    diagnostics?.payments?.platformDirect?.bridgeWebhookSecretMask,
+    ""
+  );
   const googleSecretMask = getSecretMask(diagnostics, ["socialLogin", "google"]);
   const githubSecretMask = getSecretMask(diagnostics, ["socialLogin", "github"]);
   const facebookSecretMask = getSecretMask(diagnostics, ["socialLogin", "facebook"]);
@@ -930,11 +1136,28 @@ export default function StoreSettingsPage() {
     runtimeSupported: true,
   });
 
-  const manualTransferStatus = resolveStatusBadge({
-    enabled: form.manualTransferEnabled,
-    missing: false,
-    runtimeSupported: true,
+  const directUsableChannels = (form.platformDirectChannels || []).filter((ch) => {
+    if (!ch?.enabled) return false;
+    if (ch.type === "QRIS") return Boolean(text(ch.qrisStaticPayload) || text(ch.qrImageUrl));
+    return Boolean(text(ch.accountNumber) && text(ch.accountName));
   });
+  const platformDirectMissing =
+    directUsableChannels.length === 0 ||
+    (form.platformDirectBridgeEnabled &&
+      !form.platformDirectBridgeWebhookSecret &&
+      !directBridgeSecretConfigured);
+  const platformDirectStandby =
+    form.platformDirectEnabled &&
+    !platformDirectMissing &&
+    form.gatewayRoutingMode === "SINGLE_PRIMARY" &&
+    form.primaryGateway !== "PLATFORM_DIRECT";
+  const platformDirectStatus = platformDirectStandby
+    ? { code: "STANDBY", label: t("storeSettings.statuses.standby"), tone: "info" }
+    : resolveStatusBadge({
+        enabled: form.platformDirectEnabled,
+        missing: platformDirectMissing,
+        runtimeSupported: true,
+      });
 
   const googleStatus = resolveStatusBadge({
     enabled: form.googleLogin,
@@ -1043,6 +1266,13 @@ export default function StoreSettingsPage() {
         })
       );
     }
+    if (platformDirectStatus.code === "INCOMPLETE") {
+      warnings.push(
+        t("storeSettings.validation.missingWhenEnabled", {
+          provider: t("storeSettings.providers.platformDirect.title"),
+        })
+      );
+    }
     if (stripeStatus.code === "INCOMPLETE") {
       warnings.push(
         t("storeSettings.validation.missingWhenEnabled", {
@@ -1100,6 +1330,7 @@ export default function StoreSettingsPage() {
     githubStatus.code,
     googleStatus.code,
     ipaymuStatus.code,
+    platformDirectStatus.code,
     razorpayStatus.code,
     stripeStatus.code,
     t,
@@ -1111,14 +1342,16 @@ export default function StoreSettingsPage() {
   // Count checkout methods actually active & exposed on Checkout v2
   const duitkuCheckoutReady = form.duitkuEnabled && duitkuStatus.code === "READY";
   const ipaymuCheckoutReady = form.ipaymuEnabled && ipaymuStatus.code === "READY";
+  const platformDirectCheckoutReady =
+    form.platformDirectEnabled && platformDirectStatus.code === "READY";
   const checkoutActive = [
+    platformDirectCheckoutReady,
     duitkuCheckoutReady,
     ipaymuCheckoutReady,
-    form.manualTransferEnabled,
   ].filter(Boolean).length;
 
   const paymentStatuses = [
-    manualTransferStatus,
+    platformDirectStatus,
     duitkuStatus,
     ipaymuStatus,
     codStatus,
@@ -1126,7 +1359,7 @@ export default function StoreSettingsPage() {
     razorpayStatus,
   ];
   const enabledPayments = [
-    form.manualTransferEnabled,
+    form.platformDirectEnabled,
     form.duitkuEnabled,
     form.ipaymuEnabled,
     form.cashOnDelivery,
@@ -1381,7 +1614,14 @@ export default function StoreSettingsPage() {
                   <span className="store-settings-field__head">
                     <label>{t("storeSettings.paymentsSection.routing.primaryLabel")}</label>
                   </span>
-                  <div className="store-settings-toggle" role="group" aria-label="Primary Gateway">
+                  <div className="store-settings-toggle store-settings-toggle--3" role="group" aria-label="Primary Gateway">
+                    <button
+                      type="button"
+                      className={form.primaryGateway === "PLATFORM_DIRECT" ? "is-active" : ""}
+                      onClick={() => setField("primaryGateway", "PLATFORM_DIRECT")}
+                    >
+                      {t("storeSettings.paymentsSection.routing.primaryDirect")}
+                    </button>
                     <button
                       type="button"
                       className={form.primaryGateway === "DUITKU" ? "is-active" : ""}
@@ -1673,18 +1913,360 @@ export default function StoreSettingsPage() {
               </Panel>
 
               <Panel
-                title={t("storeSettings.providers.manualTransfer.title")}
-                subtitle={t("storeSettings.providers.manualTransfer.desc")}
-                badge={manualTransferStatus}
+                title={t("storeSettings.providers.platformDirect.title")}
+                subtitle={t("storeSettings.providers.platformDirect.desc")}
+                badge={platformDirectStatus}
               >
                 <Toggle
-                  value={form.manualTransferEnabled}
+                  value={form.platformDirectEnabled}
                   yesLabel={yesLabel}
                   noLabel={noLabel}
-                  onChange={(value) => setField("manualTransferEnabled", value)}
+                  onChange={(value) => {
+                    setField("platformDirectEnabled", value);
+                    if (
+                      value &&
+                      form.gatewayRoutingMode === "SINGLE_PRIMARY" &&
+                      !form.duitkuEnabled &&
+                      !form.ipaymuEnabled
+                    ) {
+                      setField("primaryGateway", "PLATFORM_DIRECT");
+                    }
+                  }}
                 />
-                <RuntimeNote tone="success">
-                  {t("storeSettings.runtimeNotes.liveCheckout")}
+
+                <div className="store-settings-direct-grid">
+                  <div className="store-settings-field">
+                    <span className="store-settings-field__head">
+                      <label>{t("storeSettings.providers.platformDirect.uniqueCodeLabel")}</label>
+                    </span>
+                    <Toggle
+                      value={form.platformDirectUniqueCodeEnabled}
+                      yesLabel={yesLabel}
+                      noLabel={noLabel}
+                      disabled={!form.platformDirectEnabled}
+                      onChange={(value) => setField("platformDirectUniqueCodeEnabled", value)}
+                    />
+                    <small className="store-settings-field__hint">
+                      {t("storeSettings.providers.platformDirect.uniqueCodeHint")}
+                    </small>
+                  </div>
+
+                  <div className="store-settings-two-fields">
+                    <TextField
+                      label={t("storeSettings.providers.platformDirect.uniqueMinLabel")}
+                      value={String(form.platformDirectUniqueCodeMin)}
+                      disabled={!form.platformDirectEnabled || !form.platformDirectUniqueCodeEnabled}
+                      onChange={(v) =>
+                        setField("platformDirectUniqueCodeMin", Number(v.replace(/\D/g, "")) || 1)
+                      }
+                    />
+                    <TextField
+                      label={t("storeSettings.providers.platformDirect.uniqueMaxLabel")}
+                      value={String(form.platformDirectUniqueCodeMax)}
+                      disabled={!form.platformDirectEnabled || !form.platformDirectUniqueCodeEnabled}
+                      onChange={(v) =>
+                        setField("platformDirectUniqueCodeMax", Number(v.replace(/\D/g, "")) || 999)
+                      }
+                    />
+                  </div>
+
+                  <div className="store-settings-two-fields">
+                    <TextField
+                      label={t("storeSettings.providers.platformDirect.expiryLabel")}
+                      value={String(form.platformDirectExpiryMinutes)}
+                      disabled={!form.platformDirectEnabled}
+                      onChange={(v) =>
+                        setField("platformDirectExpiryMinutes", Number(v.replace(/\D/g, "")) || 60)
+                      }
+                    />
+                    <div className="store-settings-field">
+                      <span className="store-settings-field__head">
+                        <label>{t("storeSettings.providers.platformDirect.fallbackLabel")}</label>
+                      </span>
+                      <Toggle
+                        value={form.platformDirectAllowManualProofFallback}
+                        yesLabel={yesLabel}
+                        noLabel={noLabel}
+                        disabled={!form.platformDirectEnabled}
+                        onChange={(value) =>
+                          setField("platformDirectAllowManualProofFallback", value)
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Receiving Channels Manager */}
+                <div className="store-settings-direct-section">
+                  <div className="store-settings-direct-section__head">
+                    <strong>{t("storeSettings.providers.platformDirect.channelsTitle")}</strong>
+                    <div className="store-settings-action-row">
+                      <button
+                        type="button"
+                        className="store-settings-secondary store-settings-test-btn"
+                        disabled={!form.platformDirectEnabled}
+                        onClick={() => addDirectChannel("QRIS")}
+                      >
+                        <QrCode size={14} aria-hidden="true" />
+                        <span>{t("storeSettings.providers.platformDirect.addQris")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="store-settings-secondary store-settings-test-btn"
+                        disabled={!form.platformDirectEnabled}
+                        onClick={() => addDirectChannel("BANK")}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        <span>{t("storeSettings.providers.platformDirect.addBank")}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="store-settings-secondary store-settings-test-btn"
+                        disabled={!form.platformDirectEnabled}
+                        onClick={() => addDirectChannel("EWALLET")}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        <span>{t("storeSettings.providers.platformDirect.addEwallet")}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {(form.platformDirectChannels || []).length === 0 ? (
+                    <RuntimeNote tone="warning">
+                      {t("storeSettings.providers.platformDirect.emptyChannels")}
+                    </RuntimeNote>
+                  ) : (
+                    <div className="store-settings-direct-channel-list">
+                      {(form.platformDirectChannels || []).map((ch) => (
+                        <div key={ch.id} className="store-settings-direct-channel-card">
+                          <div className="store-settings-direct-channel-card__top">
+                            <span className="store-settings-badge store-settings-badge--info">
+                              {ch.type}
+                            </span>
+                            <div className="store-settings-action-row">
+                              <Toggle
+                                value={ch.enabled}
+                                yesLabel={yesLabel}
+                                noLabel={noLabel}
+                                disabled={!form.platformDirectEnabled}
+                                onChange={(val) => updateDirectChannel(ch.id, { enabled: val })}
+                              />
+                              <button
+                                type="button"
+                                className="store-settings-icon-danger"
+                                disabled={!form.platformDirectEnabled}
+                                onClick={() => removeDirectChannel(ch.id)}
+                                aria-label="Remove channel"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="store-settings-two-fields">
+                            <TextField
+                              label={t("storeSettings.providers.platformDirect.channelLabel")}
+                              value={ch.label}
+                              disabled={!form.platformDirectEnabled}
+                              onChange={(val) => updateDirectChannel(ch.id, { label: val })}
+                            />
+                            <TextField
+                              label={t("storeSettings.providers.platformDirect.channelCode")}
+                              value={ch.code}
+                              disabled={!form.platformDirectEnabled}
+                              onChange={(val) =>
+                                updateDirectChannel(ch.id, { code: val.toLowerCase() })
+                              }
+                            />
+                          </div>
+
+                          {ch.type === "QRIS" ? (
+                            <>
+                              <TextField
+                                label={t("storeSettings.providers.platformDirect.merchantName")}
+                                value={ch.merchantName}
+                                placeholder="TP PRENEURS"
+                                disabled={!form.platformDirectEnabled}
+                                onChange={(val) =>
+                                  updateDirectChannel(ch.id, { merchantName: val })
+                                }
+                              />
+                              <label className="store-settings-field">
+                                <span className="store-settings-field__head">
+                                  <span>
+                                    {t("storeSettings.providers.platformDirect.qrisPayloadLabel")}
+                                  </span>
+                                </span>
+                                <textarea
+                                  rows={3}
+                                  className="store-settings-textarea"
+                                  value={ch.qrisStaticPayload}
+                                  placeholder={t(
+                                    "storeSettings.providers.platformDirect.qrisPayloadPlaceholder"
+                                  )}
+                                  disabled={!form.platformDirectEnabled}
+                                  onChange={(e) =>
+                                    updateDirectChannel(ch.id, {
+                                      qrisStaticPayload: e.target.value,
+                                    })
+                                  }
+                                />
+                              </label>
+                              <div className="store-settings-action-row">
+                                <button
+                                  type="button"
+                                  className="store-settings-secondary store-settings-test-btn"
+                                  disabled={
+                                    !form.platformDirectEnabled ||
+                                    !ch.qrisStaticPayload ||
+                                    validateQrisMutation.isPending
+                                  }
+                                  onClick={() => validateQrisMutation.mutate(ch.qrisStaticPayload)}
+                                >
+                                  <QrCode size={14} aria-hidden="true" />
+                                  <span>
+                                    {t("storeSettings.providers.platformDirect.validateQris")}
+                                  </span>
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="store-settings-two-fields">
+                              <TextField
+                                label={t("storeSettings.providers.platformDirect.accountNumber")}
+                                value={ch.accountNumber}
+                                placeholder={ch.type === "EWALLET" ? "08xxxxxxxxxx" : "1234567890"}
+                                disabled={!form.platformDirectEnabled}
+                                onChange={(val) =>
+                                  updateDirectChannel(ch.id, { accountNumber: val })
+                                }
+                              />
+                              <TextField
+                                label={t("storeSettings.providers.platformDirect.accountName")}
+                                value={ch.accountName}
+                                placeholder="PT / Nama Pemilik Rekening"
+                                disabled={!form.platformDirectEnabled}
+                                onChange={(val) =>
+                                  updateDirectChannel(ch.id, { accountName: val })
+                                }
+                              />
+                            </div>
+                          )}
+
+                          <div className="store-settings-two-fields">
+                            <TextField
+                              label={t("storeSettings.providers.platformDirect.instructionLabel")}
+                              value={ch.instructionText}
+                              disabled={!form.platformDirectEnabled}
+                              onChange={(val) =>
+                                updateDirectChannel(ch.id, { instructionText: val })
+                              }
+                            />
+                            <TextField
+                              label={t("storeSettings.providers.platformDirect.matchKeywordsLabel")}
+                              value={ch.matchKeywords}
+                              placeholder="BCA, QRIS, DANA"
+                              disabled={!form.platformDirectEnabled}
+                              onChange={(val) =>
+                                updateDirectChannel(ch.id, { matchKeywords: val })
+                              }
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Self-Hosted Bridge Automation */}
+                <div className="store-settings-direct-section">
+                  <div className="store-settings-direct-section__head">
+                    <div>
+                      <strong>{t("storeSettings.providers.platformDirect.bridgeTitle")}</strong>
+                      <small className="store-settings-field__hint" style={{ display: "block" }}>
+                        {t("storeSettings.providers.platformDirect.bridgeDesc")}
+                      </small>
+                    </div>
+                  </div>
+                  <Toggle
+                    value={form.platformDirectBridgeEnabled}
+                    yesLabel={yesLabel}
+                    noLabel={noLabel}
+                    disabled={!form.platformDirectEnabled}
+                    onChange={(val) => setField("platformDirectBridgeEnabled", val)}
+                  />
+                  <CopyEndpointBox
+                    label={t("storeSettings.providers.platformDirect.bridgeWebhookUrlLabel")}
+                    url={directBridgeWebhookUrl}
+                    copyLabel={copyLabel}
+                    copiedLabel={copiedLabel}
+                    onCopied={() => toast.success(t("storeSettings.toasts.copied"))}
+                    onCopyFailed={() => toast.error(t("storeSettings.toasts.copyFailed"))}
+                  />
+                  <SecretField
+                    label={t("storeSettings.providers.platformDirect.bridgeApiKeyLabel")}
+                    value={form.platformDirectBridgeApiKey}
+                    placeholder={
+                      directBridgeKeyConfigured
+                        ? t("storeSettings.providers.ipaymu.savedKeyPlaceholder")
+                        : "tpb_live_..."
+                    }
+                    disabled={!form.platformDirectEnabled}
+                    visible={visibleSecrets.directBridgeKey}
+                    onToggle={() => toggleSecret("directBridgeKey")}
+                    onChange={(val) => setField("platformDirectBridgeApiKey", val)}
+                    savedMask={directBridgeKeyConfigured ? directBridgeKeyMask : ""}
+                    savedMaskLabel={t("storeSettings.secretSavedMask", {
+                      mask: directBridgeKeyMask,
+                    })}
+                    hint={directBridgeKeyConfigured ? t("storeSettings.secretSavedHint") : ""}
+                    toggleAriaLabel={toggleAriaLabel}
+                  />
+                  <SecretField
+                    label={t("storeSettings.providers.platformDirect.bridgeSecretLabel")}
+                    value={form.platformDirectBridgeWebhookSecret}
+                    placeholder={
+                      directBridgeSecretConfigured
+                        ? t("storeSettings.providers.ipaymu.savedKeyPlaceholder")
+                        : "tpbsec_..."
+                    }
+                    disabled={!form.platformDirectEnabled}
+                    visible={visibleSecrets.directBridgeSecret}
+                    onToggle={() => toggleSecret("directBridgeSecret")}
+                    onChange={(val) => setField("platformDirectBridgeWebhookSecret", val)}
+                    savedMask={directBridgeSecretConfigured ? directBridgeSecretMask : ""}
+                    savedMaskLabel={t("storeSettings.secretSavedMask", {
+                      mask: directBridgeSecretMask,
+                    })}
+                    hint={directBridgeSecretConfigured ? t("storeSettings.secretSavedHint") : ""}
+                    toggleAriaLabel={toggleAriaLabel}
+                  />
+                  <div className="store-settings-action-row">
+                    <button
+                      type="button"
+                      className="store-settings-secondary store-settings-test-btn"
+                      disabled={!form.platformDirectEnabled || generateBridgeKeysMutation.isPending}
+                      onClick={() => generateBridgeKeysMutation.mutate()}
+                    >
+                      <KeyRound size={14} aria-hidden="true" />
+                      <span>{t("storeSettings.providers.platformDirect.generateKeys")}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="store-settings-secondary store-settings-test-btn"
+                      disabled={!form.platformDirectEnabled || testBridgeMutation.isPending}
+                      onClick={() => testBridgeMutation.mutate()}
+                    >
+                      <Wifi size={14} aria-hidden="true" />
+                      <span>{t("storeSettings.providers.platformDirect.testBridge")}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <RuntimeNote tone={platformDirectStandby ? "info" : "success"}>
+                  {platformDirectStandby
+                    ? t("storeSettings.runtimeNotes.standbyCheckout")
+                    : t("storeSettings.runtimeNotes.liveCheckout")}
                 </RuntimeNote>
               </Panel>
 

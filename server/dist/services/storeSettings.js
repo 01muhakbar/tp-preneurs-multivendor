@@ -1,6 +1,8 @@
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../models/index.js";
 import { isMissingUploadAsset } from "../utils/uploadAsset.js";
+import { isDirectChannelUsable, sanitizeDirectPayChannels, toPublicDirectPayChannel, } from "./directPay/directPayConfig.service.js";
+import { validateEmvcoQrisPayload } from "./directPay/qrisDynamicGenerator.service.js";
 export const STORE_SETTINGS_KEY = "storeSettings";
 export const CANONICAL_BRANDING_CLIENT_LOGO_URL = "/uploads/branding/branding-client-1782537187787-ixm5z6x.png";
 export const CANONICAL_BRANDING_ADMIN_LOGO_URL = "/uploads/branding/branding-admin-1782538251335-qthh5fo.png";
@@ -31,6 +33,18 @@ export const DEFAULT_STORE_SETTINGS = {
         ipaymuSandboxApiKey: "",
         ipaymuProductionVa: "",
         ipaymuProductionApiKey: "",
+        platformDirect: {
+            enabled: false,
+            uniqueCodeEnabled: true,
+            uniqueCodeMin: 1,
+            uniqueCodeMax: 999,
+            expiryMinutes: 60,
+            allowManualProofFallback: true,
+            bridgeEnabled: false,
+            bridgeApiKey: "",
+            bridgeWebhookSecret: "",
+            channels: [],
+        },
     },
     socialLogin: {
         googleEnabled: true,
@@ -110,6 +124,7 @@ const PAYMENT_RUNTIME_SUPPORTED = {
     RAZORPAY: false,
     DUITKU: true,
     IPAYMU: true,
+    PLATFORM_DIRECT: true,
 };
 const SOCIAL_RUNTIME_SUPPORTED = {
     google: false,
@@ -129,6 +144,7 @@ const GOOGLE_ANALYTICS_KEY_REGEX = /^(G|AW|UA)-[A-Z0-9-]+$/;
 const TAWK_ID_REGEX = /^[A-Za-z0-9]{6,64}$/;
 const isPlainObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const cloneDefaults = () => JSON.parse(JSON.stringify(DEFAULT_STORE_SETTINGS));
+const defaultsPlatformDirectFallback = () => JSON.parse(JSON.stringify(DEFAULT_STORE_SETTINGS.payments.platformDirect));
 const toText = (value, fallback = "") => {
     const normalized = String(value ?? "").trim();
     return normalized || fallback;
@@ -166,7 +182,11 @@ const normalizeGatewayRoutingMode = (value, fallback = "SINGLE_PRIMARY") => {
 };
 const normalizePrimaryGateway = (value, fallback = "DUITKU") => {
     const normalized = toText(value, fallback).toUpperCase();
-    return normalized === "IPAYMU" ? "IPAYMU" : "DUITKU";
+    if (normalized === "IPAYMU")
+        return "IPAYMU";
+    if (normalized === "PLATFORM_DIRECT")
+        return "PLATFORM_DIRECT";
+    return "DUITKU";
 };
 const normalizeIpaymuCheckoutMode = (value, fallback = "channel_select") => {
     const normalized = toText(value, fallback).toLowerCase();
@@ -442,6 +462,26 @@ export const sanitizeStoreSettings = (rawData) => {
             ipaymuProductionApiKey: toText(paymentsSource.ipaymuProductionApiKey ??
                 ipaymuMethodSource.productionApiKey ??
                 source.ipaymuProductionApiKey, ""),
+            platformDirect: (() => {
+                const dp = isPlainObject(paymentsSource.platformDirect)
+                    ? paymentsSource.platformDirect
+                    : {};
+                const minNum = Math.min(900, Math.max(1, Math.round(Number(dp.uniqueCodeMin ?? defaults.payments.platformDirect.uniqueCodeMin) || 1)));
+                const maxNum = Math.min(9999, Math.max(minNum + 1, Math.round(Number(dp.uniqueCodeMax ?? defaults.payments.platformDirect.uniqueCodeMax) || 999)));
+                const expiryNum = Math.min(1440, Math.max(10, Math.round(Number(dp.expiryMinutes ?? defaults.payments.platformDirect.expiryMinutes) || 60)));
+                return {
+                    enabled: toBool(dp.enabled, defaults.payments.platformDirect.enabled),
+                    uniqueCodeEnabled: toBool(dp.uniqueCodeEnabled, defaults.payments.platformDirect.uniqueCodeEnabled),
+                    uniqueCodeMin: minNum,
+                    uniqueCodeMax: maxNum,
+                    expiryMinutes: expiryNum,
+                    allowManualProofFallback: toBool(dp.allowManualProofFallback, defaults.payments.platformDirect.allowManualProofFallback),
+                    bridgeEnabled: toBool(dp.bridgeEnabled, defaults.payments.platformDirect.bridgeEnabled),
+                    bridgeApiKey: toText(dp.bridgeApiKey, ""),
+                    bridgeWebhookSecret: toText(dp.bridgeWebhookSecret, ""),
+                    channels: sanitizeDirectPayChannels(dp.channels),
+                };
+            })(),
         },
         paymentMethods: {
             ...defaults.paymentMethods,
@@ -535,6 +575,19 @@ export const mergeStoreSettingsForUpdate = (existingRaw, incomingRaw) => {
             duitkuProductionApiKey: toText(incoming.payments.duitkuProductionApiKey, "") || existing.payments.duitkuProductionApiKey,
             ipaymuSandboxApiKey: toText(incoming.payments.ipaymuSandboxApiKey, "") || existing.payments.ipaymuSandboxApiKey,
             ipaymuProductionApiKey: toText(incoming.payments.ipaymuProductionApiKey, "") || existing.payments.ipaymuProductionApiKey,
+            platformDirect: {
+                ...(incoming.payments.platformDirect || {}),
+                bridgeApiKey: toText(incoming.payments.platformDirect?.bridgeApiKey, "") ||
+                    existing.payments.platformDirect?.bridgeApiKey ||
+                    "",
+                bridgeWebhookSecret: toText(incoming.payments.platformDirect?.bridgeWebhookSecret, "") ||
+                    existing.payments.platformDirect?.bridgeWebhookSecret ||
+                    "",
+                // Replace channels array cleanly from incoming payload if provided
+                channels: Array.isArray(incomingRaw?.payments?.platformDirect?.channels)
+                    ? sanitizeDirectPayChannels(incomingRaw.payments.platformDirect.channels)
+                    : incoming.payments.platformDirect?.channels || existing.payments.platformDirect?.channels || [],
+            },
         },
         socialLogin: {
             ...incoming.socialLogin,
@@ -798,6 +851,47 @@ export const buildStoreSettingsContracts = (rawSettings) => {
         effectiveEnabled: Boolean(settings.payments.manualTransferEnabled),
         runtimeSupported: PAYMENT_RUNTIME_SUPPORTED.MANUAL_QRIS,
     });
+    const dpSettings = settings.payments.platformDirect || defaultsPlatformDirectFallback();
+    const dpChannels = sanitizeDirectPayChannels(dpSettings.channels);
+    const dpUsableChannels = dpChannels.filter(isDirectChannelUsable);
+    const dpInvalidFields = [];
+    const dpMissingFields = [];
+    if (dpUsableChannels.length === 0) {
+        dpMissingFields.push("platformDirectChannels");
+    }
+    for (const ch of dpChannels) {
+        if (ch.enabled && ch.type === "QRIS" && ch.qrisStaticPayload) {
+            const check = validateEmvcoQrisPayload(ch.qrisStaticPayload);
+            if (!check.valid) {
+                dpInvalidFields.push(`platformDirectQris:${ch.id}`);
+            }
+        }
+    }
+    const dpBridgeSecret = toText(dpSettings.bridgeWebhookSecret, "") || toText(process.env.DIRECT_PAY_BRIDGE_WEBHOOK_SECRET, "");
+    const dpBridgeApiKey = toText(dpSettings.bridgeApiKey, "") || toText(process.env.DIRECT_PAY_BRIDGE_API_KEY, "");
+    if (dpSettings.bridgeEnabled && !dpBridgeSecret) {
+        dpMissingFields.push("platformDirectBridgeSecret");
+    }
+    const platformDirectConfigured = dpUsableChannels.length > 0;
+    const platformDirectValid = platformDirectConfigured && dpInvalidFields.length === 0;
+    const platformDirectEffectiveEnabled = Boolean(dpSettings.enabled) &&
+        platformDirectValid &&
+        PAYMENT_RUNTIME_SUPPORTED.PLATFORM_DIRECT;
+    const platformDirectCheckoutActive = platformDirectEffectiveEnabled &&
+        (gatewayRoutingMode !== "SINGLE_PRIMARY" || primaryGateway === "PLATFORM_DIRECT");
+    const platformDirectStandby = platformDirectEffectiveEnabled &&
+        gatewayRoutingMode === "SINGLE_PRIMARY" &&
+        primaryGateway !== "PLATFORM_DIRECT";
+    const platformDirectStatus = buildStatus({
+        requestedEnabled: Boolean(dpSettings.enabled),
+        configured: platformDirectConfigured,
+        valid: platformDirectValid,
+        effectiveEnabled: platformDirectEffectiveEnabled,
+        runtimeSupported: PAYMENT_RUNTIME_SUPPORTED.PLATFORM_DIRECT,
+        missingFields: dpMissingFields,
+        invalidFields: dpInvalidFields,
+        readyLabel: platformDirectStandby ? "Standby" : "Ready",
+    });
     const buildSocialProvider = (code, enabled, clientId, secret) => {
         const missingFields = [];
         if (!clientId)
@@ -878,8 +972,19 @@ export const buildStoreSettingsContracts = (rawSettings) => {
         invalidFields: tawkInvalidFields,
     });
     const availableMethods = [];
-    const orderedGateways = primaryGateway === "IPAYMU" ? ["IPAYMU", "DUITKU"] : ["DUITKU", "IPAYMU"];
+    const allAutomaticRails = ["PLATFORM_DIRECT", "DUITKU", "IPAYMU"];
+    const orderedGateways = [
+        primaryGateway,
+        ...allAutomaticRails.filter((rail) => rail !== primaryGateway),
+    ];
     for (const gw of orderedGateways) {
+        if (gw === "PLATFORM_DIRECT" && platformDirectCheckoutActive) {
+            availableMethods.push({
+                code: "PLATFORM_DIRECT",
+                label: "Pembayaran Langsung Platform",
+                description: "Bayar langsung ke QRIS Dinamis, Rekening Bank, atau E-Wallet milik Platform (0% biaya gateway).",
+            });
+        }
         if (gw === "DUITKU" && duitkuCheckoutActive) {
             availableMethods.push({
                 code: "DUITKU",
@@ -895,7 +1000,7 @@ export const buildStoreSettingsContracts = (rawSettings) => {
             });
         }
     }
-    if (Boolean(settings.payments.manualTransferEnabled)) {
+    if (Boolean(settings.payments.manualTransferEnabled) && !platformDirectCheckoutActive) {
         availableMethods.push({
             code: "MANUAL_QRIS",
             label: "Manual Transfer (QRIS by Store)",
@@ -923,6 +1028,7 @@ export const buildStoreSettingsContracts = (rawSettings) => {
         ...razorPayInvalidFields,
         ...duitkuInvalidFields,
         ...ipaymuInvalidFields,
+        ...dpInvalidFields,
     ]) {
         fatalIssues.push({
             section: "payments",
@@ -1014,6 +1120,11 @@ export const buildStoreSettingsContracts = (rawSettings) => {
                     duitkuProductionApiKey: "",
                     ipaymuSandboxApiKey: "",
                     ipaymuProductionApiKey: "",
+                    platformDirect: {
+                        ...dpSettings,
+                        bridgeApiKey: "",
+                        bridgeWebhookSecret: "",
+                    },
                 },
                 paymentMethods: redactedPaymentMethods,
                 socialLogin: redactedSocialLogin,
@@ -1024,6 +1135,7 @@ export const buildStoreSettingsContracts = (rawSettings) => {
                         gatewayRoutingMode,
                         primaryGateway,
                         activeAutomaticGateways: [
+                            ...(platformDirectCheckoutActive ? ["PLATFORM_DIRECT"] : []),
                             ...(duitkuCheckoutActive ? ["DUITKU"] : []),
                             ...(ipaymuCheckoutActive ? ["IPAYMU"] : []),
                         ],
@@ -1113,6 +1225,24 @@ export const buildStoreSettingsContracts = (rawSettings) => {
                         secretConfigured: Boolean(ipaymuApiKey),
                         status: ipaymuStatus,
                     },
+                    platformDirect: {
+                        requestedEnabled: Boolean(dpSettings.enabled),
+                        configured: platformDirectConfigured,
+                        valid: platformDirectValid,
+                        runtimeSupported: PAYMENT_RUNTIME_SUPPORTED.PLATFORM_DIRECT,
+                        effectiveEnabled: platformDirectEffectiveEnabled,
+                        checkoutActive: platformDirectCheckoutActive,
+                        standby: platformDirectStandby,
+                        webhookReady: Boolean(dpBridgeSecret),
+                        bridgeEnabled: Boolean(dpSettings.bridgeEnabled && dpBridgeSecret),
+                        bridgeApiKeyConfigured: Boolean(dpBridgeApiKey),
+                        bridgeApiKeyMask: maskSecret(dpBridgeApiKey),
+                        bridgeWebhookSecretConfigured: Boolean(dpBridgeSecret),
+                        bridgeWebhookSecretMask: maskSecret(dpBridgeSecret),
+                        channelCount: dpChannels.length,
+                        activeChannelCount: dpUsableChannels.length,
+                        status: platformDirectStatus,
+                    },
                 },
                 socialLogin: {
                     google: buildSocialProvider("google", Boolean(settings.socialLogin.googleEnabled), toText(settings.socialLogin.googleClientId, ""), toText(settings.socialLogin.googleSecretKey, "")),
@@ -1148,12 +1278,17 @@ export const buildStoreSettingsContracts = (rawSettings) => {
                     gatewayRoutingMode,
                     primaryGateway,
                     cashOnDeliveryEnabled: Boolean(settings.payments.cashOnDeliveryEnabled),
-                    manualTransferEnabled: Boolean(settings.payments.manualTransferEnabled),
+                    manualTransferEnabled: Boolean(settings.payments.manualTransferEnabled) && !platformDirectCheckoutActive,
                     stripeEnabled: stripeEffectiveEnabled,
                     razorPayEnabled: razorPayEffectiveEnabled,
                     duitkuEnabled: duitkuCheckoutActive,
                     ipaymuEnabled: ipaymuCheckoutActive,
                     ipaymuCheckoutMode,
+                    platformDirectEnabled: platformDirectCheckoutActive,
+                    platformDirectUniqueCodeEnabled: Boolean(dpSettings.uniqueCodeEnabled),
+                    platformDirectChannels: platformDirectCheckoutActive
+                        ? dpUsableChannels.map(toPublicDirectPayChannel)
+                        : [],
                     stripeKey: stripeEffectiveEnabled ? stripeKey : "",
                     razorPayKeyId: razorPayEffectiveEnabled ? razorPayKeyId : "",
                     methods: availableMethods,

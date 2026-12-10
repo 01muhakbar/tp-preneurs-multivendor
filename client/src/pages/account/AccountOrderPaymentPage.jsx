@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   BadgeCheck,
   CalendarClock,
@@ -17,6 +17,7 @@ import {
   submitPaymentProof,
   uploadPaymentProofImage,
 } from "../../api/orderPayments.ts";
+import { fetchDirectPaySession } from "../../api/public/storeCheckout.ts";
 import { formatCurrency } from "../../utils/format.js";
 import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import {
@@ -344,6 +345,7 @@ function PaymentProofForm({
 
 export default function AccountOrderPaymentPage() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [proofPaymentId, setProofPaymentId] = useState(null);
@@ -363,19 +365,63 @@ export default function AccountOrderPaymentPage() {
   });
 
   const orderData = paymentQuery.data?.data || null;
+  const isDirectPayCandidate = Boolean(
+    id &&
+      (searchParams.get("directPay") === "1" ||
+        String(orderData?.collectionRail || orderData?.collection?.collectionRail || "").toUpperCase() ===
+          "PLATFORM_DIRECT" ||
+        String(orderData?.paymentMethod || "").toUpperCase() === "PLATFORM_DIRECT" ||
+        (Array.isArray(orderData?.groups) &&
+          orderData.groups.some(
+            (g) =>
+              String(g?.payment?.paymentChannel || g?.paymentMethod || "").toUpperCase() ===
+              "PLATFORM_DIRECT"
+          )))
+  );
+
+  const directSessionQuery = useQuery({
+    queryKey: ["account", "order", "direct-session", id],
+    queryFn: () => fetchDirectPaySession(id),
+    enabled: isDirectPayCandidate,
+    refetchOnWindowFocus: true,
+    refetchIntervalInBackground: false,
+    refetchInterval: (query) => {
+      const payload = query.state.data;
+      const status = String(payload?.session?.status || "").toUpperCase();
+      const orderPayStatus = String(payload?.orderPaymentStatus || "").toUpperCase();
+      if (orderPayStatus === "PAID" || status === "PAID") return false;
+      if (status === "PENDING") return 4000;
+      return false;
+    },
+  });
+
+  const directSessionPayload = directSessionQuery.data || null;
+  const directSession = directSessionPayload?.session || null;
+  const allowManualProofFallback = directSessionPayload?.allowManualProofFallback !== false;
+
   const directPaymentUrl =
     orderData?.paymentUrl ||
     orderData?.collection?.paymentUrl ||
     null;
 
-  // Streamlined flow: automatically redirect directly to Duitku payment gateway
+  // Streamlined flow: automatically redirect directly to hosted payment gateway or to order detail once paid
   useEffect(() => {
+    const isDirectPaid =
+      String(directSession?.status || "").toUpperCase() === "PAID" ||
+      String(directSessionPayload?.orderPaymentStatus || "").toUpperCase() === "PAID";
+    if (isDirectPaid) {
+      void queryClient.invalidateQueries({ queryKey: ["account", "order", "payment", id] });
+      void queryClient.invalidateQueries({ queryKey: ["account", "orders", id] });
+      void queryClient.invalidateQueries({ queryKey: ["account", "orders", "my"] });
+      navigate(`/user/my-orders/${id}`, { replace: true });
+      return;
+    }
     if (directPaymentUrl && /^https?:\/\//i.test(directPaymentUrl)) {
       window.location.replace(directPaymentUrl);
     } else if (orderData && (orderData.paymentStatus === "PAID" || orderData.orderStatus === "cancelled")) {
       navigate(`/user/my-orders/${id}`, { replace: true });
     }
-  }, [directPaymentUrl, orderData, id, navigate]);
+  }, [directPaymentUrl, directSession?.status, directSessionPayload?.orderPaymentStatus, orderData, id, navigate, queryClient]);
 
   const invalidatePaymentQueries = async (paymentId) => {
     await Promise.all([
@@ -474,9 +520,14 @@ export default function AccountOrderPaymentPage() {
     return () => window.clearTimeout(timeout);
   }, [groups, now, paymentQuery.refetch]);
 
-  const handleCopy = async (value) => {
+  const handleCopy = async (value, label = "") => {
     const copied = await copyText(value);
-    if (!copied) {
+    if (copied && label) {
+      setActionNotice({
+        tone: "emerald",
+        message: `${label} berhasil disalin.`,
+      });
+    } else if (!copied) {
       setActionNotice({
         tone: "rose",
         message: "Could not copy this value. Please select it manually.",
@@ -544,17 +595,25 @@ export default function AccountOrderPaymentPage() {
     <>
       <AccountOrderPayment2026View
         payment={payment2026}
+        directSession={directSession}
+        allowManualProofFallback={allowManualProofFallback}
+        now={now}
         isLoading={paymentQuery.isLoading}
         error={viewError}
         status={actionNotice}
         isSubmitting={proofMutation.isPending || cancelMutation.isPending}
         LinkComponent={Link}
         onSelectDestination={setSelectedPaymentId}
-        onCopyAmount={() => handleCopy(payment2026?.amount)}
-        onCopyReference={() => handleCopy(payment2026?.paymentReference)}
+        onCopyAmount={() =>
+          handleCopy(directSession?.payableAmount ?? payment2026?.amount, "Nominal pembayaran")
+        }
+        onCopyReference={() =>
+          handleCopy(directSession?.referenceCode ?? payment2026?.paymentReference, "Kode referensi")
+        }
+        onCopyText={handleCopy}
         onSaveQr={handleSaveQr}
         onConfirmTransfer={
-          payment2026 && canConfirmTransfer2026(payment2026)
+          payment2026 && canConfirmTransfer2026(payment2026) && (!directSession || allowManualProofFallback)
             ? handleConfirmTransfer
             : undefined
         }
@@ -581,8 +640,10 @@ export default function AccountOrderPaymentPage() {
         {proofPaymentId && proofGroup ? (
           <PaymentProofForm
             paymentId={proofPaymentId}
-            paymentAmount={proofGroup.payment?.amount || proofGroup.totalAmount}
-            storeName={proofGroup.storeName}
+            paymentAmount={
+              directSession?.payableAmount || proofGroup.payment?.amount || proofGroup.totalAmount
+            }
+            storeName={directSession?.channelLabel || proofGroup.storeName}
             mode={
               payment2026?.primaryPayment?.status?.code === "REJECTED"
                 ? "resubmit"

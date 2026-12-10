@@ -61,13 +61,13 @@ export class Payment extends Model {
                 },
             },
             paymentChannel: {
-                type: DataTypes.ENUM("QRIS", "DUITKU", "IPAYMU"),
+                type: DataTypes.ENUM("QRIS", "DUITKU", "IPAYMU", "PLATFORM_DIRECT"),
                 allowNull: false,
                 defaultValue: "QRIS",
                 field: "payment_channel",
             },
             paymentType: {
-                type: DataTypes.ENUM("QRIS_STATIC", "DUITKU_POP", "IPAYMU_REDIRECT", "IPAYMU_DIRECT"),
+                type: DataTypes.ENUM("QRIS_STATIC", "DUITKU_POP", "IPAYMU_REDIRECT", "IPAYMU_DIRECT", "DIRECT_QRIS_DYNAMIC", "DIRECT_BANK_TRANSFER", "DIRECT_EWALLET"),
                 allowNull: false,
                 defaultValue: "QRIS_STATIC",
                 field: "payment_type",

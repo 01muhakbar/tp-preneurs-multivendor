@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { randomBytes } from "node:crypto";
 import multer from "multer";
 import { Router } from "express";
 import { buildStoreSettingsContracts, ensureSettingsTable, getPersistedStoreSettings, mergeStoreSettingsForUpdate, sanitizeStoreSettings, upsertStoreSettings, } from "../services/storeSettings.js";
@@ -7,6 +8,9 @@ import { invalidateMaintenanceCache } from "../services/maintenance.service.js";
 import { resolveIpaymuConfig } from "../services/ipaymu/ipaymuConfig.service.js";
 import { IpaymuClient } from "../services/ipaymu/ipaymuClient.service.js";
 import { clearIpaymuChannelCache } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
+import { generateDynamicQrisPayload, validateEmvcoQrisPayload, } from "../services/directPay/qrisDynamicGenerator.service.js";
+import { buildDirectBridgeSignature, parseIndonesianRupiahAmount, verifyDirectBridgeSignature, } from "../services/directPay/directBridgeSigner.service.js";
+import { resolveDirectPayConfig } from "../services/directPay/directPayConfig.service.js";
 const router = Router();
 const BRANDING_UPLOAD_DIR = path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads", "branding");
 const BRANDING_UPLOAD_LIMIT_BYTES = 5 * 1024 * 1024;
@@ -153,6 +157,91 @@ router.post("/ipaymu/test", async (req, res) => {
         return res.status(400).json({
             success: false,
             message: error?.message || "Gagal menguji koneksi ke API iPaymu.",
+        });
+    }
+});
+router.post("/direct-pay/validate-qris", async (req, res) => {
+    try {
+        const rawPayload = String(req.body?.qrisStaticPayload || "").trim();
+        const validation = validateEmvcoQrisPayload(rawPayload);
+        if (!validation.valid) {
+            return res.status(400).json({
+                success: false,
+                message: validation.reason || "Payload QRIS tidak valid.",
+            });
+        }
+        const sampleDynamic = generateDynamicQrisPayload(rawPayload, 10123);
+        return res.json({
+            success: true,
+            data: {
+                valid: true,
+                merchantName: validation.merchantName || null,
+                merchantCity: validation.merchantCity || null,
+                sampleDynamicPayload: sampleDynamic,
+            },
+        });
+    }
+    catch (error) {
+        return res.status(400).json({
+            success: false,
+            message: error?.message || "Gagal memvalidasi payload QRIS EMVCo.",
+        });
+    }
+});
+router.post("/direct-pay/generate-bridge-keys", async (_req, res) => {
+    const bridgeApiKey = `tpb_live_${randomBytes(16).toString("hex")}`;
+    const bridgeWebhookSecret = `tpbsec_${randomBytes(24).toString("hex")}`;
+    return res.json({
+        success: true,
+        data: {
+            bridgeApiKey,
+            bridgeWebhookSecret,
+        },
+    });
+});
+router.post("/direct-pay/test-bridge", async (req, res) => {
+    try {
+        await ensureSettingsTable();
+        const existing = await getPersistedStoreSettings();
+        const config = resolveDirectPayConfig(process.env, existing, { bypassRouting: true });
+        const secret = String(req.body?.bridgeWebhookSecret || "").trim() || config.bridgeWebhookSecret;
+        if (!secret) {
+            return res.status(400).json({
+                success: false,
+                message: "Bridge Webhook Secret belum diisi atau tersimpan.",
+            });
+        }
+        const sampleText = String(req.body?.sampleText || "").trim() ||
+            "Pembayaran QRIS masuk sebesar Rp 28.147 ke TP Preneurs";
+        const parsedAmount = parseIndonesianRupiahAmount({ text: sampleText });
+        const timestamp = String(Math.floor(Date.now() / 1000));
+        const sampleBody = JSON.stringify({
+            event: "payment.received",
+            deviceId: "test-simulator",
+            text: sampleText,
+            amount: parsedAmount,
+        });
+        const sig = buildDirectBridgeSignature({ timestamp, rawBody: sampleBody, secret });
+        const verified = verifyDirectBridgeSignature({
+            timestamp,
+            rawBody: sampleBody,
+            signature: sig,
+            secret,
+        });
+        return res.json({
+            success: true,
+            data: {
+                signatureVerified: verified.valid,
+                parsedAmount,
+                sampleHeaderTimestamp: timestamp,
+                sampleHeaderSignature: `${sig.slice(0, 12)}...`,
+            },
+        });
+    }
+    catch (error) {
+        return res.status(400).json({
+            success: false,
+            message: error?.message || "Gagal menguji Bridge Webhook.",
         });
     }
 });

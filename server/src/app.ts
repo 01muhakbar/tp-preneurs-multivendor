@@ -86,6 +86,7 @@ import storeSettingsRouter from "./routes/store.settings.js";
 import stripeWebhookRouter from "./routes/store.stripeWebhook.js";
 import duitkuCallbackRouter from "./routes/duitku.callback.js";
 import ipaymuCallbackRouter from "./routes/ipaymu.callback.js";
+import directPayRouter from "./routes/directPay.routes.js";
 import publicRouter from "./routes/public.js";
 import healthRouter from "./routes/health.js";
 import { Order, OrderPaymentAttempt } from "./models/index.js";
@@ -134,6 +135,7 @@ app.use(cookieParser());
 app.use("/api/store", stripeWebhookRouter);
 app.use("/api/payments/duitku", duitkuCallbackRouter);
 app.use("/api/payments/ipaymu", ipaymuCallbackRouter);
+app.use("/api/payments/direct", directPayRouter);
 app.use(express.json({ limit: "5mb" }));
 app.use(express.urlencoded({ extended: true, limit: "5mb" }));
 

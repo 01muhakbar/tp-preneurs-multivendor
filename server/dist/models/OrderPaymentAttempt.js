@@ -35,6 +35,12 @@ export class OrderPaymentAttempt extends Model {
                 as: "resolvedIpaymuCallbackInboxRows",
             });
         }
+        if (models.DirectPaymentSession) {
+            OrderPaymentAttempt.hasMany(models.DirectPaymentSession, {
+                foreignKey: { name: "paymentAttemptId", field: "payment_attempt_id" },
+                as: "directPaymentSessions",
+            });
+        }
         OrderPaymentAttempt.hasMany(models.OrderPaymentAttemptEvent, {
             foreignKey: { name: "paymentAttemptId", field: "payment_attempt_id" },
             as: "events",
@@ -61,7 +67,7 @@ export class OrderPaymentAttempt extends Model {
                 },
             },
             provider: {
-                type: DataTypes.ENUM("DUITKU", "IPAYMU"),
+                type: DataTypes.ENUM("DUITKU", "IPAYMU", "PLATFORM_DIRECT"),
                 allowNull: false,
                 defaultValue: "DUITKU",
             },

@@ -1,0 +1,144 @@
+const trim = (value) => String(value ?? "").trim();
+const toBool = (value, fallback = false) => {
+    if (typeof value === "boolean")
+        return value;
+    if (typeof value === "number")
+        return value !== 0;
+    const normalized = trim(value).toLowerCase();
+    if (["1", "true", "yes", "on"].includes(normalized))
+        return true;
+    if (["0", "false", "no", "off"].includes(normalized))
+        return false;
+    return fallback;
+};
+const toInt = (value, fallback, min, max) => {
+    const num = Number(value);
+    if (!Number.isFinite(num))
+        return fallback;
+    return Math.min(max, Math.max(min, Math.round(num)));
+};
+const TONE_HINTS = {
+    qris: { mark: "QRIS", tone: "qris" },
+    bca: { mark: "BCA", tone: "bca" },
+    bni: { mark: "BNI", tone: "bni" },
+    bri: { mark: "BRI", tone: "bri" },
+    mandiri: { mark: "MDR", tone: "mandiri" },
+    bsi: { mark: "BSI", tone: "bsi" },
+    permata: { mark: "PRM", tone: "permata" },
+    cimb: { mark: "CIMB", tone: "cimb" },
+    seabank: { mark: "SEA", tone: "default" },
+    dana: { mark: "DANA", tone: "dana" },
+    ovo: { mark: "OVO", tone: "ovo" },
+    gopay: { mark: "GPY", tone: "default" },
+    shopeepay: { mark: "SPay", tone: "qris" },
+};
+export const normalizeDirectChannelType = (value) => {
+    const upper = trim(value).toUpperCase();
+    if (upper === "BANK")
+        return "BANK";
+    if (upper === "EWALLET" || upper === "E_WALLET" || upper === "E-WALLET")
+        return "EWALLET";
+    return "QRIS";
+};
+export const sanitizeDirectPayChannels = (rawChannels) => {
+    if (!Array.isArray(rawChannels))
+        return [];
+    const seen = new Set();
+    const output = [];
+    rawChannels.forEach((raw, index) => {
+        if (!raw || typeof raw !== "object")
+            return;
+        const type = normalizeDirectChannelType(raw.type);
+        const code = trim(raw.code)
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]/g, "") || (type === "QRIS" ? "qris" : `ch_${index + 1}`);
+        const id = trim(raw.id)
+            .replace(/[^a-zA-Z0-9_-]/g, "")
+            .slice(0, 64) || `${type.toLowerCase()}_${code}_${index + 1}`;
+        if (seen.has(id))
+            return;
+        seen.add(id);
+        const hint = TONE_HINTS[code] || {
+            mark: code.toUpperCase().slice(0, 4),
+            tone: type === "QRIS" ? "qris" : "default",
+        };
+        const rawKeywords = Array.isArray(raw.matchKeywords)
+            ? raw.matchKeywords
+            : typeof raw.matchKeywords === "string"
+                ? raw.matchKeywords.split(",")
+                : [];
+        const matchKeywords = rawKeywords
+            .map((k) => trim(k))
+            .filter(Boolean)
+            .slice(0, 12);
+        output.push({
+            id,
+            type,
+            code,
+            label: trim(raw.label) || (type === "QRIS" ? "QRIS Dinamis Platform" : `Transfer ${code.toUpperCase()}`),
+            mark: trim(raw.mark).slice(0, 6) || hint.mark,
+            tone: trim(raw.tone) || hint.tone,
+            enabled: toBool(raw.enabled, true),
+            accountNumber: trim(raw.accountNumber).slice(0, 80),
+            accountName: trim(raw.accountName).slice(0, 120),
+            merchantName: trim(raw.merchantName).slice(0, 120),
+            qrisStaticPayload: trim(raw.qrisStaticPayload).slice(0, 2048),
+            qrImageUrl: trim(raw.qrImageUrl).slice(0, 2048),
+            instructionText: trim(raw.instructionText).slice(0, 1000),
+            matchKeywords,
+        });
+    });
+    return output;
+};
+export const isDirectChannelUsable = (ch) => {
+    if (!ch.enabled)
+        return false;
+    if (ch.type === "QRIS") {
+        return Boolean(ch.qrisStaticPayload || ch.qrImageUrl);
+    }
+    return Boolean(ch.accountNumber && ch.accountName);
+};
+export const resolveDirectPayConfig = (env = process.env, dbSettings, options) => {
+    const dp = dbSettings?.payments?.platformDirect || {};
+    const routingMode = trim(dbSettings?.payments?.gatewayRoutingMode || "SINGLE_PRIMARY").toUpperCase();
+    const primaryGateway = trim(dbSettings?.payments?.primaryGateway || "DUITKU").toUpperCase();
+    const rawEnabled = toBool(dp.enabled ?? dbSettings?.payments?.platformDirectEnabled, false);
+    const channels = sanitizeDirectPayChannels(dp.channels);
+    const usableChannels = channels.filter(isDirectChannelUsable);
+    const allowedByRouting = Boolean(options?.bypassRouting) ||
+        routingMode !== "SINGLE_PRIMARY" ||
+        primaryGateway === "PLATFORM_DIRECT";
+    const bridgeApiKey = trim(dp.bridgeApiKey) || trim(env.DIRECT_PAY_BRIDGE_API_KEY);
+    const bridgeWebhookSecret = trim(dp.bridgeWebhookSecret) || trim(env.DIRECT_PAY_BRIDGE_WEBHOOK_SECRET);
+    const bridgeEnabled = toBool(dp.bridgeEnabled, false) && Boolean(bridgeWebhookSecret);
+    const uniqueCodeMin = toInt(dp.uniqueCodeMin, 1, 1, 900);
+    const uniqueCodeMax = toInt(dp.uniqueCodeMax, 999, Math.max(uniqueCodeMin, 10), 9999);
+    return {
+        enabled: rawEnabled && allowedByRouting && usableChannels.length > 0,
+        webhookEnabled: Boolean(bridgeWebhookSecret),
+        uniqueCodeEnabled: toBool(dp.uniqueCodeEnabled, true),
+        uniqueCodeMin,
+        uniqueCodeMax,
+        expiryMinutes: toInt(dp.expiryMinutes, 60, 10, 1440),
+        allowManualProofFallback: toBool(dp.allowManualProofFallback, true),
+        bridgeEnabled,
+        bridgeApiKey,
+        bridgeWebhookSecret,
+        channels,
+    };
+};
+export const toPublicDirectPayChannel = (ch) => ({
+    id: ch.id,
+    type: ch.type,
+    code: ch.code,
+    label: ch.label,
+    mark: ch.mark,
+    tone: ch.tone,
+    category: ch.type === "QRIS"
+        ? "QRIS Dinamis"
+        : ch.type === "EWALLET"
+            ? "E-Wallet Langsung"
+            : "Transfer Bank Langsung",
+    hasDynamicQris: ch.type === "QRIS" && Boolean(ch.qrisStaticPayload),
+    accountName: ch.accountName || ch.merchantName || "",
+});

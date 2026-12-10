@@ -1,6 +1,6 @@
 import { DataTypes, Model, Optional, Sequelize } from "sequelize";
 
-export type OrderPaymentAttemptProvider = "DUITKU" | "IPAYMU";
+export type OrderPaymentAttemptProvider = "DUITKU" | "IPAYMU" | "PLATFORM_DIRECT";
 export type OrderPaymentAttemptStatus =
   | "CREATED"
   | "PENDING"
@@ -146,6 +146,12 @@ export class OrderPaymentAttempt
         as: "resolvedIpaymuCallbackInboxRows",
       });
     }
+    if (models.DirectPaymentSession) {
+      OrderPaymentAttempt.hasMany(models.DirectPaymentSession, {
+        foreignKey: { name: "paymentAttemptId", field: "payment_attempt_id" },
+        as: "directPaymentSessions",
+      });
+    }
     OrderPaymentAttempt.hasMany(models.OrderPaymentAttemptEvent, {
       foreignKey: { name: "paymentAttemptId", field: "payment_attempt_id" },
       as: "events",
@@ -174,7 +180,7 @@ export class OrderPaymentAttempt
           },
         },
         provider: {
-          type: DataTypes.ENUM("DUITKU", "IPAYMU"),
+          type: DataTypes.ENUM("DUITKU", "IPAYMU", "PLATFORM_DIRECT"),
           allowNull: false,
           defaultValue: "DUITKU",
         },

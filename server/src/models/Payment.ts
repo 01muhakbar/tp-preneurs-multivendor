@@ -5,8 +5,15 @@ export interface PaymentAttributes {
   suborderId: number;
   storeId: number;
   storePaymentProfileId?: number | null;
-  paymentChannel: "QRIS" | "DUITKU" | "IPAYMU";
-  paymentType: "QRIS_STATIC" | "DUITKU_POP" | "IPAYMU_REDIRECT" | "IPAYMU_DIRECT";
+  paymentChannel: "QRIS" | "DUITKU" | "IPAYMU" | "PLATFORM_DIRECT";
+  paymentType:
+    | "QRIS_STATIC"
+    | "DUITKU_POP"
+    | "IPAYMU_REDIRECT"
+    | "IPAYMU_DIRECT"
+    | "DIRECT_QRIS_DYNAMIC"
+    | "DIRECT_BANK_TRANSFER"
+    | "DIRECT_EWALLET";
   externalReference?: string | null;
   internalReference: string;
   amount: number;
@@ -52,8 +59,15 @@ export class Payment
   declare suborderId: number;
   declare storeId: number;
   declare storePaymentProfileId?: number | null;
-  declare paymentChannel: "QRIS" | "DUITKU" | "IPAYMU";
-  declare paymentType: "QRIS_STATIC" | "DUITKU_POP" | "IPAYMU_REDIRECT" | "IPAYMU_DIRECT";
+  declare paymentChannel: "QRIS" | "DUITKU" | "IPAYMU" | "PLATFORM_DIRECT";
+  declare paymentType:
+    | "QRIS_STATIC"
+    | "DUITKU_POP"
+    | "IPAYMU_REDIRECT"
+    | "IPAYMU_DIRECT"
+    | "DIRECT_QRIS_DYNAMIC"
+    | "DIRECT_BANK_TRANSFER"
+    | "DIRECT_EWALLET";
   declare externalReference?: string | null;
   declare internalReference: string;
   declare amount: number;
@@ -137,13 +151,21 @@ export class Payment
           },
         },
         paymentChannel: {
-          type: DataTypes.ENUM("QRIS", "DUITKU", "IPAYMU"),
+          type: DataTypes.ENUM("QRIS", "DUITKU", "IPAYMU", "PLATFORM_DIRECT"),
           allowNull: false,
           defaultValue: "QRIS",
           field: "payment_channel",
         },
         paymentType: {
-          type: DataTypes.ENUM("QRIS_STATIC", "DUITKU_POP", "IPAYMU_REDIRECT", "IPAYMU_DIRECT"),
+          type: DataTypes.ENUM(
+            "QRIS_STATIC",
+            "DUITKU_POP",
+            "IPAYMU_REDIRECT",
+            "IPAYMU_DIRECT",
+            "DIRECT_QRIS_DYNAMIC",
+            "DIRECT_BANK_TRANSFER",
+            "DIRECT_EWALLET"
+          ),
           allowNull: false,
           defaultValue: "QRIS_STATIC",
           field: "payment_type",

@@ -44,6 +44,11 @@ import {
   parseIpaymuCompoundChannelCode,
 } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
 import {
+  resolveDirectPayConfig,
+  isDirectChannelUsable,
+} from "../services/directPay/directPayConfig.service.js";
+import { createPlatformDirectPaymentSession } from "../services/directPay/directPaySession.service.js";
+import {
   buildDuitkuCreateInvoiceRequest,
   normalizeDuitkuCreateInvoiceResponse,
 } from "../services/duitku/duitkuClient.service.js";
@@ -226,10 +231,11 @@ const createMultiStoreSchema = z.object({
     .max(20)
     .optional()
     .nullable(),
-  paymentMethod: z.enum(["DUITKU", "IPAYMU", "QRIS"]).optional().nullable(),
+  paymentMethod: z.enum(["DUITKU", "IPAYMU", "PLATFORM_DIRECT", "QRIS"]).optional().nullable(),
   duitkuPaymentMethod: z.string().trim().max(20).optional().nullable(),
   ipaymuPaymentMethod: z.string().trim().max(32).optional().nullable(),
   ipaymuPaymentChannel: z.string().trim().max(32).optional().nullable(),
+  directChannelId: z.string().trim().max(64).optional().nullable(),
 });
 
 const SHIPPING_REQUIRED_FIELDS = [
@@ -2975,7 +2981,10 @@ router.post("/preview", checkoutPreviewRateLimit, async (req, res) => {
     const dbSettings = await getPersistedStoreSettings();
     const duitkuPreviewConfig = resolveDuitkuConfig(process.env, dbSettings);
     const ipaymuPreviewConfig = resolveIpaymuConfig(process.env, dbSettings);
-    const isDuitkuEnabled = Boolean(duitkuPreviewConfig.enabled || ipaymuPreviewConfig.enabled);
+    const directPayPreviewConfig = resolveDirectPayConfig(process.env, dbSettings);
+    const isDuitkuEnabled = Boolean(
+      duitkuPreviewConfig.enabled || ipaymuPreviewConfig.enabled || directPayPreviewConfig.enabled
+    );
     const platformGovernance = await resolvePlatformShippingGovernance();
     const destination = parsed.data.destination || {
       city: parsed.data.city || null,
@@ -3031,19 +3040,41 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
 
     const isDuitkuRequested = parsed.data.paymentMethod === "DUITKU";
     const isIpaymuRequested = parsed.data.paymentMethod === "IPAYMU";
-    const isPlatformGatewayRequested = isDuitkuRequested || isIpaymuRequested;
+    const isPlatformDirectRequested = parsed.data.paymentMethod === "PLATFORM_DIRECT";
+    const isPlatformGatewayRequested =
+      isDuitkuRequested || isIpaymuRequested || isPlatformDirectRequested;
 
-    if (isDuitkuRequested && (parsed.data.ipaymuPaymentChannel || parsed.data.ipaymuPaymentMethod)) {
+    if (
+      isDuitkuRequested &&
+      (parsed.data.ipaymuPaymentChannel ||
+        parsed.data.ipaymuPaymentMethod ||
+        parsed.data.directChannelId)
+    ) {
       return res.status(400).json({
         success: false,
         message: "Conflicting payment channel parameters for Duitku checkout.",
         code: "PAYMENT_GATEWAY_CONFLICT",
       });
     }
-    if (isIpaymuRequested && parsed.data.duitkuPaymentMethod) {
+    if (
+      isIpaymuRequested &&
+      (parsed.data.duitkuPaymentMethod || parsed.data.directChannelId)
+    ) {
       return res.status(400).json({
         success: false,
         message: "Conflicting payment channel parameters for iPaymu checkout.",
+        code: "PAYMENT_GATEWAY_CONFLICT",
+      });
+    }
+    if (
+      isPlatformDirectRequested &&
+      (parsed.data.duitkuPaymentMethod ||
+        parsed.data.ipaymuPaymentChannel ||
+        parsed.data.ipaymuPaymentMethod)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Conflicting payment channel parameters for Platform Direct Pay checkout.",
         code: "PAYMENT_GATEWAY_CONFLICT",
       });
     }
@@ -3053,6 +3084,8 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
     let ipaymuConfig: any = null;
     let ipaymuPaymentMethod: string | null = null;
     let ipaymuPaymentChannel: string | null = null;
+    let directPayConfig: ReturnType<typeof resolveDirectPayConfig> | null = null;
+    let selectedDirectChannel: any = null;
 
     if (isPlatformGatewayRequested) {
       const dbSettings = await getPersistedStoreSettings();
@@ -3097,6 +3130,30 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         } else {
           ipaymuPaymentMethod = normalizeIpaymuMethod(rawMethod);
           ipaymuPaymentChannel = normalizeIpaymuChannel(rawChannel);
+        }
+      }
+
+      if (isPlatformDirectRequested) {
+        directPayConfig = resolveDirectPayConfig(syntheticEnv, dbSettings);
+        if (!directPayConfig.enabled) {
+          return res.status(400).json({
+            success: false,
+            message:
+              "Platform Direct Pay is currently disabled or not selected as active checkout rail.",
+            code: "PLATFORM_DIRECT_DISABLED",
+          });
+        }
+        const requestedChannelId = String(parsed.data.directChannelId || "").trim();
+        const usableChannels = directPayConfig.channels.filter(isDirectChannelUsable);
+        selectedDirectChannel = requestedChannelId
+          ? usableChannels.find((ch) => ch.id === requestedChannelId) || null
+          : usableChannels[0] || null;
+        if (!selectedDirectChannel) {
+          return res.status(400).json({
+            success: false,
+            message: "Selected Platform Direct Pay channel is unavailable or not configured.",
+            code: "DIRECT_CHANNEL_INVALID",
+          });
         }
       }
     }
@@ -3295,7 +3352,8 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
           isDuitkuEnabled:
             isPlatformGatewayRequested ||
             Boolean(duitkuConfig?.enabled) ||
-            Boolean(ipaymuConfig?.enabled),
+            Boolean(ipaymuConfig?.enabled) ||
+            Boolean(directPayConfig?.enabled),
           destination: {
             city: shippingDetails?.city || null,
             province: shippingDetails?.province || null,
@@ -3525,7 +3583,13 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
           customerPhone: resolvedCustomer.phone,
           customerAddress: resolvedCustomer.address,
           customerNotes: resolvedCustomer.notes,
-          paymentMethod: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS",
+          paymentMethod: isPlatformDirectRequested
+            ? "PLATFORM_DIRECT"
+            : isIpaymuRequested
+              ? "IPAYMU"
+              : isDuitkuRequested
+                ? "DUITKU"
+                : "QRIS",
           totalAmount: discountedGrandTotal,
           couponCode:
             appliedCouponQuote?.code ||
@@ -3544,13 +3608,21 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         await OrderCollectionClaim.create(
           {
             orderId: parentOrder.id,
-            rail: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU_POP" : "QRIS_STATIC",
+            rail: isPlatformDirectRequested
+              ? "PLATFORM_DIRECT"
+              : isIpaymuRequested
+                ? "IPAYMU"
+                : isDuitkuRequested
+                  ? "DUITKU_POP"
+                  : "QRIS_STATIC",
             claimState: "CLAIMED",
-            claimSource: isIpaymuRequested
-              ? "IPAYMU_CREATE_PAYMENT"
-              : isDuitkuRequested
-                ? "DUITKU_CREATE_INVOICE"
-                : "QRIS_FALLBACK",
+            claimSource: isPlatformDirectRequested
+              ? "PLATFORM_DIRECT_SESSION"
+              : isIpaymuRequested
+                ? "IPAYMU_CREATE_PAYMENT"
+                : isDuitkuRequested
+                  ? "DUITKU_CREATE_INVOICE"
+                  : "QRIS_FALLBACK",
           },
           { transaction: tx }
         );
@@ -3619,7 +3691,13 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             shippingAmount: group.shippingAmount,
             serviceFeeAmount: 0,
             totalAmount: discountedGroupTotal,
-            paymentMethod: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS",
+            paymentMethod: isPlatformDirectRequested
+              ? "PLATFORM_DIRECT"
+              : isIpaymuRequested
+                ? "IPAYMU"
+                : isDuitkuRequested
+                  ? "DUITKU"
+                  : "QRIS",
             paymentStatus: "UNPAID",
             fulfillmentStatus: "UNFULFILLED",
             expiresAt,
@@ -3667,12 +3745,24 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             suborderId: suborder.id,
             storeId: group.storeId,
             storePaymentProfileId: paymentProfile?.id ? Number(paymentProfile.id) : null,
-            paymentChannel: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS",
-            paymentType: isIpaymuRequested
-              ? "IPAYMU_REDIRECT"
-              : isDuitkuRequested
-                ? "DUITKU_POP"
-                : "QRIS_STATIC",
+            paymentChannel: isPlatformDirectRequested
+              ? "PLATFORM_DIRECT"
+              : isIpaymuRequested
+                ? "IPAYMU"
+                : isDuitkuRequested
+                  ? "DUITKU"
+                  : "QRIS",
+            paymentType: isPlatformDirectRequested
+              ? selectedDirectChannel?.type === "BANK"
+                ? "DIRECT_BANK_TRANSFER"
+                : selectedDirectChannel?.type === "EWALLET"
+                  ? "DIRECT_EWALLET"
+                  : "DIRECT_QRIS_DYNAMIC"
+              : isIpaymuRequested
+                ? "IPAYMU_REDIRECT"
+                : isDuitkuRequested
+                  ? "DUITKU_POP"
+                  : "QRIS_STATIC",
             internalReference: buildInternalPaymentReference(suborderNumber),
             amount: discountedGroupTotal,
             qrImageUrl: String(paymentProfile?.qrisImageUrl || ""),
@@ -3766,6 +3856,7 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
       );
 
       let paymentUrl: string | null = null;
+      let directSessionSummary: Record<string, any> | null = null;
       if (isDuitkuRequested && duitkuConfig) {
         try {
           const orderExpiryMinutes = resolveOrderExpiryMinutes();
@@ -4009,6 +4100,47 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
           }
           throw ipaymuError;
         }
+      } else if (isPlatformDirectRequested && directPayConfig && selectedDirectChannel) {
+        try {
+          const finalPayAmount = Math.max(1, Math.floor(discountedGrandTotal));
+          const createdDirect = await createPlatformDirectPaymentSession({
+            orderId: parentOrder.id,
+            createdByUserId: authUser.id,
+            merchantOrderId: canonicalOrderNo,
+            baseAmount: finalPayAmount,
+            idempotencyKey: idempotentInvoiceNo || invoiceNo,
+            channel: selectedDirectChannel,
+            config: directPayConfig,
+          });
+          const s = createdDirect.session as any;
+          directSessionSummary = {
+            id: Number(s.id),
+            orderId: Number(s.orderId),
+            referenceCode: String(s.referenceCode || ""),
+            channelId: String(s.channelId || ""),
+            channelType: String(s.channelType || "QRIS"),
+            channelLabel: String(s.channelLabel || ""),
+            bankOrProviderCode: String(s.bankOrProviderCode || ""),
+            accountNumber: s.accountNumber || null,
+            accountName: s.accountName || null,
+            merchantName: s.merchantName || null,
+            baseAmount: Number(s.baseAmount || 0),
+            uniqueCode: Number(s.uniqueCode || 0),
+            payableAmount: Number(s.payableAmount || 0),
+            dynamicQrisPayload: s.dynamicQrisPayload || null,
+            status: String(s.status || "PENDING"),
+            expiresAt: s.expiresAt || null,
+          };
+        } catch (directError: any) {
+          console.error(
+            "[checkout/create-multi-store] Platform Direct Pay session creation failed:",
+            directError
+          );
+          if (!directError.statusCode) {
+            directError.statusCode = 400;
+          }
+          throw directError;
+        }
       }
 
       logOperationalAuditEvent("checkout.create.committed", {
@@ -4042,12 +4174,20 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
               currency: "IDR",
               maximumFractionDigits: 0,
             }).format(Number(suborder.totalAmount || 0));
-            const gatewayDisplay = isIpaymuRequested
-              ? "iPaymu"
-              : isDuitkuRequested
-                ? "Duitku"
-                : "Manual Transfer (QRIS)";
-            const gatewayCode = isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS";
+            const gatewayDisplay = isPlatformDirectRequested
+              ? `Pembayaran Langsung Platform (${selectedDirectChannel?.label || "Direct Pay"})`
+              : isIpaymuRequested
+                ? "iPaymu"
+                : isDuitkuRequested
+                  ? "Duitku"
+                  : "Manual Transfer (QRIS)";
+            const gatewayCode = isPlatformDirectRequested
+              ? "PLATFORM_DIRECT"
+              : isIpaymuRequested
+                ? "IPAYMU"
+                : isDuitkuRequested
+                  ? "DUITKU"
+                  : "QRIS";
             return createSellerNotificationsForStoreRecipients({
               storeId: suborder.storeId,
               type: "SELLER_SUBORDER_CREATED",
@@ -4084,6 +4224,7 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
                 ? serializeIdempotentCheckoutOrder(createdOrder, false)
                 : serializeSplitOrder(createdOrder)),
               paymentUrl,
+              ...(directSessionSummary ? { directSession: directSessionSummary } : {}),
             }
           : {
               orderId: parentOrder.id,
@@ -4095,8 +4236,15 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
               checkoutMode: prepared.checkoutMode,
               paymentStatus: "UNPAID",
               orderStatus: "pending",
-              paymentMethod: isIpaymuRequested ? "IPAYMU" : isDuitkuRequested ? "DUITKU" : "QRIS",
+              paymentMethod: isPlatformDirectRequested
+                ? "PLATFORM_DIRECT"
+                : isIpaymuRequested
+                  ? "IPAYMU"
+                  : isDuitkuRequested
+                    ? "DUITKU"
+                    : "QRIS",
               paymentUrl,
+              ...(directSessionSummary ? { directSession: directSessionSummary } : {}),
               ...(idempotentInvoiceNo
                 ? {
                     idempotency: {

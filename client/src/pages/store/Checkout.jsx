@@ -10,6 +10,7 @@ import { useCart } from "../../hooks/useCart.ts";
 import { useCartStore } from "../../store/cart.store.ts";
 import {
   createMultiStoreCheckoutOrder,
+  fetchDirectPayChannels,
   fetchIpaymuPaymentChannels,
   previewCheckoutByStore,
 } from "../../api/public/storeCheckout.ts";
@@ -55,6 +56,11 @@ const INPUT_CLASS =
   "mt-2 h-12 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm text-slate-900 shadow-[0_1px_1px_rgba(15,23,42,0.03)] focus:border-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-100";
 
 const PAYMENT_OPTIONS = [
+  {
+    id: "platform_direct",
+    title: "Pembayaran Langsung Platform (QRIS Dinamis, Bank & E-Wallet)",
+    Icon: WalletCards,
+  },
   {
     id: "duitku",
     title: "Duitku POP (Virtual Account, E-Wallet, Retail)",
@@ -1423,6 +1429,7 @@ export default function CheckoutPage() {
   const [paymentOptionId, setPaymentOptionId] = useState(PAYMENT_OPTIONS[0].id);
   const [duitkuPaymentMethod, setDuitkuPaymentMethod] = useState(DEFAULT_DUITKU_PAYMENT_METHOD);
   const [ipaymuPaymentChannel, setIpaymuPaymentChannel] = useState("");
+  const [directChannelId, setDirectChannelId] = useState("");
   const [couponCode, setCouponCode] = useState(
     () => location.state?.platformCouponCode || ""
   );
@@ -2037,12 +2044,54 @@ export default function CheckoutPage() {
     : checkoutPreviewStatus.reason === "PREVIEW_ERROR"
       ? "Latest checkout snapshot is unavailable. Totals stay hidden until preview recovers."
       : "Waiting for the latest backend snapshot before showing checkout totals.";
-  const isPlatformGatewaySelected = paymentOptionId === "duitku" || paymentOptionId === "ipaymu";
+  const isPlatformGatewaySelected =
+    paymentOptionId === "duitku" ||
+    paymentOptionId === "ipaymu" ||
+    paymentOptionId === "platform_direct";
   const isPreviewBlockingSubmission =
     previewBlocksPricingActions ||
     (!checkoutPreviewQuery.isError &&
       ((!isPlatformGatewaySelected && previewHasPaymentBlocker) ||
         checkoutPreviewInvalidItems.length > 0));
+
+  const isPlatformDirectEnabledInSettings = useMemo(() => {
+    const availableMethods = Array.isArray(publicStoreSettings?.payments?.methods)
+      ? publicStoreSettings.payments.methods
+      : [];
+    const availableCodes = availableMethods
+      .map((method) => String(method?.code || "").trim().toUpperCase())
+      .filter(Boolean);
+    return (
+      availableCodes.includes("PLATFORM_DIRECT") ||
+      publicStoreSettings?.payments?.platformDirectEnabled === true
+    );
+  }, [publicStoreSettings]);
+
+  const directPayChannelsQuery = useQuery({
+    queryKey: ["direct-pay-channels"],
+    queryFn: fetchDirectPayChannels,
+    enabled: isPlatformDirectEnabledInSettings,
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+
+  const directPayChannels = useMemo(() => {
+    const liveChannels = directPayChannelsQuery.data?.channels;
+    if (Array.isArray(liveChannels) && liveChannels.length > 0) {
+      return liveChannels;
+    }
+    const settingsChannels = publicStoreSettings?.payments?.platformDirectChannels;
+    if (Array.isArray(settingsChannels) && settingsChannels.length > 0) {
+      return settingsChannels;
+    }
+    return [];
+  }, [directPayChannelsQuery.data, publicStoreSettings]);
+
+  const directPayUniqueCodeEnabled = Boolean(
+    directPayChannelsQuery.data?.uniqueCodeEnabled ??
+      publicStoreSettings?.payments?.platformDirectUniqueCodeEnabled ??
+      true
+  );
 
   const isIpaymuEnabledInSettings = useMemo(() => {
     const availableMethods = Array.isArray(publicStoreSettings?.payments?.methods)
@@ -2102,6 +2151,11 @@ export default function CheckoutPage() {
       availableCodes.includes("IPAYMU") ||
       publicStoreSettings?.payments?.ipaymuEnabled === true;
 
+    const isPlatformDirectAvailable =
+      (availableCodes.includes("PLATFORM_DIRECT") ||
+        publicStoreSettings?.payments?.platformDirectEnabled === true) &&
+      directPayChannels.length > 0;
+
     const allStoresManualPaymentReady =
       checkoutPreviewGroups.length > 0 &&
       checkoutPreviewGroups.every((group) => group?.paymentAvailable === true);
@@ -2110,10 +2164,12 @@ export default function CheckoutPage() {
       availableCodes.length > 0 ||
       typeof publicStoreSettings?.payments?.manualTransferEnabled === "boolean";
     const isManualTransferAvailable =
+      !isPlatformDirectAvailable &&
       (hasManualTransferAvailabilitySignal
         ? availableCodes.includes("MANUAL_QRIS") ||
           publicStoreSettings?.payments?.manualTransferEnabled === true
-        : true) && allStoresManualPaymentReady;
+        : true) &&
+      allStoresManualPaymentReady;
 
     const primaryGateway = String(
       publicStoreSettings?.payments?.primaryGateway || "DUITKU"
@@ -2122,6 +2178,7 @@ export default function CheckoutPage() {
       .toUpperCase();
 
     const filtered = PAYMENT_OPTIONS.filter((option) => {
+      if (option.id === "platform_direct") return isPlatformDirectAvailable;
       if (option.id === "duitku") return isDuitkuAvailable;
       if (option.id === "ipaymu") return isIpaymuAvailable;
       if (option.id === "qris") return isManualTransferAvailable;
@@ -2131,15 +2188,21 @@ export default function CheckoutPage() {
     // Order automatic gateways so the configured Primary Gateway appears first
     return filtered.sort((a, b) => {
       const rank = (id) => {
-        if (id === "qris") return 30;
-        if (primaryGateway === "IPAYMU") {
-          return id === "ipaymu" ? 10 : 20;
+        if (id === "qris") return 40;
+        if (primaryGateway === "PLATFORM_DIRECT") {
+          if (id === "platform_direct") return 10;
+          return id === "duitku" ? 20 : 30;
         }
-        return id === "duitku" ? 10 : 20;
+        if (primaryGateway === "IPAYMU") {
+          if (id === "ipaymu") return 10;
+          return id === "duitku" ? 20 : 30;
+        }
+        if (id === "duitku") return 10;
+        return id === "ipaymu" ? 20 : 30;
       };
       return rank(a.id) - rank(b.id);
     });
-  }, [checkoutPreviewGroups, publicStoreSettings]);
+  }, [checkoutPreviewGroups, publicStoreSettings, directPayChannels]);
   const paymentMethodNotice = previewHasPaymentBlocker
     ? previewPaymentBlockerMessage ||
       "Payment is unavailable until every store has an active approved payment setup."
@@ -2155,6 +2218,9 @@ export default function CheckoutPage() {
     }
     if (nextId !== "ipaymu") {
       setIpaymuPaymentChannel("");
+    }
+    if (nextId !== "platform_direct") {
+      setDirectChannelId("");
     }
     setError((prev) =>
       prev && (prev.includes("saluran pembayaran") || prev.includes("payment channel")) ? "" : prev
@@ -2177,12 +2243,18 @@ export default function CheckoutPage() {
     ipaymuCheckoutMode === "hosted_redirect" ||
     ipaymuPaymentChannels.some((option) => option.code === ipaymuPaymentChannel);
 
-  const hasPaymentChannelSelection = hasDuitkuChannelSelection && hasIpaymuChannelSelection;
+  const hasDirectChannelSelection =
+    paymentOptionId !== "platform_direct" ||
+    directPayChannels.some((channel) => channel.id === directChannelId);
+
+  const hasPaymentChannelSelection =
+    hasDuitkuChannelSelection && hasIpaymuChannelSelection && hasDirectChannelSelection;
 
   const hasPaymentSelected = Boolean(
     paymentOptionId &&
       hasDuitkuChannelSelection &&
-      hasIpaymuChannelSelection
+      hasIpaymuChannelSelection &&
+      hasDirectChannelSelection
   );
 
   const hasAddressSelected = Boolean(
@@ -2199,6 +2271,13 @@ export default function CheckoutPage() {
 
   const handleSelectIpaymuPaymentChannel = (code) => {
     setIpaymuPaymentChannel(code);
+    if (error && (error.includes("saluran pembayaran") || error.includes("payment channel"))) {
+      setError("");
+    }
+  };
+
+  const handleSelectDirectChannel = (id) => {
+    setDirectChannelId(id);
     if (error && (error.includes("saluran pembayaran") || error.includes("payment channel"))) {
       setError("");
     }
@@ -3099,11 +3178,13 @@ export default function CheckoutPage() {
         useDefaultShipping,
         shippingDetails: useDefaultShipping ? undefined : shippingDetailsPayload,
         paymentMethod:
-          paymentOptionId === "ipaymu"
-            ? "IPAYMU"
-            : paymentOptionId === "duitku"
-              ? "DUITKU"
-              : "QRIS",
+          paymentOptionId === "platform_direct"
+            ? "PLATFORM_DIRECT"
+            : paymentOptionId === "ipaymu"
+              ? "IPAYMU"
+              : paymentOptionId === "duitku"
+                ? "DUITKU"
+                : "QRIS",
         duitkuPaymentMethod: paymentOptionId === "duitku" ? duitkuPaymentMethod : undefined,
         ipaymuPaymentMethod:
           paymentOptionId === "ipaymu" && selectedIpaymuChannelObj?.paymentMethod
@@ -3112,6 +3193,10 @@ export default function CheckoutPage() {
         ipaymuPaymentChannel:
           paymentOptionId === "ipaymu" && ipaymuPaymentChannel
             ? selectedIpaymuChannelObj?.paymentChannel || ipaymuPaymentChannel
+            : undefined,
+        directChannelId:
+          paymentOptionId === "platform_direct" && directChannelId
+            ? directChannelId
             : undefined,
       };
       const checkoutRequestSignature = JSON.stringify({
@@ -3142,6 +3227,7 @@ export default function CheckoutPage() {
         duitkuPaymentMethod: submitPayload.duitkuPaymentMethod || null,
         ipaymuPaymentMethod: submitPayload.ipaymuPaymentMethod || null,
         ipaymuPaymentChannel: submitPayload.ipaymuPaymentChannel || null,
+        directChannelId: submitPayload.directChannelId || null,
       });
       const checkoutRequestKey = getCheckoutRequestKeyForSignature(checkoutRequestSignature);
       void preloadAccountPaymentRoute();
@@ -3184,6 +3270,9 @@ export default function CheckoutPage() {
       if (resolvedOrderRef) {
         paymentParams.set("ref", resolvedOrderRef);
       }
+      if (paymentOptionId === "platform_direct") {
+        paymentParams.set("directPay", "1");
+      }
       const fallbackPaymentUrl = `/user/my-orders/${resolvedOrderId}/payment?${paymentParams.toString()}`;
       const nextPaymentUrl = result?.paymentUrl ? result.paymentUrl : fallbackPaymentUrl;
       const orderInfo = {
@@ -3193,26 +3282,42 @@ export default function CheckoutPage() {
         compactOrderNo: canonicalOrderNumber,
         amount: Number(result?.amount || result?.total || total || 0),
         provider:
-          paymentOptionId === "ipaymu"
-            ? "IPAYMU"
-            : paymentOptionId === "duitku"
-              ? "DUITKU"
-              : "QRIS",
+          paymentOptionId === "platform_direct"
+            ? "PLATFORM_DIRECT"
+            : paymentOptionId === "ipaymu"
+              ? "IPAYMU"
+              : paymentOptionId === "duitku"
+                ? "DUITKU"
+                : "QRIS",
         paymentMethod: duitkuPaymentMethod,
         ipaymuChannel: ipaymuPaymentChannel,
+        directChannelId,
         paymentUrl: nextPaymentUrl,
         createdAt: result?.createdAt || new Date(),
       };
-      setCreatedOrderInfo(orderInfo);
-      setPaymentRedirectUrl(nextPaymentUrl);
       clearCheckoutRequestKeyForSignature(checkoutRequestSignature);
       clearCart();
       queryClient.setQueryData(["account", "order", "payment", resolvedOrderId], response);
+      if (result?.directSession) {
+        queryClient.setQueryData(["account", "order", "direct-session", resolvedOrderId], {
+          orderId: Number(resolvedOrderId),
+          orderPaymentStatus: "UNPAID",
+          allowManualProofFallback: true,
+          session: result.directSession,
+        });
+      }
       void queryClient
         .invalidateQueries({
           queryKey: ["account", "orders", "my"],
         })
         .catch(() => {});
+
+      if (paymentOptionId === "platform_direct" && !result?.paymentUrl) {
+        navigate(fallbackPaymentUrl, { replace: true });
+      } else {
+        setCreatedOrderInfo(orderInfo);
+        setPaymentRedirectUrl(nextPaymentUrl);
+      }
     } catch (err) {
       const data = err?.response?.data;
       const serverMessage =
@@ -3333,6 +3438,11 @@ export default function CheckoutPage() {
           ipaymuPaymentChannels,
           ipaymuCheckoutMode,
           ipaymuChannelsLoading: ipaymuChannelsQuery.isLoading,
+          directChannelId,
+          setDirectChannelId: handleSelectDirectChannel,
+          directPayChannels,
+          directPayUniqueCodeEnabled,
+          directPayChannelsLoading: directPayChannelsQuery.isLoading,
         }}
         options={{
           provinces: provinceOptions,

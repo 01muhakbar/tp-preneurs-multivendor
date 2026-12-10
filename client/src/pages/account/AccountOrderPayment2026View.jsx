@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import QRCode from "qrcode";
 import {
   ArrowLeft,
+  Building2,
   CalendarDays,
   Check,
   ChevronRight,
@@ -10,6 +12,7 @@ import {
   Expand,
   QrCode,
   ReceiptText,
+  RefreshCw,
   ShieldCheck,
   Store,
   UsersRound,
@@ -19,6 +22,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { resolveAssetUrl } from "../../lib/assetUrl.js";
+import { formatCurrency } from "../../utils/format.js";
 import "./account-order-payment-2026.css";
 
 const qrTypeLabel = (value) =>
@@ -283,12 +287,422 @@ function StateMessage({ title, message, LinkComponent, t }) {
   );
 }
 
-export default function AccountOrderPayment2026View({ payment, isLoading, error, status, isSubmitting = false, LinkComponent = "a", onSelectDestination, onCopyAmount, onCopyReference, onSaveQr, onConfirmTransfer, onCancelPayment }) {
+function formatCountdownMs(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return "00:00";
+  const totalSec = Math.floor(ms / 1000);
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return hours > 0 ? `${pad(hours)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+function DirectPayCard({
+  directSession,
+  payment,
+  allowManualProofFallback,
+  now,
+  isSubmitting,
+  onCopyAmount,
+  onCopyReference,
+  onCopyText,
+  onConfirmTransfer,
+  onCancelPayment,
+  t,
+}) {
+  const [dynamicQrDataUrl, setDynamicQrDataUrl] = useState("");
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+
+  const isQris = String(directSession?.channelType || "").toUpperCase() === "QRIS";
+  const dynamicPayload = String(directSession?.dynamicQrisPayload || "").trim();
+  const staticQrUrl = directSession?.staticQrImageUrl
+    ? resolveAssetUrl(directSession.staticQrImageUrl)
+    : "";
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isQris || !dynamicPayload) {
+      setDynamicQrDataUrl("");
+      return undefined;
+    }
+    QRCode.toDataURL(dynamicPayload, {
+      width: 520,
+      margin: 2,
+      color: { dark: "#0f172a", light: "#ffffff" },
+    })
+      .then((url) => {
+        if (!cancelled) setDynamicQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setDynamicQrDataUrl("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isQris, dynamicPayload]);
+
+  const effectiveQrUrl = dynamicQrDataUrl || staticQrUrl;
+  const payableAmount = Number(directSession?.payableAmount || payment?.amount || 0);
+  const baseAmount = Number(directSession?.baseAmount || payableAmount);
+  const uniqueCode = Number(directSession?.uniqueCode || 0);
+  const formattedFull = formatCurrency(payableAmount);
+  const amountDigits = useMemo(() => {
+    if (uniqueCode <= 0) return { head: formattedFull, tail: "" };
+    const plain = String(Math.round(payableAmount));
+    if (plain.length <= 3) return { head: formattedFull, tail: "" };
+    // Highlight the last 3 digits in the formatted IDR string (e.g. "Rp 28." + "147")
+    const tail = formattedFull.slice(-3);
+    const head = formattedFull.slice(0, -3);
+    return { head, tail };
+  }, [formattedFull, payableAmount, uniqueCode]);
+
+  const expiresMs = directSession?.expiresAt ? new Date(directSession.expiresAt).getTime() : 0;
+  const remainingMs = expiresMs ? Math.max(0, expiresMs - (now || Date.now())) : 0;
+  const isExpired =
+    String(directSession?.status || "").toUpperCase() === "EXPIRED" ||
+    (expiresMs > 0 && remainingMs <= 0);
+  const isPaid = String(directSession?.status || "").toUpperCase() === "PAID";
+
+  const handleDownloadDirectQr = () => {
+    if (!effectiveQrUrl) return;
+    const link = document.createElement("a");
+    link.href = effectiveQrUrl;
+    link.download = `${directSession?.referenceCode || payment?.reference || "qris-dinamis"}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  return (
+    <article className="tp-payment-qr-card" style={{ borderColor: "rgba(16, 185, 129, 0.35)" }}>
+      <div className="tp-payment-qr-card__heading">
+        <div>
+          <h2>
+            {isQris
+              ? "Pembayaran Langsung — QRIS Dinamis"
+              : `Pembayaran Langsung — ${directSession?.channelLabel || "Transfer Platform"}`}
+          </h2>
+          <p>
+            {isQris
+              ? "Scan QRIS Dinamis di bawah ini dengan aplikasi bank atau e-wallet Anda. Nominal sudah terkunci otomatis."
+              : "Transfer tepat sesuai nominal hingga 3 digit terakhir agar pembayaran terdeteksi & lunas otomatis."}
+          </p>
+        </div>
+        <span style={{ background: "rgba(16,185,129,0.16)", color: "#34d399", border: "1px solid rgba(16,185,129,0.35)" }}>
+          0% Biaya Admin
+        </span>
+      </div>
+
+      {/* Live Auto-Detect Banner */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          flexWrap: "wrap",
+          padding: "10px 14px",
+          borderRadius: "12px",
+          marginBottom: "16px",
+          background: isPaid
+            ? "rgba(16, 185, 129, 0.14)"
+            : isExpired
+              ? "rgba(244, 63, 94, 0.12)"
+              : "rgba(14, 165, 233, 0.10)",
+          border: isPaid
+            ? "1px solid rgba(16, 185, 129, 0.35)"
+            : isExpired
+              ? "1px solid rgba(244, 63, 94, 0.35)"
+              : "1px solid rgba(56, 189, 248, 0.28)",
+          fontSize: "12.5px",
+        }}
+      >
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontWeight: 600 }}>
+          <RefreshCw
+            size={14}
+            className={!isPaid && !isExpired ? "animate-spin" : ""}
+            style={{ color: isPaid ? "#34d399" : isExpired ? "#fb7185" : "#38bdf8" }}
+          />
+          {isPaid
+            ? "Pembayaran diterima! Mengalihkan ke detail pesanan..."
+            : isExpired
+              ? "Batas waktu sesi pembayaran telah berakhir."
+              : "Menunggu pembayaran masuk (cek otomatis aktif setiap 4 detik)..."}
+        </span>
+        {!isPaid && expiresMs > 0 ? (
+          <strong
+            style={{
+              fontFamily: "monospace",
+              fontSize: "13px",
+              color: remainingMs < 5 * 60 * 1000 ? "#fb7185" : "#f8fafc",
+            }}
+          >
+            Sisa waktu: {formatCountdownMs(remainingMs)}
+          </strong>
+        ) : null}
+      </div>
+
+      <div className="tp-payment-qr-card__body">
+        {isQris ? (
+          <button
+            type="button"
+            className="tp-payment-qr-card__preview"
+            disabled={!effectiveQrUrl}
+            onClick={() => setQrModalOpen(true)}
+            aria-label="Perbesar QRIS Dinamis"
+          >
+            {effectiveQrUrl ? (
+              <img
+                src={effectiveQrUrl}
+                alt={`QRIS Dinamis ${directSession?.merchantName || directSession?.channelLabel || ""}`}
+              />
+            ) : (
+              <span>
+                <QrCode aria-hidden="true" />
+                Menyiapkan QRIS Dinamis...
+              </span>
+            )}
+            {effectiveQrUrl ? (
+              <em>
+                <Expand aria-hidden="true" />
+                Perbesar QRIS
+              </em>
+            ) : null}
+          </button>
+        ) : (
+          <div
+            className="tp-payment-hosted-card__icon"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              padding: "20px",
+              borderRadius: "16px",
+              background: "rgba(15, 23, 42, 0.55)",
+              border: "1px solid rgba(148, 163, 184, 0.2)",
+              minHeight: "180px",
+            }}
+          >
+            <Building2 size={38} style={{ color: "#34d399" }} />
+            <strong style={{ fontSize: "15px", letterSpacing: "0.04em" }}>
+              {directSession?.bankOrProviderCode || directSession?.channelType}
+            </strong>
+            <span style={{ fontSize: "12px", opacity: 0.8, textAlign: "center" }}>
+              {directSession?.channelLabel}
+            </span>
+          </div>
+        )}
+
+        <dl className="tp-payment-qr-card__details">
+          <div>
+            <dt>Nominal Transfer Persis {uniqueCode > 0 ? "(Termasuk Kode Unik)" : ""}</dt>
+            <dd className="is-amount" style={{ display: "flex", alignItems: "baseline", gap: "1px", flexWrap: "wrap" }}>
+              <span>{amountDigits.head}</span>
+              {amountDigits.tail ? (
+                <span
+                  style={{
+                    background: "rgba(245, 158, 11, 0.22)",
+                    color: "#fbbf24",
+                    padding: "0 5px",
+                    borderRadius: "6px",
+                    border: "1px solid rgba(245, 158, 11, 0.45)",
+                  }}
+                >
+                  {amountDigits.tail}
+                </span>
+              ) : null}
+            </dd>
+            {uniqueCode > 0 ? (
+              <small>
+                Subtotal {formatCurrency(baseAmount)} + Kode Unik +{formatCurrency(uniqueCode)} (wajib transfer persis)
+              </small>
+            ) : null}
+          </div>
+
+          {!isQris && directSession?.accountNumber ? (
+            <div>
+              <dt>Nomor Rekening / Tujuan</dt>
+              <dd style={{ fontFamily: "monospace", fontSize: "16px", fontWeight: 800 }}>
+                {directSession.accountNumber}
+              </dd>
+              <button
+                type="button"
+                onClick={() => onCopyText?.(directSession.accountNumber, "Nomor rekening")}
+                aria-label="Salin nomor rekening"
+              >
+                <Copy aria-hidden="true" />
+              </button>
+              {directSession?.accountName ? (
+                <small>Atas Nama: {directSession.accountName}</small>
+              ) : null}
+            </div>
+          ) : (
+            <div>
+              <dt>Merchant / Penerima</dt>
+              <dd>{directSession?.merchantName || directSession?.channelLabel || "Platform Official"}</dd>
+              <small>{directSession?.accountName || "QRIS Resmi Platform"}</small>
+            </div>
+          )}
+
+          <div>
+            <dt>Kanal Pembayaran</dt>
+            <dd>{directSession?.channelLabel || directSession?.bankOrProviderCode}</dd>
+            <small>{isQris ? "Nominal terkunci otomatis (EMVCo Dynamic QRIS)" : "Transfer Langsung ke Rekening Platform"}</small>
+          </div>
+
+          <div>
+            <dt>Kode Referensi Sesi</dt>
+            <dd title={directSession?.referenceCode}>{directSession?.referenceCode || payment?.paymentReference}</dd>
+            <button type="button" onClick={onCopyReference} aria-label="Salin referensi">
+              <Copy aria-hidden="true" />
+            </button>
+          </div>
+        </dl>
+      </div>
+
+      <div className="tp-payment-qr-card__utilities">
+        <button type="button" onClick={onCopyAmount}>
+          <Copy aria-hidden="true" />
+          Salin Nominal Persis
+        </button>
+        {!isQris && directSession?.accountNumber ? (
+          <button
+            type="button"
+            onClick={() => onCopyText?.(directSession.accountNumber, "Nomor rekening")}
+          >
+            <Copy aria-hidden="true" />
+            Salin No. Rekening
+          </button>
+        ) : null}
+        <button type="button" onClick={onCopyReference}>
+          <Copy aria-hidden="true" />
+          Salin Referensi
+        </button>
+        {isQris && effectiveQrUrl ? (
+          <>
+            <button type="button" onClick={() => setQrModalOpen(true)}>
+              <Expand aria-hidden="true" />
+              Perbesar QRIS
+            </button>
+            <button type="button" onClick={handleDownloadDirectQr}>
+              <Download aria-hidden="true" />
+              Simpan QRIS
+            </button>
+          </>
+        ) : null}
+      </div>
+
+      {(allowManualProofFallback && onConfirmTransfer) || onCancelPayment ? (
+        <div className="tp-payment-qr-card__actions">
+          {allowManualProofFallback && onConfirmTransfer ? (
+            <button
+              type="button"
+              className="is-primary"
+              onClick={onConfirmTransfer}
+              disabled={isSubmitting}
+            >
+              <Check aria-hidden="true" />
+              {isSubmitting ? t("orderPayment.submitting") : "Sudah Bayar? Unggah Bukti Transfer"}
+            </button>
+          ) : null}
+          {onCancelPayment ? (
+            <button
+              type="button"
+              className="is-danger"
+              onClick={onCancelPayment}
+              disabled={isSubmitting}
+            >
+              <X aria-hidden="true" />
+              {t("orderPayment.cancelPayment")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="tp-payment-qr-card__notice">
+        <ShieldCheck aria-hidden="true" />
+        <span>
+          {directSession?.instructionText ||
+            "Pastikan Anda mentransfer persis sesuai nominal (termasuk 3 digit kode unik) agar sistem dapat mengonfirmasi pesanan secara otomatis."}
+        </span>
+      </div>
+
+      {qrModalOpen && effectiveQrUrl ? (
+        <div className="tp-payment-modal" role="presentation" onMouseDown={() => setQrModalOpen(false)}>
+          <section
+            className="tp-payment-modal__panel"
+            role="dialog"
+            aria-modal="true"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <span className="tp-payment-modal__handle" aria-hidden="true" />
+            <button
+              type="button"
+              className="tp-payment-modal__close"
+              onClick={() => setQrModalOpen(false)}
+              aria-label="Tutup QRIS"
+            >
+              <X aria-hidden="true" />
+            </button>
+            <div className="tp-payment-modal__image">
+              <img src={effectiveQrUrl} alt="QRIS Dinamis" />
+            </div>
+            <div className="tp-payment-modal__details">
+              <div>
+                <small>QRIS Dinamis Platform</small>
+                <h2>{directSession?.merchantName || directSession?.channelLabel}</h2>
+                <p>{directSession?.accountName || "Scan dengan M-Banking / E-Wallet"}</p>
+              </div>
+              <dl>
+                <div>
+                  <dt>Nominal Persis</dt>
+                  <dd>{formattedFull}</dd>
+                </div>
+                <div>
+                  <dt>Referensi</dt>
+                  <dd>{directSession?.referenceCode}</dd>
+                </div>
+              </dl>
+              <button type="button" className="tp-payment-modal__copy" onClick={onCopyAmount}>
+                <Copy aria-hidden="true" />
+                Salin Nominal Persis
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+export default function AccountOrderPayment2026View({
+  payment,
+  directSession = null,
+  allowManualProofFallback = true,
+  now = 0,
+  isLoading,
+  error,
+  status,
+  isSubmitting = false,
+  LinkComponent = "a",
+  onSelectDestination,
+  onCopyAmount,
+  onCopyReference,
+  onCopyText,
+  onSaveQr,
+  onConfirmTransfer,
+  onCancelPayment,
+}) {
   const { t } = useTranslation();
   if (isLoading) return <LoadingState />;
   if (error) return <StateMessage LinkComponent={LinkComponent} title={t("orderPayment.unavailableTitle")} message={error?.response?.data?.message || error?.message || t("orderPayment.unavailableDesc")} t={t} />;
   if (!payment) return <StateMessage LinkComponent={LinkComponent} title={t("orderPayment.notFoundTitle")} message={t("orderPayment.notFoundDesc")} t={t} />;
-  const hostedPayment = Boolean(payment?.primaryPayment?.isHostedRedirect || payment?.paymentUrl || payment?.collection?.paymentUrl);
+  const isDirectPlatform = Boolean(directSession || payment?.primaryPayment?.isDirectPlatformPayment);
+  const hostedPayment =
+    !isDirectPlatform &&
+    Boolean(payment?.primaryPayment?.isHostedRedirect || payment?.paymentUrl || payment?.collection?.paymentUrl);
 
   return (
     <section className="tp-payment-2026">
@@ -300,7 +714,7 @@ export default function AccountOrderPayment2026View({ payment, isLoading, error,
       {status?.message ? <div className={`tp-payment-2026__alert is-${status.tone || "slate"}`} role="status">{status.message}</div> : null}
       {payment.warnings?.map((warning) => <div className="tp-payment-2026__alert is-amber" key={warning}>{warning}</div>)}
       <div className="tp-payment-2026__metrics">
-        <SummaryCard icon={ReceiptText} label={t("orderPayment.total")} value={payment.totals.grandTotalDisplay} />
+        <SummaryCard icon={ReceiptText} label={t("orderPayment.total")} value={directSession ? formatCurrency(directSession.payableAmount) : payment.totals.grandTotalDisplay} />
         <SummaryCard icon={CalendarDays} label={t("orderPayment.due")} value={payment.dueAtLabel} />
         <SummaryCard icon={UsersRound} label={t("orderPayment.storeGroups")} value={payment.totals.storeGroups} />
         <SummaryCard icon={CalendarDays} label={t("orderPayment.created")} value={payment.createdAtLabel} />
@@ -311,8 +725,24 @@ export default function AccountOrderPayment2026View({ payment, isLoading, error,
       </section>
       <div className="tp-payment-2026__content-grid">
         <div className="tp-payment-2026__main-column">
-          <StorePayments destinations={payment.destinations} selectedId={payment.primaryPayment?.paymentId} onSelect={onSelectDestination} t={t} />
-          {hostedPayment ? (
+          {!isDirectPlatform ? (
+            <StorePayments destinations={payment.destinations} selectedId={payment.primaryPayment?.paymentId} onSelect={onSelectDestination} t={t} />
+          ) : null}
+          {directSession ? (
+            <DirectPayCard
+              directSession={directSession}
+              payment={payment}
+              allowManualProofFallback={allowManualProofFallback}
+              now={now}
+              isSubmitting={isSubmitting}
+              onCopyAmount={onCopyAmount}
+              onCopyReference={onCopyReference}
+              onCopyText={onCopyText}
+              onConfirmTransfer={onConfirmTransfer}
+              onCancelPayment={onCancelPayment}
+              t={t}
+            />
+          ) : hostedPayment ? (
             <HostedPaymentCard payment={payment} isSubmitting={isSubmitting} onCopyAmount={onCopyAmount} onCopyReference={onCopyReference} onCancelPayment={onCancelPayment} t={t} />
           ) : (
             <QrPaymentCard payment={payment} isSubmitting={isSubmitting} onCopyAmount={onCopyAmount} onCopyReference={onCopyReference} onSaveQr={onSaveQr} onConfirmTransfer={onConfirmTransfer} onCancelPayment={onCancelPayment} t={t} />

@@ -125,6 +125,12 @@ export class Order
       foreignKey: { name: "orderId", field: "order_id" },
       as: "paymentAttempts",
     });
+    if (models.DirectPaymentSession) {
+      Order.hasMany(models.DirectPaymentSession, {
+        foreignKey: { name: "orderId", field: "order_id" },
+        as: "directPaymentSessions",
+      });
+    }
     Order.hasMany(models.Shipment, {
       foreignKey: { name: "orderId", field: "order_id" },
       as: "shipments",

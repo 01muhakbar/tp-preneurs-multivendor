@@ -1298,6 +1298,23 @@ export const testAdminIpaymuConnection = async (payload = {}) => {
   return data?.data ?? data;
 };
 
+export const validateAdminDirectQris = async (qrisStaticPayload) => {
+  const { data } = await adminApi.post("/admin/store/settings/direct-pay/validate-qris", {
+    qrisStaticPayload,
+  });
+  return data?.data ?? data;
+};
+
+export const generateAdminDirectBridgeKeys = async () => {
+  const { data } = await adminApi.post("/admin/store/settings/direct-pay/generate-bridge-keys");
+  return data?.data ?? data;
+};
+
+export const testAdminDirectBridge = async (payload = {}) => {
+  const { data } = await adminApi.post("/admin/store/settings/direct-pay/test-bridge", payload);
+  return data?.data ?? data;
+};
+
 export const fetchAdminMaintenance = async () => {
   const { data } = await adminApi.get("/admin/maintenance");
   return data?.data ?? data;

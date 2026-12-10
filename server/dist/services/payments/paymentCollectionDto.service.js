@@ -29,28 +29,33 @@ export const buildPaymentCollectionDto = (input = {}) => {
     const latestEventWithPaymentCode = latestByDate(events.filter((event) => getAttr(event, "paymentCode")), "lastReceivedAt") ||
         latestByDate(events.filter((event) => getAttr(event, "paymentCode")), "updatedAt");
     const latestProvider = String(getAttr(latestAttempt, "provider") || "").toUpperCase();
-    const isIpaymu = latestProvider === "IPAYMU" ||
-        String(getAttr(claim, "rail") || "").toUpperCase() === "IPAYMU";
+    const claimRailUpper = String(getAttr(claim, "rail") || "").toUpperCase();
+    const isIpaymu = latestProvider === "IPAYMU" || claimRailUpper === "IPAYMU";
+    const isPlatformDirect = latestProvider === "PLATFORM_DIRECT" || claimRailUpper === "PLATFORM_DIRECT";
     const rawPaymentCode = getAttr(latestEventWithPaymentCode, "paymentCode") ||
         getAttr(latestCallback, "paymentCodeRaw") ||
         (getAttr(latestCallback, "viaRaw") && getAttr(latestCallback, "channelRaw")
             ? `${getAttr(latestCallback, "viaRaw")}:${getAttr(latestCallback, "channelRaw")}`
             : getAttr(latestCallback, "channelRaw"));
-    const paymentCode = isIpaymu
+    const paymentCode = isIpaymu || isPlatformDirect
         ? (String(rawPaymentCode || "").trim() || null)
         : normalizeDuitkuPaymentCode(rawPaymentCode);
-    const paymentMethodLabel = isIpaymu
-        ? resolveIpaymuPaymentMethodDisplay({
-            paymentCode,
-            via: getAttr(latestCallback, "viaRaw") || null,
-            channel: getAttr(latestCallback, "channelRaw") || null,
-            fallback: "iPaymu",
-        })
-        : resolveDuitkuPaymentMethodDisplay({
-            paymentMethod: latestProvider ? "DUITKU" : null,
-            paymentCode,
-            fallback: latestProvider ? "Duitku POP" : undefined,
-        });
+    const paymentMethodLabel = isPlatformDirect
+        ? (getAttr(latestAttempt, "providerLastMessage")
+            ? `Direct Pay - ${String(getAttr(latestAttempt, "providerLastMessage"))}`
+            : "Pembayaran Langsung Platform")
+        : isIpaymu
+            ? resolveIpaymuPaymentMethodDisplay({
+                paymentCode,
+                via: getAttr(latestCallback, "viaRaw") || null,
+                channel: getAttr(latestCallback, "channelRaw") || null,
+                fallback: "iPaymu",
+            })
+            : resolveDuitkuPaymentMethodDisplay({
+                paymentMethod: latestProvider ? "DUITKU" : null,
+                paymentCode,
+                fallback: latestProvider ? "Duitku POP" : undefined,
+            });
     const callbackProcessingResult = String(getAttr(latestCallback, "processingResult") || "").toUpperCase();
     const callbackBindingState = String(getAttr(latestCallback, "bindingState") || "").toUpperCase();
     const callbackState = latestCallback
