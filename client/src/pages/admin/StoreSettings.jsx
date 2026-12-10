@@ -22,9 +22,14 @@ import {
   Save,
   ShieldAlert,
   Trash2,
+  Upload,
   Users,
   Wifi,
 } from "lucide-react";
+import {
+  decodeQrisImageFile,
+  renderQrisPayloadToDataUrl,
+} from "../../utils/decodeQrisImage.js";
 import {
   fetchAdminStoreSettings,
   generateAdminDirectBridgeKeys,
@@ -790,19 +795,111 @@ export default function StoreSettingsPage() {
   const directBridgeWebhookUrl = `${originUrl}/api/payments/direct/bridge/webhook`;
   const stripeWebhookUrl = `${originUrl}/api/store/stripe/webhook`;
 
+  const [qrisPreviewByChannel, setQrisPreviewByChannel] = useState({});
+  const [draggingQrisChannelId, setDraggingQrisChannelId] = useState(null);
+
   const validateQrisMutation = useMutation({
-    mutationFn: (payload) => validateAdminDirectQris(payload),
-    onSuccess: (data) => {
+    mutationFn: async ({ channelId, payload, fileName }) => {
+      const data = await validateAdminDirectQris(payload);
+      const dynamicQrDataUrl = data?.sampleDynamicPayload
+        ? await renderQrisPayloadToDataUrl(data.sampleDynamicPayload, 220)
+        : "";
+      return { channelId, data, dynamicQrDataUrl, fileName };
+    },
+    onSuccess: ({ channelId, data, dynamicQrDataUrl, fileName }) => {
+      if (channelId && data?.merchantName) {
+        updateDirectChannel(channelId, {
+          merchantName: data.merchantName,
+        });
+      }
+      if (channelId) {
+        setQrisPreviewByChannel((prev) => ({
+          ...prev,
+          [channelId]: {
+            scanning: false,
+            error: "",
+            merchantName: data?.merchantName || "",
+            merchantCity: data?.merchantCity || "",
+            dynamicQrDataUrl,
+            sampleAmount: 10123,
+            fileName: fileName || prev[channelId]?.fileName || "",
+          },
+        }));
+      }
       toast.success(
         t("storeSettings.providers.platformDirect.qrisValidSuccess", {
           merchant: data?.merchantName || "Merchant Platform",
         })
       );
     },
-    onError: (error) => {
-      toast.error(error?.response?.data?.message || error?.message || "Payload QRIS tidak valid.");
+    onError: (error, variables) => {
+      const msg = error?.response?.data?.message || error?.message || "Payload QRIS tidak valid.";
+      if (variables?.channelId) {
+        setQrisPreviewByChannel((prev) => ({
+          ...prev,
+          [variables.channelId]: {
+            ...(prev[variables.channelId] || {}),
+            scanning: false,
+            error: msg,
+            dynamicQrDataUrl: "",
+          },
+        }));
+      }
+      toast.error(msg);
     },
   });
+
+  const handleUploadQrisImage = async (channelId, file) => {
+    if (!file || !form.platformDirectEnabled) return;
+    setQrisPreviewByChannel((prev) => ({
+      ...prev,
+      [channelId]: {
+        ...(prev[channelId] || {}),
+        scanning: true,
+        error: "",
+        fileName: file.name || "qris-image",
+      },
+    }));
+
+    try {
+      const decoded = await decodeQrisImageFile(file);
+      if (!decoded.ok) {
+        setQrisPreviewByChannel((prev) => ({
+          ...prev,
+          [channelId]: {
+            ...(prev[channelId] || {}),
+            scanning: false,
+            error: decoded.error || t("storeSettings.providers.platformDirect.qrisScanFailed"),
+            dynamicQrDataUrl: "",
+          },
+        }));
+        toast.error(decoded.error || t("storeSettings.providers.platformDirect.qrisScanFailed"));
+        return;
+      }
+
+      updateDirectChannel(channelId, {
+        qrisStaticPayload: decoded.payload,
+      });
+
+      validateQrisMutation.mutate({
+        channelId,
+        payload: decoded.payload,
+        fileName: file.name || "qris-image",
+      });
+    } catch (err) {
+      const msg = err?.message || t("storeSettings.providers.platformDirect.qrisScanFailed");
+      setQrisPreviewByChannel((prev) => ({
+        ...prev,
+        [channelId]: {
+          ...(prev[channelId] || {}),
+          scanning: false,
+          error: msg,
+          dynamicQrDataUrl: "",
+        },
+      }));
+      toast.error(msg);
+    }
+  };
 
   const generateBridgeKeysMutation = useMutation({
     mutationFn: () => generateAdminDirectBridgeKeys(),
@@ -2082,6 +2179,112 @@ export default function StoreSettingsPage() {
 
                           {ch.type === "QRIS" ? (
                             <>
+                              {/* Easy Upload / Auto-Scan QRIS Poster Dropzone */}
+                              <div className="store-settings-qris-upload-wrap">
+                                <label
+                                  className={`store-settings-qris-dropzone${
+                                    draggingQrisChannelId === ch.id ? " is-dragging" : ""
+                                  }${!form.platformDirectEnabled ? " is-disabled" : ""}`}
+                                  onDragOver={(e) => {
+                                    e.preventDefault();
+                                    if (form.platformDirectEnabled) {
+                                      setDraggingQrisChannelId(ch.id);
+                                    }
+                                  }}
+                                  onDragLeave={() => {
+                                    setDraggingQrisChannelId((cur) => (cur === ch.id ? null : cur));
+                                  }}
+                                  onDrop={(e) => {
+                                    e.preventDefault();
+                                    setDraggingQrisChannelId(null);
+                                    const droppedFile = e.dataTransfer?.files?.[0];
+                                    if (droppedFile) {
+                                      void handleUploadQrisImage(ch.id, droppedFile);
+                                    }
+                                  }}
+                                >
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/jpg,image/webp"
+                                    disabled={
+                                      !form.platformDirectEnabled ||
+                                      Boolean(qrisPreviewByChannel[ch.id]?.scanning)
+                                    }
+                                    onChange={(e) => {
+                                      const picked = e.target.files?.[0];
+                                      e.target.value = "";
+                                      if (picked) {
+                                        void handleUploadQrisImage(ch.id, picked);
+                                      }
+                                    }}
+                                  />
+                                  <span className="store-settings-qris-dropzone__icon">
+                                    {qrisPreviewByChannel[ch.id]?.scanning ? (
+                                      <RefreshCw size={18} className="is-spinning" aria-hidden="true" />
+                                    ) : (
+                                      <Upload size={18} aria-hidden="true" />
+                                    )}
+                                  </span>
+                                  <span className="store-settings-qris-dropzone__copy">
+                                    <strong>
+                                      {qrisPreviewByChannel[ch.id]?.scanning
+                                        ? t("storeSettings.providers.platformDirect.qrisScanning")
+                                        : t("storeSettings.providers.platformDirect.qrisUploadTitle")}
+                                    </strong>
+                                    <small>
+                                      {t("storeSettings.providers.platformDirect.qrisUploadHint")}
+                                    </small>
+                                  </span>
+                                  <span className="store-settings-qris-dropzone__btn">
+                                    <QrCode size={14} aria-hidden="true" />
+                                    <span>
+                                      {t("storeSettings.providers.platformDirect.qrisUploadBtn")}
+                                    </span>
+                                  </span>
+                                </label>
+
+                                {qrisPreviewByChannel[ch.id]?.error ? (
+                                  <p className="store-settings-qris-error" role="alert">
+                                    <AlertTriangle size={14} aria-hidden="true" />
+                                    <span>{qrisPreviewByChannel[ch.id].error}</span>
+                                  </p>
+                                ) : null}
+
+                                {qrisPreviewByChannel[ch.id]?.dynamicQrDataUrl ? (
+                                  <div className="store-settings-qris-preview">
+                                    <div className="store-settings-qris-preview__img">
+                                      <img
+                                        src={qrisPreviewByChannel[ch.id].dynamicQrDataUrl}
+                                        alt={`Preview QRIS Dinamis ${
+                                          qrisPreviewByChannel[ch.id].merchantName || ch.merchantName
+                                        }`}
+                                      />
+                                    </div>
+                                    <div className="store-settings-qris-preview__meta">
+                                      <span className="store-settings-badge store-settings-badge--success">
+                                        <CheckCircle2 size={13} aria-hidden="true" />
+                                        <span style={{ marginLeft: 5 }}>
+                                          {t("storeSettings.providers.platformDirect.qrisPreviewBadge")}
+                                        </span>
+                                      </span>
+                                      <strong>
+                                        {qrisPreviewByChannel[ch.id].merchantName ||
+                                          ch.merchantName ||
+                                          "Merchant Platform"}
+                                      </strong>
+                                      {qrisPreviewByChannel[ch.id].merchantCity ? (
+                                        <span className="store-settings-qris-preview__city">
+                                          {qrisPreviewByChannel[ch.id].merchantCity}
+                                        </span>
+                                      ) : null}
+                                      <p>
+                                        {t("storeSettings.providers.platformDirect.qrisPreviewDesc")}
+                                      </p>
+                                    </div>
+                                  </div>
+                                ) : null}
+                              </div>
+
                               <TextField
                                 label={t("storeSettings.providers.platformDirect.merchantName")}
                                 value={ch.merchantName}
@@ -2111,6 +2314,9 @@ export default function StoreSettingsPage() {
                                     })
                                   }
                                 />
+                                <span className="store-settings-field__help">
+                                  {t("storeSettings.providers.platformDirect.qrisPayloadAutoHint")}
+                                </span>
                               </label>
                               <div className="store-settings-action-row">
                                 <button
@@ -2121,7 +2327,12 @@ export default function StoreSettingsPage() {
                                     !ch.qrisStaticPayload ||
                                     validateQrisMutation.isPending
                                   }
-                                  onClick={() => validateQrisMutation.mutate(ch.qrisStaticPayload)}
+                                  onClick={() =>
+                                    validateQrisMutation.mutate({
+                                      channelId: ch.id,
+                                      payload: ch.qrisStaticPayload,
+                                    })
+                                  }
                                 >
                                   <QrCode size={14} aria-hidden="true" />
                                   <span>
