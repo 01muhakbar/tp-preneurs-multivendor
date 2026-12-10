@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
+  ArrowRight,
   BadgeCheck,
   CalendarClock,
+  CheckCircle2,
   FileImage,
   ShieldCheck,
+  Sparkles,
   Upload,
   WalletCards,
   X,
@@ -347,12 +351,17 @@ export default function AccountOrderPaymentPage() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { i18n } = useTranslation();
+  const isIndo = String(i18n?.language || "id").toLowerCase().startsWith("id");
   const queryClient = useQueryClient();
   const [proofPaymentId, setProofPaymentId] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [actionNotice, setActionNotice] = useState(null);
   const [selectedPaymentId, setSelectedPaymentId] = useState(null);
   const [now, setNow] = useState(() => Date.now());
+  const [paidPopupOpen, setPaidPopupOpen] = useState(false);
+  const [paidRedirectSeconds, setPaidRedirectSeconds] = useState(5);
+  const paidTriggeredRef = useRef(false);
 
   const paymentQuery = useQuery({
     queryKey: ["account", "order", "payment", id],
@@ -404,24 +413,55 @@ export default function AccountOrderPaymentPage() {
     orderData?.collection?.paymentUrl ||
     null;
 
-  // Streamlined flow: automatically redirect directly to hosted payment gateway or to order detail once paid
+  // Streamlined flow: redirect to hosted gateway if external URL, show celebration popup when PAID, or redirect if cancelled
   useEffect(() => {
     const isDirectPaid =
       String(directSession?.status || "").toUpperCase() === "PAID" ||
       String(directSessionPayload?.orderPaymentStatus || "").toUpperCase() === "PAID";
-    if (isDirectPaid) {
-      void queryClient.invalidateQueries({ queryKey: ["account", "order", "payment", id] });
-      void queryClient.invalidateQueries({ queryKey: ["account", "orders", id] });
-      void queryClient.invalidateQueries({ queryKey: ["account", "orders", "my"] });
-      navigate(`/user/my-orders/${id}`, { replace: true });
+    const isOrderPaid = String(orderData?.paymentStatus || "").toUpperCase() === "PAID";
+
+    if (isDirectPaid || isOrderPaid) {
+      if (!paidTriggeredRef.current) {
+        paidTriggeredRef.current = true;
+        setProofPaymentId(null);
+        setCancelTarget(null);
+        setPaidRedirectSeconds(5);
+        setPaidPopupOpen(true);
+        void queryClient.invalidateQueries({ queryKey: ["account", "order", "payment", id] });
+        void queryClient.invalidateQueries({ queryKey: ["account", "orders", id] });
+        void queryClient.invalidateQueries({ queryKey: ["account", "orders", "grouped", id] });
+        void queryClient.invalidateQueries({ queryKey: ["account", "orders", "my"] });
+      }
       return;
     }
+
     if (directPaymentUrl && /^https?:\/\//i.test(directPaymentUrl)) {
       window.location.replace(directPaymentUrl);
-    } else if (orderData && (orderData.paymentStatus === "PAID" || orderData.orderStatus === "cancelled")) {
+    } else if (orderData && orderData.orderStatus === "cancelled") {
       navigate(`/user/my-orders/${id}`, { replace: true });
     }
-  }, [directPaymentUrl, directSession?.status, directSessionPayload?.orderPaymentStatus, orderData, id, navigate, queryClient]);
+  }, [
+    directPaymentUrl,
+    directSession?.status,
+    directSessionPayload?.orderPaymentStatus,
+    orderData,
+    id,
+    navigate,
+    queryClient,
+  ]);
+
+  // Smooth 5-second auto-redirect countdown while the Payment Received celebration modal is shown
+  useEffect(() => {
+    if (!paidPopupOpen) return undefined;
+    if (paidRedirectSeconds <= 0) {
+      navigate(`/user/my-orders/${id}`, { replace: true });
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setPaidRedirectSeconds((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [paidPopupOpen, paidRedirectSeconds, id, navigate]);
 
   const invalidatePaymentQueries = async (paymentId) => {
     await Promise.all([
@@ -708,6 +748,102 @@ export default function AccountOrderPaymentPage() {
           </div>
         ) : null}
       </OverlayDialog>
+
+      {/* Celebratory Payment Received Pop-Up Modal before redirecting to Order Detail */}
+      {paidPopupOpen ? (
+        <div
+          className="tp-paid-popup-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tp-paid-popup-title"
+        >
+          <section className="tp-paid-popup-card">
+            <div className="tp-paid-popup-icon-wrap" aria-hidden="true">
+              <span className="tp-paid-popup-pulse" />
+              <span className="tp-paid-popup-icon">
+                <CheckCircle2 size={42} />
+              </span>
+            </div>
+
+            <span className="tp-paid-popup-pill">
+              <Sparkles size={13} aria-hidden="true" />
+              <span>
+                {isIndo ? "Terverifikasi Otomatis" : "Automatically Verified"}
+              </span>
+            </span>
+
+            <h2 id="tp-paid-popup-title" className="tp-paid-popup-title">
+              {isIndo ? "Pembayaran Berhasil Diterima!" : "Payment Successfully Received!"}
+            </h2>
+            <p className="tp-paid-popup-desc">
+              {isIndo
+                ? "Terima kasih! Dana pembayaran Anda telah masuk dan pesanan Anda segera diproses oleh penjual."
+                : "Thank you! Your payment has been confirmed and your order is now being processed by the seller."}
+            </p>
+
+            <dl className="tp-paid-popup-receipt">
+              <div>
+                <dt>{isIndo ? "Nomor Pesanan" : "Order Number"}</dt>
+                <dd>{payment2026?.reference || directSessionPayload?.invoiceNo || `#${id}`}</dd>
+              </div>
+              <div>
+                <dt>{isIndo ? "Nominal Dibayar" : "Amount Paid"}</dt>
+                <dd className="is-amount">
+                  {formatCurrency(
+                    Number(directSession?.payableAmount || payment2026?.amount || orderData?.totalAmount || 0)
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>{isIndo ? "Metode Pembayaran" : "Payment Method"}</dt>
+                <dd>
+                  {directSession?.channelLabel ||
+                    payment2026?.primaryPayment?.method ||
+                    "Platform Direct Pay"}
+                </dd>
+              </div>
+              <div>
+                <dt>Status</dt>
+                <dd className="is-status">
+                  <BadgeCheck size={14} aria-hidden="true" />
+                  <span>{isIndo ? "Lunas (PAID)" : "Paid"}</span>
+                </dd>
+              </div>
+            </dl>
+
+            <div className="tp-paid-popup-progress">
+              <div
+                className="tp-paid-popup-progress__bar"
+                style={{ width: `${Math.min(100, Math.max(0, ((5 - paidRedirectSeconds) / 5) * 100))}%` }}
+              />
+            </div>
+
+            <p className="tp-paid-popup-countdown">
+              {isIndo
+                ? `Mengarahkan ke detail pesanan dalam ${paidRedirectSeconds} detik...`
+                : `Redirecting to order details in ${paidRedirectSeconds}s...`}
+            </p>
+
+            <div className="tp-paid-popup-actions">
+              <button
+                type="button"
+                className="tp-paid-popup-btn-primary"
+                onClick={() => navigate(`/user/my-orders/${id}`, { replace: true })}
+              >
+                <span>{isIndo ? "Lihat Detail Pesanan Sekarang" : "View Order Details Now"}</span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="tp-paid-popup-btn-secondary"
+                onClick={() => navigate("/user/my-orders", { replace: true })}
+              >
+                {isIndo ? "Ke Daftar Pesanan Saya" : "Go to My Orders"}
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
     </>
   );
 }
