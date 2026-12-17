@@ -537,16 +537,16 @@ export default function CheckoutShippingModal({
   const getCategoryBadgeClass = (category) => {
     switch (category) {
       case "instant":
-        return "bg-[#fe6f05]/20 text-[#fe6f05] border-[#fe6f05]/40 font-semibold";
+        return "bg-[#fe6f05]/15 dark:bg-[#fe6f05]/20 text-[#fe6f05] border-[#fe6f05]/40 font-semibold";
       case "express":
-        return "bg-amber-500/15 text-amber-300 border-amber-500/40";
+        return "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/40";
       case "economy":
-        return "bg-emerald-500/15 text-emerald-300 border-emerald-500/40";
+        return "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/40";
       case "cargo":
-        return "bg-purple-500/15 text-purple-300 border-purple-500/40";
+        return "bg-purple-50 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-500/40";
       case "regular":
       default:
-        return "bg-[#034c85]/40 text-blue-200 border-[#034c85]";
+        return "bg-blue-50 dark:bg-[#034c85]/40 text-[#034c85] dark:text-blue-200 border-blue-200 dark:border-[#034c85]";
     }
   };
 
@@ -559,23 +559,23 @@ export default function CheckoutShippingModal({
         aria-modal="true"
       >
         {/* Header */}
-        <div className="co26-modal-header border-b border-slate-700/60 pb-3">
+        <div className="co26-modal-header border-b border-slate-200 dark:border-slate-700/60 pb-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#034c85]/20 flex items-center justify-center text-[#fe6f05]">
+            <div className="w-8 h-8 rounded-lg bg-[#034c85]/10 dark:bg-[#034c85]/20 flex items-center justify-center text-[#fe6f05]">
               <Truck size={18} />
             </div>
             <div>
-              <h3 className="co26-modal-title text-base sm:text-lg font-bold text-slate-100">
+              <h3 className="co26-modal-title text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100">
                 {isIndo ? "Pilih Opsi Pengiriman" : "Select Shipping Option"}
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {store?.storeName || store?.name || "Toko"}
               </p>
             </div>
           </div>
           <button
             type="button"
-            className="co26-modal-close-btn p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
+            className="co26-modal-close-btn p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-800 transition"
             onClick={onClose}
             aria-label="Close"
           >
@@ -584,23 +584,23 @@ export default function CheckoutShippingModal({
         </div>
 
         {/* Package Weight & Info Banner */}
-        <div className="px-4 py-2.5 bg-[#034c85]/10 border-b border-[#034c85]/30 flex items-center justify-between gap-2.5 flex-wrap">
-          <div className="flex items-center gap-2 text-xs text-slate-300 flex-wrap">
+        <div className="px-4 py-2.5 bg-blue-50/70 dark:bg-[#034c85]/10 border-b border-blue-100 dark:border-[#034c85]/30 flex items-center justify-between gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 flex-wrap">
             <Scale size={16} className="text-[#fe6f05] shrink-0" />
             <div>
-              <span className="font-semibold text-slate-200">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
                 {isIndo ? "Berat Tagihan:" : "Billed Weight:"}
               </span>{" "}
               <strong className="text-[#fe6f05] font-bold">
                 {effectiveWeight} kg
               </strong>
               {totalWeightGrams ? (
-                <span className="text-slate-400 text-[11px] ml-1">
+                <span className="text-slate-500 dark:text-slate-400 text-[11px] ml-1">
                   (Fisik: {totalWeightGrams} g)
                 </span>
               ) : null}
               {(store?.hasDigitalItems || store?.hasServiceItems) && (
-                <span className="text-emerald-400 text-[11px] font-medium ml-1.5">
+                <span className="text-emerald-600 dark:text-emerald-400 text-[11px] font-medium ml-1.5">
                   · {isIndo ? "Hanya produk fisik toko" : "Physical goods only"}
                 </span>
               )}
@@ -609,8 +609,8 @@ export default function CheckoutShippingModal({
             {/* Tolerance badge */}
             <span
               className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${billedWeightInfo.isWithinTolerance
-                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                  : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                  ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30"
+                  : "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-500/30"
                 }`}
             >
               {isIndo
@@ -624,18 +624,18 @@ export default function CheckoutShippingModal({
 
             {/* Zone badge */}
             {zone && (
-              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#034c85]/25 text-blue-200 border border-[#034c85]/40">
+              <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-blue-50 dark:bg-[#034c85]/25 text-[#034c85] dark:text-blue-200 border border-blue-200 dark:border-[#034c85]/40">
                 {isIndo ? zone.zoneNameId : zone.zoneName}
               </span>
             )}
           </div>
-          <span className="text-[11px] text-slate-400 text-right shrink-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 text-right shrink-0">
             {isIndo ? "Tarif mandiri otomatis" : "Auto calculated"}
           </span>
         </div>
 
         {/* Category Filter Tabs */}
-        <div className="px-4 pt-3 pb-2 border-b border-slate-700/50 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+        <div className="px-4 pt-3 pb-2 border-b border-slate-200 dark:border-slate-700/50 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
           {categories.map((cat) => {
             const count = categoryCounts[cat.key] || 0;
             if (cat.key !== "all" && count === 0) return null;
@@ -648,12 +648,12 @@ export default function CheckoutShippingModal({
                 onClick={() => setActiveCategory(cat.key)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition flex items-center gap-1.5 ${isActive
                     ? "bg-[#fe6f05] text-white shadow-sm shadow-[#fe6f05]/30"
-                    : "bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white"
                   }`}
               >
                 <span>{cat.label}</span>
                 <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? "bg-black/25 text-white" : "bg-slate-700 text-slate-400"
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full ${isActive ? "bg-black/25 text-white" : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-400"
                     }`}
                 >
                   {count}
@@ -666,7 +666,7 @@ export default function CheckoutShippingModal({
         {/* Courier Services List */}
         <div className="co26-modal-body p-4 max-h-[52vh] overflow-y-auto space-y-2.5">
           {filteredRates.length === 0 ? (
-            <div className="text-center py-8 text-slate-400 text-xs">
+            <div className="text-center py-8 text-slate-500 dark:text-slate-400 text-xs">
               {isIndo
                 ? "Tidak ada layanan pengiriman pada kategori ini."
                 : "No shipping services available for this category."}
@@ -688,8 +688,8 @@ export default function CheckoutShippingModal({
                   tabIndex={0}
                   onClick={() => setTempSelectedKey(key)}
                   className={`p-3 rounded-xl border transition cursor-pointer flex items-center justify-between gap-3 ${isSelected
-                      ? "bg-[#034c85]/20 border-[#fe6f05] shadow-sm shadow-[#fe6f05]/15"
-                      : "bg-slate-800/50 border-slate-700/60 hover:bg-slate-800 hover:border-slate-600"
+                      ? "bg-[#fff7ed] dark:bg-[#034c85]/20 border-[#fe6f05] shadow-sm shadow-[#fe6f05]/15"
+                      : "bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700/60 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600"
                     }`}
                 >
                   {/* Left side: Radio + Details */}
@@ -697,7 +697,7 @@ export default function CheckoutShippingModal({
                     <div
                       className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 transition ${isSelected
                           ? "border-[#fe6f05] bg-[#fe6f05] text-white"
-                          : "border-slate-500 bg-transparent"
+                          : "border-slate-400 dark:border-slate-500 bg-transparent"
                         }`}
                     >
                       {isSelected && <Check size={12} strokeWidth={3} />}
@@ -705,7 +705,7 @@ export default function CheckoutShippingModal({
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-700 text-slate-200 border border-slate-600">
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600">
                           {opt.courierName || opt.courierCode}
                         </span>
                         <span
@@ -718,34 +718,34 @@ export default function CheckoutShippingModal({
                             : opt.categoryLabelEn || opt.category}
                         </span>
                         {isCheapest && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/40">
                             💰 {isIndo ? "Termurah" : "Best Value"}
                           </span>
                         )}
                         {isFastest && !isCheapest && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#fe6f05]/20 text-[#fe6f05] border border-[#fe6f05]/40">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#fe6f05]/15 dark:bg-[#fe6f05]/20 text-[#fe6f05] border border-[#fe6f05]/40">
                             ⚡ {isIndo ? "Paling Cepat" : "Fastest"}
                           </span>
                         )}
-                        <strong className="text-xs sm:text-sm text-slate-100 font-semibold truncate">
+                        <strong className="text-xs sm:text-sm text-slate-900 dark:text-slate-100 font-semibold truncate">
                           {opt.serviceName || opt.serviceCode}
                         </strong>
                         {opt.distanceKm ? (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40">
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/40">
                             ~{opt.distanceKm} km
                           </span>
                         ) : null}
                         {opt.vehicleType ? (
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                             {opt.vehicleType === "car" ? (isIndo ? "Mobil" : "Car") : (isIndo ? "Motor" : "Bike")}
                           </span>
                         ) : null}
                       </div>
 
-                      <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400 flex-wrap">
+                      <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
                         <span>
                           {isIndo ? "Estimasi:" : "Est:"}{" "}
-                          <span className="text-slate-300 font-medium">
+                          <span className="text-slate-700 dark:text-slate-300 font-medium">
                             {isIndo
                               ? opt.estimate || "2 - 3 Hari"
                               : opt.estimateEn || "2 - 3 Business Days"}
@@ -800,8 +800,8 @@ export default function CheckoutShippingModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="p-3.5 sm:p-4 border-t border-slate-700/60 flex items-center justify-between gap-2.5 bg-slate-900/70 rounded-b-2xl">
-          <span className="text-xs text-slate-400 hidden sm:inline">
+        <div className="p-3.5 sm:p-4 border-t border-slate-200 dark:border-slate-700/60 flex items-center justify-between gap-2.5 bg-slate-50 dark:bg-slate-900/70 rounded-b-2xl">
+          <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">
             {isIndo
               ? `${filteredRates.length} opsi tersedia`
               : `${filteredRates.length} options available`}
@@ -809,7 +809,7 @@ export default function CheckoutShippingModal({
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
             <button
               type="button"
-              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-300 hover:text-white hover:bg-slate-800 transition"
+              className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-slate-800 transition"
               onClick={onClose}
             >
               {isIndo ? "Batal" : "Cancel"}

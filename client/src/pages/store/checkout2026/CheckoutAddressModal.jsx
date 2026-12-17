@@ -516,10 +516,10 @@ export default function CheckoutAddressModal({
                           <div className="co26-address-info">
                             <div className="flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <strong className="text-slate-100 font-bold text-sm">
+                                <strong className="text-slate-900 dark:text-slate-100 font-bold text-sm">
                                   {addr.fullName}
                                 </strong>
-                                <span className="text-slate-400 text-xs">
+                                <span className="text-slate-500 dark:text-slate-400 text-xs">
                                   ({addr.phoneNumber})
                                 </span>
                                 {addr.isPrimary && (
@@ -719,9 +719,9 @@ export default function CheckoutAddressModal({
               </div>
 
               {/* Label Rumah/Kantor & Jadikan Utama */}
-              <div className="flex items-center justify-between gap-3 flex-wrap pt-1 border-t border-slate-700/50">
+              <div className="flex items-center justify-between gap-3 flex-wrap pt-1 border-t border-slate-200 dark:border-slate-700/50">
                 <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-300 font-medium">
+                  <span className="text-xs text-slate-600 dark:text-slate-300 font-medium">
                     {isIndo ? "Label Alamat:" : "Address Label:"}
                   </span>
                   <button
@@ -729,7 +729,7 @@ export default function CheckoutAddressModal({
                     className={`px-3 py-1 text-xs rounded-md border transition ${
                       markAs === "HOME"
                         ? "border-[#fe6f05] bg-[#fe6f05]/15 text-[#fe6f05] font-bold"
-                        : "border-slate-700 bg-slate-800 text-slate-400 hover:text-slate-200"
+                        : "border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
                     }`}
                     onClick={() => setMarkAs("HOME")}
                   >
@@ -740,7 +740,7 @@ export default function CheckoutAddressModal({
                     className={`px-3 py-1 text-xs rounded-md border transition ${
                       markAs === "OFFICE"
                         ? "border-[#fe6f05] bg-[#fe6f05]/15 text-[#fe6f05] font-bold"
-                        : "border-slate-700 bg-slate-800 text-slate-400 hover:text-slate-200"
+                        : "border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
                     }`}
                     onClick={() => setMarkAs("OFFICE")}
                   >
@@ -748,12 +748,12 @@ export default function CheckoutAddressModal({
                   </button>
                 </div>
 
-                <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 select-none">
+                <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-600 dark:text-slate-300 select-none">
                   <input
                     type="checkbox"
                     checked={isPrimary}
                     onChange={(e) => setIsPrimary(e.target.checked)}
-                    className="rounded border-slate-700 text-[#fe6f05] focus:ring-[#fe6f05]"
+                    className="rounded border-slate-300 dark:border-slate-700 text-[#fe6f05] focus:ring-[#fe6f05]"
                   />
                   <span>{isIndo ? "Atur sebagai Alamat Utama" : "Set as Default Address"}</span>
                 </label>

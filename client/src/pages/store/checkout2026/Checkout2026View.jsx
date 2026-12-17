@@ -326,6 +326,35 @@ export default function Checkout2026View({
 
   const busy = Boolean(status?.submitting || status?.cartSyncing);
 
+  const ipaymuChannelGroups = useMemo(() => {
+    const rawList = Array.isArray(form?.ipaymuPaymentChannels) ? form.ipaymuPaymentChannels : [];
+    const categoryOrder = ["QRIS", "Virtual Account", "E-Wallet", "Retail", "Card", "Paylater"];
+    const categoryLabels = {
+      QRIS: isIndo ? "QRIS (Semua E-Wallet & Mobile Banking)" : "QRIS (All E-Wallets & Banking)",
+      "Virtual Account": isIndo ? "Virtual Account (Cek Otomatis)" : "Virtual Account (Auto-Verified)",
+      "E-Wallet": isIndo ? "E-Wallet" : "E-Wallet",
+      Retail: isIndo ? "Gerai Minimarket" : "Retail Outlets",
+      Card: isIndo ? "Kartu Kredit / Debit" : "Credit / Debit Card",
+      Paylater: isIndo ? "Cicilan & Paylater" : "Installments & Paylater",
+    };
+    const buckets = new Map();
+    for (const channel of rawList) {
+      if (!channel?.code) continue;
+      const key = categoryLabels[channel.category] ? channel.category : "Other";
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(channel);
+    }
+    const orderedKeys = [
+      ...categoryOrder.filter((k) => buckets.has(k)),
+      ...Array.from(buckets.keys()).filter((k) => !categoryOrder.includes(k)),
+    ];
+    return orderedKeys.map((key) => ({
+      key,
+      label: categoryLabels[key] || (isIndo ? "Metode Lainnya" : "Other Methods"),
+      channels: buckets.get(key) || [],
+    }));
+  }, [form?.ipaymuPaymentChannels, isIndo]);
+
   // Early returns (MUST come AFTER all hooks are called)
   if (status?.loading) {
     return (
@@ -364,9 +393,9 @@ export default function Checkout2026View({
     return (
       <main className="co26-page">
         <div className="co26-empty">
-          <ShoppingBag className="text-slate-500 mb-2" size={48} />
-          <h1 className="text-xl font-black text-slate-100">{T.emptyTitle}</h1>
-          <p className="text-sm text-slate-400 mt-1">{T.emptyDesc}</p>
+          <ShoppingBag className="text-slate-400 dark:text-slate-500 mb-2" size={48} />
+          <h1 className="text-xl font-black text-slate-900 dark:text-slate-100">{T.emptyTitle}</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{T.emptyDesc}</p>
           <Link to="/cart" className="co26-btn-secondary mt-4 inline-flex items-center gap-2">
             <ArrowLeft size={16} />
             <span>{T.backToCart}</span>
@@ -392,10 +421,10 @@ export default function Checkout2026View({
               <LockKeyhole className="co26-processing-icon" />
             </div>
 
-            <h2 className="text-xl font-black text-white tracking-tight mb-2">
+            <h2 className="text-xl font-black text-slate-900 dark:text-white tracking-tight mb-2">
               {isIndo ? "Menyiapkan Pesanan Anda..." : "Preparing Your Order..."}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-400 mb-5 leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
               {form?.paymentOptionId === "ipaymu"
                 ? isIndo
                   ? "Sistem sedang menghubungkan ke gateway pembayaran resmi iPaymu..."
@@ -410,8 +439,8 @@ export default function Checkout2026View({
             </p>
 
             {/* Security Badge */}
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-[11px] font-semibold text-emerald-400">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-slate-800/80 border border-emerald-200 dark:border-slate-700/60 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>
                 {isIndo
                   ? "Enkripsi SSL 256-Bit • Transaksi Aman"
@@ -449,7 +478,7 @@ export default function Checkout2026View({
 
         {/* 1. Delivery Address Card (Shopee Style - Images 1, 3, 4, 5) */}
         <section
-          className="co26-shopee-address-box cursor-pointer hover:bg-slate-800/90 transition"
+          className="co26-shopee-address-box cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/90 transition"
           onClick={() => setIsAddressModalOpen(true)}
           role="button"
           tabIndex={0}
@@ -460,11 +489,11 @@ export default function Checkout2026View({
               <MapPin className="co26-shopee-address-icon text-[#fe6f05] shrink-0 mt-0.5" size={20} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-xs sm:text-sm font-bold text-slate-200 uppercase tracking-wide">
+                  <h2 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
                     {T.deliveryAddress}
                   </h2>
                   {viewModel?.needsShippingAddress === false && (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
                       {isIndo ? "⚡ Non-Fisik · Alamat Opsional" : "⚡ Digital/Service · Address Optional"}
                     </span>
                   )}
@@ -472,14 +501,14 @@ export default function Checkout2026View({
 
                 {activeAddress ? (
                   <div className="mt-1">
-                    <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-100 flex-wrap">
+                    <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 flex-wrap">
                       <span>
                         {activeAddress.fullName ||
                           `${form?.firstName || ""} ${form?.lastName || ""}`.trim() ||
                           "Penerima"}
                       </span>
                       {(activeAddress.phoneNumber || form?.phone) && (
-                        <span className="text-slate-400 font-normal">
+                        <span className="text-slate-500 dark:text-slate-400 font-normal">
                           ({activeAddress.phoneNumber || form?.phone})
                         </span>
                       )}
@@ -489,7 +518,7 @@ export default function Checkout2026View({
                         </span>
                       )}
                       {activeAddress.markAs && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-800 text-slate-300 border border-slate-700">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                           {activeAddress.markAs === "OFFICE"
                             ? isIndo
                               ? "Kantor"
@@ -500,12 +529,12 @@ export default function Checkout2026View({
                         </span>
                       )}
                     </div>
-                    <p className="co26-shopee-address-desc text-xs sm:text-sm text-slate-300 mt-0.5 line-clamp-2">
+                    <p className="co26-shopee-address-desc text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2">
                       {formattedAddressText}
                     </p>
                   </div>
                 ) : viewModel?.needsShippingAddress === false ? (
-                  <p className="text-xs sm:text-sm text-slate-400 font-medium mt-1">
+                  <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium mt-1">
                     {isIndo
                       ? "Pesanan Anda berisi produk non-fisik (Digital/Layanan). Anda dapat melanjutkan checkout tanpa memilih alamat fisik."
                       : "Your order contains non-physical products (Digital/Service). Physical delivery address is optional."}
@@ -615,7 +644,7 @@ export default function Checkout2026View({
                         {/* Product Type Badge */}
                         <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                           {item?.productType === "service" ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30">
                               <Briefcase size={10} />
                               <span>{isIndo ? "Layanan / Jasa" : "Service"}</span>
                               {item.serviceDeliveryType && (
@@ -625,12 +654,12 @@ export default function Checkout2026View({
                               )}
                             </span>
                           ) : item?.productType === "digital" ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-cyan-50 dark:bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-200 dark:border-cyan-500/30">
                               <Download size={10} />
                               <span>{isIndo ? "Produk Digital" : "Digital"}</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-800 text-slate-300 border border-slate-700">
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                               <Package size={10} />
                               <span>{isIndo ? "Fisik" : "Physical"}</span>
                             </span>
@@ -670,12 +699,12 @@ export default function Checkout2026View({
                 >
                   <div className="flex items-center gap-2">
                     <Ticket className="w-4 h-4 text-[#fe6f05]" />
-                    <span className="text-xs sm:text-sm font-semibold text-slate-200">
+                    <span className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">
                       {T.storeVoucher}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 ml-auto text-xs text-slate-400">
+                  <div className="flex items-center gap-1.5 ml-auto text-xs text-slate-500 dark:text-slate-400">
                     {appliedVoucher ? (
                       <div className="flex items-center gap-1.5">
                         <span className="co26-shopee-voucher-badge">
@@ -699,7 +728,7 @@ export default function Checkout2026View({
                 <div className="co26-shopee-row-note">
                   <div className="flex items-center gap-2 shrink-0">
                     <MessageSquare className="w-4 h-4 text-slate-400" />
-                    <span className="text-xs sm:text-sm font-semibold text-slate-300">
+                    <span className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
                       {T.messageForSeller}
                     </span>
                   </div>
@@ -715,24 +744,24 @@ export default function Checkout2026View({
                 {/* Opsi Pengiriman Adaptif per Toko */}
                 {group.isStoreDigital ? (
                   <div className="co26-shopee-shipping-section">
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-700/50">
-                      <span className="text-xs font-bold text-slate-300">
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700/50">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                         {isIndo ? "Akses Produk Digital" : "Digital Asset Delivery"}
                       </span>
-                      <span className="text-xs font-bold text-emerald-400">
+                      <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
                         {isIndo ? "⚡ Akses Instan" : "⚡ Instant"}
                       </span>
                     </div>
 
-                    <div className="co26-shopee-shipping-box bg-slate-800/40 border-slate-700/60">
+                    <div className="co26-shopee-shipping-box">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-start gap-2.5 min-w-0">
-                          <Download className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                          <Download className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
                           <div className="min-w-0">
-                            <strong className="text-xs sm:text-sm text-cyan-300 font-bold block">
+                            <strong className="text-xs sm:text-sm text-cyan-700 dark:text-cyan-300 font-bold block">
                               {isIndo ? "Akses Berkas Digital Langsung" : "Direct Digital Access"}
                             </strong>
-                            <p className="text-[11px] text-slate-400 mt-0.5">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                               {isIndo
                                 ? "Tautan download dan kunci lisensi tersedia otomatis setelah pembayaran lunas."
                                 : "Download link and access instructions will be available immediately after payment."}
@@ -741,10 +770,10 @@ export default function Checkout2026View({
                         </div>
 
                         <div className="text-right shrink-0">
-                          <span className="text-xs sm:text-sm font-bold text-emerald-400 block">
+                          <span className="text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400 block">
                             {isIndo ? "Bebas Ongkir" : "Free"}
                           </span>
-                          <span className="text-[10px] text-slate-400 block">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
                             Rp 0
                           </span>
                         </div>
@@ -753,24 +782,24 @@ export default function Checkout2026View({
                   </div>
                 ) : group.isStoreService ? (
                   <div className="co26-shopee-shipping-section">
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-700/50">
-                      <span className="text-xs font-bold text-slate-300">
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700/50">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                         {isIndo ? "Metode Pemenuhan Layanan" : "Service Fulfillment"}
                       </span>
-                      <span className="text-xs font-bold text-amber-400">
+                      <span className="text-xs font-bold text-amber-600 dark:text-amber-400">
                         {isIndo ? "🛠️ Tanpa Kurir Fisik" : "🛠️ No Courier Needed"}
                       </span>
                     </div>
 
-                    <div className="co26-shopee-shipping-box bg-slate-800/40 border-slate-700/60">
+                    <div className="co26-shopee-shipping-box">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-start gap-2.5 min-w-0">
-                          <Briefcase className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                          <Briefcase className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                           <div className="min-w-0">
-                            <strong className="text-xs sm:text-sm text-amber-300 font-bold block">
+                            <strong className="text-xs sm:text-sm text-amber-700 dark:text-amber-300 font-bold block">
                               {isIndo ? "Koordinasi Langsung via WhatsApp Toko" : "Direct WhatsApp Coordination"}
                             </strong>
-                            <p className="text-[11px] text-slate-400 mt-0.5">
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                               {isIndo
                                 ? "Penyedia jasa akan mengonfirmasi jadwal & instruksi brief melalui chat setelah pembayaran lunas."
                                 : "Service provider will coordinate schedule and brief instructions via chat after payment."}
@@ -779,10 +808,10 @@ export default function Checkout2026View({
                         </div>
 
                         <div className="text-right shrink-0">
-                          <span className="text-xs sm:text-sm font-bold text-emerald-400 block">
+                          <span className="text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400 block">
                             {isIndo ? "Bebas Ongkir" : "Free"}
                           </span>
-                          <span className="text-[10px] text-slate-400 block">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
                             Rp 0
                           </span>
                         </div>
@@ -791,13 +820,13 @@ export default function Checkout2026View({
                   </div>
                 ) : (
                   <div className="co26-shopee-shipping-section">
-                    <div className="flex items-center justify-between pb-2 border-b border-slate-700/50">
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700/50">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-300">
+                        <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                           {T.shippingOption}
                         </span>
                         {(group.hasDigitalItems || group.hasServiceItems) && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30">
                             {isIndo ? "Khusus Barang Fisik" : "Physical Goods Only"}
                           </span>
                         )}
@@ -823,26 +852,26 @@ export default function Checkout2026View({
                           <Truck className="w-4 h-4 text-[#fe6f05] shrink-0 mt-0.5" />
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#034c85]/40 text-blue-200 border border-[#034c85]">
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#034c85]/10 dark:bg-[#034c85]/40 text-[#034c85] dark:text-blue-200 border border-[#034c85]/30 dark:border-[#034c85]">
                                 {currentShippingSelection?.courierName || currentShippingSelection?.courierCode || "JNE"}
                               </span>
-                              <strong className="text-xs sm:text-sm text-slate-100 font-bold truncate">
+                              <strong className="text-xs sm:text-sm text-slate-900 dark:text-slate-100 font-bold truncate">
                                 {currentShippingSelection?.serviceName || currentShippingSelection?.serviceCode || "Reguler (REG)"}
                               </strong>
                             </div>
-                            <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-400 flex-wrap">
+                            <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 flex-wrap">
                               <span>
                                 {isIndo
                                   ? (currentShippingSelection?.estimate ? `Estimasi: ${currentShippingSelection.estimate}` : T.shippingEstimate)
                                   : (currentShippingSelection?.estimateEn ? `Est: ${currentShippingSelection.estimateEn}` : T.shippingEstimate)}
                               </span>
                               <span>•</span>
-                              <span className="text-slate-300 font-medium">
+                              <span className="text-slate-700 dark:text-slate-300 font-medium">
                                 ⚖ {packageWeight} kg
                               </span>
                             </div>
                             {(group.hasDigitalItems || group.hasServiceItems) && (
-                              <p className="text-[10px] text-blue-300/80 mt-1">
+                              <p className="text-[10px] text-blue-700 dark:text-blue-300/80 mt-1">
                                 {isIndo
                                   ? "📦 Berat paket dihitung hanya dari produk fisik toko ini. Produk digital & jasa bebas ongkir."
                                   : "📦 Package weight only calculates physical products. Digital & services are freight-free."}
@@ -852,10 +881,10 @@ export default function Checkout2026View({
                         </div>
 
                         <div className="text-right shrink-0">
-                          <span className="text-xs sm:text-sm font-bold text-slate-100 block">
+                          <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 block">
                             {groupShippingFee > 0 ? formatMoney(groupShippingFee) : T.freeShipping}
                           </span>
-                          <span className="text-[10px] text-slate-400 block">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
                             {T.shippingAuto}
                           </span>
                         </div>
@@ -866,7 +895,7 @@ export default function Checkout2026View({
 
                 {/* Store Subtotal Footer */}
                 <div className="co26-shopee-store-footer">
-                  <span className="text-xs text-slate-400">
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
                     {typeof T?.totalProductCount === "function"
                       ? T.totalProductCount(groupItems.length)
                       : `Total ${groupItems.length} Produk:`}
@@ -882,19 +911,19 @@ export default function Checkout2026View({
 
         {/* 3. Global Platform Voucher Row (Shopee Style - Images 3 & 5) */}
         <section
-          className="co26-shopee-platform-voucher cursor-pointer hover:bg-slate-800/90 transition mt-3.5"
+          className="co26-shopee-platform-voucher cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/90 transition mt-3.5"
           onClick={() => setIsPlatformVoucherModalOpen(true)}
           role="button"
           tabIndex={0}
         >
           <div className="flex items-center gap-2">
             <Ticket className="w-4 h-4 text-[#fe6f05]" />
-            <span className="text-xs sm:text-sm font-bold text-slate-200">
+            <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
               {T.platformVoucher}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 ml-auto text-xs text-slate-400">
+          <div className="flex items-center gap-1.5 ml-auto text-xs text-slate-500 dark:text-slate-400">
             {appliedPlatformCoupon ? (
               <div className="flex items-center gap-2">
                 <span className="co26-shopee-voucher-badge">
@@ -926,10 +955,10 @@ export default function Checkout2026View({
 
         {/* 4. Payment Method Section (Shopee Style - Images 3 & 5) */}
         <section id="checkout-payment-section" className="co26-shopee-card mt-3.5">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-700/50">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-700/50">
             <div className="flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-[#fe6f05]" />
-              <h2 className="text-xs sm:text-sm font-bold text-slate-200">
+              <h2 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
                 {T.paymentMethod}
               </h2>
             </div>
@@ -971,11 +1000,11 @@ export default function Checkout2026View({
                       </span>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <strong className="text-xs sm:text-sm font-bold text-slate-100 block">
+                          <strong className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 block">
                             {optionTitle}
                           </strong>
                           {opt.id === "platform_direct" && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30">
                               {isIndo ? "0% Biaya Admin" : "0% Fee"}
                             </span>
                           )}
@@ -987,19 +1016,19 @@ export default function Checkout2026View({
                   {/* Exclusive Accordion: Platform Direct Pay Channels */}
                   {isSelected && opt.id === "platform_direct" && Array.isArray(form?.directPayChannels) && (
                     <div
-                      className={`co26-shopee-channel-box p-3 rounded-xl bg-slate-900/60 border transition-all duration-200 ${
+                      className={`co26-shopee-channel-box p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border transition-all duration-200 ${
                         !form?.directChannelId &&
                         status?.error &&
                         (status.error.includes("saluran pembayaran") || status.error.includes("payment channel"))
                           ? "border-[#fe6f05] ring-2 ring-[#fe6f05]/40"
-                          : "border-slate-700/60"
+                          : "border-slate-200 dark:border-slate-700/60"
                       }`}
                     >
                       <div className="flex items-center justify-between mb-2.5 gap-2">
-                        <p className="text-xs font-bold text-slate-300">
+                        <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
                           {T.chooseChannel}:
                         </p>
-                        <span className="text-[11px] font-medium text-slate-400">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           {form?.directChannelId
                             ? form.directPayChannels.find((ch) => ch.id === form.directChannelId)?.label || ""
                             : (isIndo ? "Belum ada yang dipilih" : "None selected")}
@@ -1039,7 +1068,7 @@ export default function Checkout2026View({
                               <span className={`co26-duitku-tag tone-${tone}`}>
                                 {mark}
                               </span>
-                              <span className="text-xs font-semibold text-slate-200 truncate">
+                              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
                                 {channel.label}
                               </span>
                               {isChannelSelected && (
@@ -1049,8 +1078,8 @@ export default function Checkout2026View({
                           );
                         })}
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-2.5 flex items-start gap-1.5">
-                        <Info size={13} className="text-emerald-400 shrink-0 mt-0.5" />
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2.5 flex items-start gap-1.5">
+                        <Info size={13} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                         <span>
                           {form?.directPayUniqueCodeEnabled
                             ? isIndo
@@ -1067,19 +1096,19 @@ export default function Checkout2026View({
                   {/* Exclusive Accordion: Duitku POP Channels */}
                   {isSelected && opt.id === "duitku" && Array.isArray(form?.duitkuPaymentMethods) && (
                     <div
-                      className={`co26-shopee-channel-box p-3 rounded-xl bg-slate-900/60 border transition-all duration-200 ${
+                      className={`co26-shopee-channel-box p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border transition-all duration-200 ${
                         !form?.duitkuPaymentMethod &&
                         status?.error &&
                         (status.error.includes("saluran pembayaran") || status.error.includes("payment channel"))
                           ? "border-[#fe6f05] ring-2 ring-[#fe6f05]/40"
-                          : "border-slate-700/60"
+                          : "border-slate-200 dark:border-slate-700/60"
                       }`}
                     >
                       <div className="flex items-center justify-between mb-2.5">
-                        <p className="text-xs font-bold text-slate-300">
+                        <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
                           {T.chooseChannel}:
                         </p>
-                        <span className="text-[11px] font-medium text-slate-400">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                           {form?.duitkuPaymentMethod
                             ? form.duitkuPaymentMethods.find((m) => m.code === form.duitkuPaymentMethod)?.label || ""
                             : (isIndo ? "Belum ada yang dipilih" : "None selected")}
@@ -1103,7 +1132,7 @@ export default function Checkout2026View({
                               <span className={`co26-duitku-tag tone-${brand.tone}`}>
                                 {brand.mark}
                               </span>
-                              <span className="text-xs font-semibold text-slate-200 truncate">
+                              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
                                 {method.label}
                               </span>
                               {isMethodSelected && (
@@ -1119,7 +1148,7 @@ export default function Checkout2026View({
                   {/* Exclusive Accordion: iPaymu Payment Channels */}
                   {isSelected && opt.id === "ipaymu" && (
                     form?.ipaymuCheckoutMode === "hosted_redirect" ? (
-                      <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-700/60 text-xs text-slate-300 flex items-start gap-2">
+                      <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700/60 text-xs text-slate-600 dark:text-slate-300 flex items-start gap-2">
                         <Info size={15} className="text-[#fe6f05] shrink-0 mt-0.5" />
                         <span>
                           {isIndo
@@ -1129,50 +1158,78 @@ export default function Checkout2026View({
                       </div>
                     ) : Array.isArray(form?.ipaymuPaymentChannels) ? (
                       <div
-                        className={`co26-shopee-channel-box p-3 rounded-xl bg-slate-900/60 border transition-all duration-200 ${
+                        className={`co26-shopee-channel-box p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border transition-all duration-200 ${
                           !form?.ipaymuPaymentChannel &&
                           status?.error &&
                           (status.error.includes("saluran pembayaran") || status.error.includes("payment channel"))
                             ? "border-[#fe6f05] ring-2 ring-[#fe6f05]/40"
-                            : "border-slate-700/60"
+                            : "border-slate-200 dark:border-slate-700/60"
                         }`}
                       >
-                        <div className="flex items-center justify-between mb-2.5">
-                          <p className="text-xs font-bold text-slate-300">
+                        <div className="flex items-center justify-between mb-3 gap-2">
+                          <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
                             {T.chooseChannel}:
                           </p>
-                          <span className="text-[11px] font-medium text-slate-400">
+                          <span className="text-[11px] font-semibold text-[#034c85] dark:text-sky-300">
                             {form?.ipaymuPaymentChannel
                               ? form.ipaymuPaymentChannels.find((m) => m.code === form.ipaymuPaymentChannel)?.label || ""
                               : (isIndo ? "Belum ada yang dipilih" : "None selected")}
                           </span>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                          {form.ipaymuPaymentChannels.map((channel) => {
-                            const isChannelSelected = form?.ipaymuPaymentChannel === channel.code;
-                            const mark = channel.mark || String(channel.paymentChannel || "").toUpperCase().slice(0, 4);
-                            const tone = channel.tone || "default";
+                        <div className="space-y-3">
+                          {ipaymuChannelGroups.map((categoryGroup) => (
+                            <div key={categoryGroup.key}>
+                              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                                {categoryGroup.label}
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                {categoryGroup.channels.map((channel) => {
+                                  const isChannelSelected = form?.ipaymuPaymentChannel === channel.code;
+                                  const mark = channel.mark || String(channel.paymentChannel || "").toUpperCase().slice(0, 4);
+                                  const tone = channel.tone || "default";
 
-                            return (
-                              <button
-                                key={channel.code}
-                                type="button"
-                                onClick={() => form?.setIpaymuPaymentChannel?.(channel.code)}
-                                className={`co26-shopee-channel-btn ${isChannelSelected ? "is-selected" : ""}`}
-                              >
-                                <span className={`co26-duitku-tag tone-${tone}`}>
-                                  {mark}
-                                </span>
-                                <span className="text-xs font-semibold text-slate-200 truncate">
-                                  {channel.label}
-                                </span>
-                                {isChannelSelected && (
-                                  <Check size={14} className="text-[#fe6f05] ml-auto shrink-0" />
-                                )}
-                              </button>
-                            );
-                          })}
+                                  return (
+                                    <button
+                                      key={channel.code}
+                                      type="button"
+                                      onClick={() => form?.setIpaymuPaymentChannel?.(channel.code)}
+                                      className={`co26-shopee-channel-btn ${isChannelSelected ? "is-selected" : ""}`}
+                                    >
+                                      {channel.logo ? (
+                                        <span className="w-8 h-5 rounded bg-white border border-slate-200 flex items-center justify-center p-0.5 shrink-0 overflow-hidden">
+                                          <img
+                                            src={channel.logo}
+                                            alt={channel.label}
+                                            className="max-w-full max-h-full object-contain"
+                                            loading="lazy"
+                                          />
+                                        </span>
+                                      ) : (
+                                        <span className={`co26-duitku-tag tone-${tone}`}>
+                                          {mark}
+                                        </span>
+                                      )}
+                                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                        {channel.label}
+                                      </span>
+                                      {isChannelSelected && (
+                                        <Check size={14} className="text-[#fe6f05] ml-auto shrink-0" />
+                                      )}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
                         </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3 flex items-start gap-1.5">
+                          <Info size={13} className="text-[#034c85] dark:text-sky-400 shrink-0 mt-0.5" />
+                          <span>
+                            {isIndo
+                              ? "Setelah klik Buat Pesanan, Anda akan langsung diarahkan ke halaman pembayaran iPaymu sesuai saluran yang Anda pilih."
+                              : "After clicking Place Order, you will be directed straight to the iPaymu payment screen for your chosen channel."}
+                          </span>
+                        </p>
                       </div>
                     ) : null
                   )}
@@ -1184,19 +1241,19 @@ export default function Checkout2026View({
 
         {/* 5. Rincian Pembayaran (Payment Details Summary - Images 3 & 5) */}
         <section className="co26-shopee-card mt-3.5 mb-24">
-          <h2 className="text-xs sm:text-sm font-bold text-slate-200 pb-2.5 border-b border-slate-700/50">
+          <h2 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 pb-2.5 border-b border-slate-200 dark:border-slate-700/50">
             {T.orderSummary}
           </h2>
 
           <div className="space-y-2 mt-3 text-xs sm:text-sm">
-            <div className="flex items-center justify-between text-slate-300">
+            <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
               <span>{T.orderSubtotal}</span>
-              <span className="font-semibold">{formatMoney(subtotal)}</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">{formatMoney(subtotal)}</span>
             </div>
 
-            <div className="flex items-center justify-between text-slate-300">
+            <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
               <span>{T.shippingSubtotal}</span>
-              <span className="font-semibold">{formatMoney(shipping)}</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">{formatMoney(shipping)}</span>
             </div>
 
             {totalStoreDiscount > 0 && (
@@ -1213,9 +1270,9 @@ export default function Checkout2026View({
               </div>
             )}
 
-            <div className="h-[1px] bg-slate-700/50 my-2" />
+            <div className="h-[1px] bg-slate-200 dark:bg-slate-700/50 my-2" />
 
-            <div className="flex items-center justify-between text-slate-100 font-bold text-sm sm:text-base">
+            <div className="flex items-center justify-between text-slate-900 dark:text-slate-100 font-bold text-sm sm:text-base">
               <span>{T.totalPayment}</span>
               <span className="text-[#fe6f05] font-black">{formatMoney(grandTotal)}</span>
             </div>
@@ -1228,13 +1285,13 @@ export default function Checkout2026View({
         <div className="co26-shopee-bottom-bar-inner">
           <div className="co26-shopee-bottom-total-box">
             <div className="flex items-baseline gap-1.5">
-              <span className="text-xs text-slate-300 font-semibold">Total:</span>
+              <span className="text-xs text-slate-600 dark:text-slate-300 font-semibold">Total:</span>
               <strong className="text-base sm:text-lg font-black text-[#fe6f05]">
                 {formatMoney(grandTotal)}
               </strong>
             </div>
             {totalDiscount > 0 && (
-              <span className="co26-shopee-bottom-savings text-[11px] text-slate-400">
+              <span className="co26-shopee-bottom-savings text-[11px] text-slate-500 dark:text-slate-400">
                 {T.savedHint} {formatMoney(totalDiscount)}
               </span>
             )}
