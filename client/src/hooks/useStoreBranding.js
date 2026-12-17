@@ -2,11 +2,11 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getStoreSettings } from "../api/storeCustomizationPublic.ts";
 import {
-  CANONICAL_CLIENT_LOGO_URL,
   getCachedClientLogoUrl,
   getCachedStoreBranding,
   setCachedStoreBranding,
   getCachedStoreSettings,
+  setCachedStoreSettings,
 } from "../lib/branding.js";
 
 const getEmptyBranding = () => ({
@@ -23,19 +23,24 @@ export default function useStoreBranding(options = {}) {
   const query = useQuery({
     queryKey: ["store-settings", "public", "branding"],
     queryFn: getStoreSettings,
-    staleTime: 60_000,
+    staleTime: 10_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     retry: 1,
-    initialData: () => getCachedStoreSettings(),
+    placeholderData: () => getCachedStoreSettings(),
     ...options,
   });
 
   const liveBranding = query.data?.data?.storeSettings?.branding;
 
   useEffect(() => {
-    if (liveBranding) {
-      setCachedStoreBranding(liveBranding);
+    if (query.data && !query.isPlaceholderData) {
+      setCachedStoreSettings(query.data);
+      if (liveBranding) {
+        setCachedStoreBranding(liveBranding);
+      }
     }
-  }, [liveBranding]);
+  }, [query.data, query.isPlaceholderData, liveBranding]);
 
   return {
     ...query,

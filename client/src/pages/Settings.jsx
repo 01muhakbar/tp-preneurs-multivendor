@@ -38,6 +38,7 @@ import {
 import { resolveAssetUrl } from "../lib/assetUrl.js";
 import {
   CANONICAL_CLIENT_LOGO_URL,
+  clearCachedStoreSettings,
   getWorkspaceLogoUrl,
   hasCustomBrandingLogo,
   setCachedStoreBranding,
@@ -684,7 +685,18 @@ export default function Settings() {
 
     try {
       setActiveBrandingTarget(item.key);
-      await brandingUploadMutation.mutateAsync({ target: item.key, file });
+      const uploadResult = await brandingUploadMutation.mutateAsync({ target: item.key, file });
+      clearCachedStoreSettings();
+      const uploadedBranding =
+        uploadResult?.storeSettings?.branding || uploadResult?.branding || null;
+      if (uploadedBranding && typeof uploadedBranding === "object") {
+        setCachedStoreBranding(normalizeBrandingSettings(uploadResult));
+      } else if (uploadResult?.url) {
+        setCachedStoreBranding({
+          ...branding,
+          [item.field]: uploadResult.url,
+        });
+      }
       setBrandingFeedback({
         type: "success",
         message: isId ? "Gambar berhasil diperbarui." : `${item.labelEn} updated successfully.`,

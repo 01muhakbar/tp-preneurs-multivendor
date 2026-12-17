@@ -33,7 +33,8 @@ import {
   submitHelpArticleFeedback,
 } from "../../api/helpCenter.ts";
 import useStoreBranding from "../../hooks/useStoreBranding.js";
-import { getWorkspaceLogoUrl, hasCustomBrandingLogo } from "../../lib/branding.js";
+import { CANONICAL_CLIENT_LOGO_URL, getClientLogoUrl } from "../../lib/branding.js";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { resolveHelpCategoryIcon } from "../../utils/helpCenterIcons.js";
 import { sanitizeRichTextHtml } from "../../utils/sanitizeRichTextHtml.js";
 import { useStorePolicyLang } from "../../utils/storePolicyLang.js";
@@ -264,8 +265,27 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
     return sanitizeInternalAndExternalLinks(raw);
   }, [activeArticle, isId]);
 
-  const brandLogoUrl = getWorkspaceLogoUrl(branding, "client");
-  const showLogoImage = hasCustomBrandingLogo(brandLogoUrl);
+  const primaryLogoUrl = getClientLogoUrl(branding?.clientLogoUrl);
+  const canonicalLogoUrl = resolveAssetUrl(CANONICAL_CLIENT_LOGO_URL);
+  const [logoStage, setLogoStage] = useState(0);
+
+  useEffect(() => {
+    setLogoStage(0);
+  }, [primaryLogoUrl]);
+
+  const activeLogoSrc =
+    logoStage === 0
+      ? primaryLogoUrl
+      : logoStage === 1 && primaryLogoUrl !== canonicalLogoUrl
+      ? canonicalLogoUrl
+      : "";
+
+  const handleLogoError = () => {
+    setLogoStage((prev) => {
+      if (prev === 0 && primaryLogoUrl !== canonicalLogoUrl) return 1;
+      return 2;
+    });
+  };
 
   const isShowingSearchResults = mode === "home" && debouncedQuery.length >= 2;
   const searchItems = searchQuery.data?.items || [];
@@ -375,19 +395,20 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
               <Menu className="h-4 w-4" />
             </button>
 
-            <Link to="/bantuan" className="flex items-center gap-2.5">
-              {showLogoImage ? (
+            <Link to="/bantuan" className="flex items-center gap-2.5 sm:gap-3">
+              {activeLogoSrc ? (
                 <img
-                  src={brandLogoUrl}
-                  alt="TP Preneurs"
-                  className="h-8 w-auto max-w-[130px] object-contain"
+                  src={activeLogoSrc}
+                  alt={branding?.workspaceBrandName || "TP Preneurs"}
+                  onError={handleLogoError}
+                  className="h-9 w-auto max-w-[170px] object-contain object-left sm:h-10 sm:max-w-[205px]"
                 />
               ) : (
                 <span className="text-lg font-black tracking-tight text-[#034c85] dark:text-white">
                   TP <span className="text-[#fe6f05]">PRENEURS</span>
                 </span>
               )}
-              <span className="h-5 w-px bg-slate-300 dark:bg-slate-700" aria-hidden="true" />
+              <span className="h-5 w-px shrink-0 bg-slate-300 dark:bg-slate-700" aria-hidden="true" />
               <span className="text-sm font-extrabold text-[#034c85] dark:text-sky-300 sm:text-base">
                 {isId ? "Pusat Bantuan" : "Help Center"}
               </span>
