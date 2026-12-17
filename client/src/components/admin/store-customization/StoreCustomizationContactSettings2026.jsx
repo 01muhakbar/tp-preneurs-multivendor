@@ -408,13 +408,13 @@ export default function StoreCustomizationContactSettings2026({
             </button>
 
             <a
-              href="/contact-us"
+              href={`/contact-us?lang=${contentLang}`}
               target="_blank"
               rel="noreferrer"
               className="cu26-page-link-badge"
               title={isId ? "Buka halaman kontak storefront di tab baru" : "Open storefront contact page"}
             >
-              <span>{isId ? "Halaman Kontak" : "Contact Page"}</span>
+              <span>{isId ? `Halaman Kontak (${contentLang.toUpperCase()})` : `Contact Page (${contentLang.toUpperCase()})`}</span>
               <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
             </a>
           </div>

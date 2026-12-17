@@ -26,9 +26,9 @@ const DEFAULT_PRIVACY_POLICY_HTML_EN = [
   "<h3>4. Data Security & Retention</h3>",
   "<p>We deploy modern SSL/TLS encryption, granular role-based access controls, and robust infrastructure monitoring to prevent unauthorized access, alteration, or disclosure. Personal data is maintained as long as your account remains active or as required by regulatory audit requirements.</p>",
   "<h3>5. Your Rights as a Data Subject</h3>",
-  "<p>Under Indonesian Personal Data Protection legislation, you hold the right to access, verify, request corrections to your records, or request complete account erasure and data deletion by contacting our official support desk at support@tppreneurs.com.</p>",
+  "<p>Under Law No. 27 of 2022 (UU PDP), you have the right to access, verify, correct, or request deletion of your personal data by contacting our official support desk at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>.</p>",
   "<h3>6. Contact & Support</h3>",
-  "<p>For privacy inquiries or rights enforcement, contact our support team at <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> or via WhatsApp at <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+  "<p>For privacy inquiries or data requests, reach TP Preneurs at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>, or Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
 ].join("");
 
 const DEFAULT_PRIVACY_POLICY_HTML_ID = [
@@ -59,7 +59,7 @@ const DEFAULT_PRIVACY_POLICY_HTML_ID = [
   "<h3>5. Hak-Hak Pemilik Data Pribadi</h3>",
   "<p>Sesuai UU PDP No. 27/2022, Anda memiliki hak penuh untuk mengakses, memperbaiki data yang tidak akurat, menarik persetujuan, atau mengajukan permohonan penutupan akun dan penghapusan data pribadi (right to erasure) dengan menghubungi tim bantuan resmi kami.</p>",
   "<h3>6. Kontak Pengendali Data & Bantuan</h3>",
-  "<p>Untuk pertanyaan, konsultasi, atau permohonan terkait data pribadi, hubungi tim kami melalui email <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> atau WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+  "<p>Untuk pertanyaan, konsultasi, atau permohonan terkait data pribadi, hubungi tim resmi TP Preneurs melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>, atau alamat Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
 ].join("");
 
 const DEFAULT_PRIVACY_POLICY_HTML = DEFAULT_PRIVACY_POLICY_HTML_EN;
@@ -82,10 +82,10 @@ const DEFAULT_TERMS_AND_CONDITIONS_HTML_EN = [
   "</ol>",
   "<h3>3. Orders, Pricing & Payment</h3>",
   "<ol>",
-  "<li>All item prices are listed transparently in Indonesian Rupiah (IDR) prior to checkout confirmation.</li>",
-  "<li>Buyers are expected to review product specifications, delivery fees, and terms prior to completing payment.</li>",
-  "<li>Payments must be cleared through official payment channels (Licensed Payment Gateway or TP Preneurs Official Accounts). TP Preneurs assumes no liability for settlements made outside the platform.</li>",
-  "<li>Orders are dispatched to vendors upon successful automated or audited payment clearance.</li>",
+  "<li>All product prices are displayed transparently in Indonesian Rupiah (IDR) prior to checkout confirmation.</li>",
+  "<li>Buyers are responsible for reviewing product descriptions, variants, shipping fees, and order details before completing payment.</li>",
+  "<li>Payments must be completed through official payment channels provided on TP Preneurs checkout, including <strong>iPaymu Payment Gateway</strong> (Virtual Account, QRIS, E-Wallet, Retail Outlets) or official verified channels. TP Preneurs is not responsible for transactions conducted outside the platform.</li>",
+  "<li>Orders are automatically forwarded to each vendor once payment is verified by the system.</li>",
   "</ol>",
   "<h3>4. Shipping & Delivery Terms</h3>",
   "<ol>",
@@ -128,10 +128,10 @@ const DEFAULT_TERMS_AND_CONDITIONS_HTML_ID = [
   "</ol>",
   "<h3>3. Transaksi, Harga & Pembayaran</h3>",
   "<ol>",
-  "<li>Semua harga produk tertera dalam mata uang Rupiah (IDR) secara transparan sebelum proses checkout dilakukan.</li>",
-  "<li>Pembeli wajib meneliti deskripsi, spesifikasi, dan estimasi biaya pengiriman sebelum melakukan konfirmasi pembelian.</li>",
-  "<li>Pembayaran wajib diselesaikan melalui saluran resmi (Payment Gateway / Rekening Resmi TP Preneurs) sesuai instruksi invoice. TP Preneurs tidak bertanggung jawab atas transaksi di luar sistem resmi.</li>",
-  "<li>Pesanan akan diteruskan kepada penjual setelah pembayaran diverifikasi oleh sistem.</li>",
+  "<li>Semua harga produk tertera dalam mata uang Rupiah (IDR) secara transparan sebelum konfirmasi checkout dilakukan.</li>",
+  "<li>Pembeli wajib meneliti deskripsi produk, varian, ongkos kirim, dan rincian pesanan sebelum menyelesaikan pembayaran.</li>",
+  "<li>Pembayaran wajib diselesaikan melalui saluran resmi pada halaman checkout TP Preneurs, termasuk <strong>Payment Gateway iPaymu</strong> (Virtual Account, QRIS, E-Wallet, Gerai Retail) atau kanal resmi terverifikasi. TP Preneurs tidak bertanggung jawab atas transaksi di luar sistem resmi.</li>",
+  "<li>Pesanan diteruskan kepada masing-masing penjual segera setelah pembayaran terverifikasi otomatis oleh sistem.</li>",
   "</ol>",
   "<h3>4. Pengiriman & Pemenuhan Pesanan</h3>",
   "<ol>",
@@ -188,7 +188,7 @@ const DEFAULT_REFUND_POLICY_HTML_EN = [
   "<li>Return shipping costs for seller error or defective items are borne by the seller/platform; non-defect returns (if mutually agreed) are borne by the buyer.</li>",
   "</ol>",
   "<h3>6. Contact for Refund Assistance</h3>",
-  "<p>Need help with an order cancellation, return, or refund? Contact our support desk at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> / <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> or WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+  "<p>Need help with an order cancellation, return, or refund? Contact TP Preneurs Support at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> or WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Mon–Fri, 09:00–17:00 WITA).</p>",
 ].join("");
 
 const DEFAULT_REFUND_POLICY_HTML_ID = [
@@ -221,7 +221,7 @@ const DEFAULT_REFUND_POLICY_HTML_ID = [
   "<li>Biaya ongkos kirim retur akibat kesalahan penjual atau cacat produk ditanggung oleh penjual/platform.</li>",
   "</ol>",
   "<h3>6. Kontak Bantuan Pengembalian Dana</h3>",
-  "<p>Untuk bantuan pembatalan, retur, atau pelacakan status refund, silakan hubungi tim kami melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> / <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> atau WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+  "<p>Untuk bantuan pembatalan, retur, atau pelacakan status refund, hubungi tim layanan TP Preneurs melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> atau WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Senin–Jumat, 09.00–17.00 WITA).</p>",
 ].join("");
 
 const DEFAULT_REFUND_POLICY_HTML = DEFAULT_REFUND_POLICY_HTML_EN;
@@ -2060,7 +2060,22 @@ const normalizePolicyPage = (
   };
 };
 
+const isLegacyKachaFaqText = (value: unknown) => {
+  const lower = String(value ?? "").trim().toLowerCase();
+  if (!lower) return false;
+  return (
+    lower.includes("kachabazar") ||
+    lower.includes("cancel my subscription anytime") ||
+    lower.includes("whice payment method") ||
+    lower.includes("ec2 auto scaling") ||
+    lower.includes("affiliates product configuration") ||
+    lower.includes("fleet management") ||
+    /^faq (title|description)\s+\d+$/i.test(lower)
+  );
+};
+
 const normalizeFaqs = (root: Record<string, any>, lang?: string) => {
+  const isId = String(lang || "").toLowerCase().startsWith("id");
   const defaults = cloneStoreCustomizationDefaults(lang).faqs;
   const source = isPlainObject(root.faqs)
     ? root.faqs
@@ -2071,6 +2086,12 @@ const normalizeFaqs = (root: Record<string, any>, lang?: string) => {
   const leftColumnSource = isPlainObject(source.leftColumn) ? source.leftColumn : {};
   const contentSource = isPlainObject(source.content) ? source.content : {};
   const itemsSource = Array.isArray(contentSource.items) ? contentSource.items : [];
+  const rawPageTitle = toText(pageHeaderSource.pageTitle, "");
+  const resolvedPageTitle =
+    !rawPageTitle ||
+    (isId && (rawPageTitle.toLowerCase() === "faqs" || rawPageTitle.toLowerCase() === "faq"))
+      ? defaults.pageHeader.pageTitle
+      : rawPageTitle;
 
   return {
     ...defaults,
@@ -2086,7 +2107,7 @@ const normalizeFaqs = (root: Record<string, any>, lang?: string) => {
           "",
         ""
       ),
-      pageTitle: toText(pageHeaderSource.pageTitle, defaults.pageHeader.pageTitle),
+      pageTitle: resolvedPageTitle,
     },
     leftColumn: {
       ...defaults.leftColumn,
@@ -2111,17 +2132,16 @@ const normalizeFaqs = (root: Record<string, any>, lang?: string) => {
           index < itemsSource.length && isPlainObject(itemsSource[index])
             ? itemsSource[index]
             : {};
+        const rawTitle = toText(sourceItem.title ?? sourceItem.question, "");
+        const rawDescription = toText(sourceItem.description ?? sourceItem.answer, "");
+        const useFallback =
+          isLegacyKachaFaqText(rawTitle) || isLegacyKachaFaqText(rawDescription);
         return {
           ...fallbackItem,
           ...sourceItem,
-          title: toText(
-            sourceItem.title ?? sourceItem.question,
-            fallbackItem.title
-          ),
-          description: toText(
-            sourceItem.description ?? sourceItem.answer,
-            fallbackItem.description
-          ),
+          title: useFallback || !rawTitle ? fallbackItem.title : rawTitle,
+          description:
+            useFallback || !rawDescription ? fallbackItem.description : rawDescription,
         };
       }),
     },
@@ -2178,6 +2198,20 @@ const normalizeOffers = (root: Record<string, any>) => {
   };
 };
 
+const isLegacyContactText = (value: unknown) => {
+  const lower = String(value ?? "").trim().toLowerCase();
+  if (!lower) return false;
+  return (
+    lower.includes("kachabazar") ||
+    lower.includes("boho one") ||
+    lower.includes("029-00124667") ||
+    lower.includes("811-444-2026") ||
+    lower.includes("process-centric") ||
+    lower.includes("clicks-and-mortar") ||
+    lower.includes("plagiarized strategic")
+  );
+};
+
 const normalizeContactUs = (root: Record<string, any>, lang?: string) => {
   const defaults = cloneStoreCustomizationDefaults(lang).contactUs;
   const source = isPlainObject(root.contactUs) ? root.contactUs : {};
@@ -2189,6 +2223,18 @@ const normalizeContactUs = (root: Record<string, any>, lang?: string) => {
     ? source.middleLeftColumn
     : {};
   const contactFormSource = isPlainObject(source.contactForm) ? source.contactForm : {};
+
+  const cleanText = (val: unknown, fallback: string) => {
+    const text = toText(val, "");
+    if (!text || isLegacyContactText(text)) return fallback;
+    return text;
+  };
+
+  const rawEmail = toText(emailBoxSource.email, "");
+  const cleanEmail =
+    !rawEmail || rawEmail.toLowerCase().includes("kachabazar") || rawEmail.toLowerCase() === "support@tppreneurs.com"
+      ? defaults.emailBox.email
+      : rawEmail;
 
   return {
     ...defaults,
@@ -2204,30 +2250,30 @@ const normalizeContactUs = (root: Record<string, any>, lang?: string) => {
           "",
         ""
       ),
-      pageTitle: toText(pageHeaderSource.pageTitle, defaults.pageHeader.pageTitle),
+      pageTitle: cleanText(pageHeaderSource.pageTitle, defaults.pageHeader.pageTitle),
     },
     emailBox: {
       ...defaults.emailBox,
       ...emailBoxSource,
       enabled: toBool(emailBoxSource.enabled, defaults.emailBox.enabled),
-      title: toText(emailBoxSource.title, defaults.emailBox.title),
-      email: toText(emailBoxSource.email, defaults.emailBox.email),
-      text: toText(emailBoxSource.text, defaults.emailBox.text),
+      title: cleanText(emailBoxSource.title, defaults.emailBox.title),
+      email: cleanEmail,
+      text: cleanText(emailBoxSource.text, defaults.emailBox.text),
     },
     callBox: {
       ...defaults.callBox,
       ...callBoxSource,
       enabled: toBool(callBoxSource.enabled, defaults.callBox.enabled),
-      title: toText(callBoxSource.title, defaults.callBox.title),
-      phone: toText(callBoxSource.phone, defaults.callBox.phone),
-      text: toText(callBoxSource.text, defaults.callBox.text),
+      title: cleanText(callBoxSource.title, defaults.callBox.title),
+      phone: cleanText(callBoxSource.phone, defaults.callBox.phone),
+      text: cleanText(callBoxSource.text, defaults.callBox.text),
     },
     addressBox: {
       ...defaults.addressBox,
       ...addressBoxSource,
       enabled: toBool(addressBoxSource.enabled, defaults.addressBox.enabled),
-      title: toText(addressBoxSource.title, defaults.addressBox.title),
-      address: toText(addressBoxSource.address, defaults.addressBox.address),
+      title: cleanText(addressBoxSource.title, defaults.addressBox.title),
+      address: cleanText(addressBoxSource.address, defaults.addressBox.address),
     },
     middleLeftColumn: {
       ...defaults.middleLeftColumn,
@@ -2245,8 +2291,8 @@ const normalizeContactUs = (root: Record<string, any>, lang?: string) => {
       ...defaults.contactForm,
       ...contactFormSource,
       enabled: toBool(contactFormSource.enabled, defaults.contactForm.enabled),
-      title: toText(contactFormSource.title, defaults.contactForm.title),
-      description: toText(
+      title: cleanText(contactFormSource.title, defaults.contactForm.title),
+      description: cleanText(
         contactFormSource.description,
         defaults.contactForm.description
       ),

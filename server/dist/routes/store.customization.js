@@ -730,10 +730,21 @@ router.get("/", async (req, res, next) => {
         const row = await getCustomizationRow(lang);
         const rowHasPublishedCustomization = hasPublishedCustomization(row);
         const fallbackRow = lang !== "en" ? await getCustomizationRow("en") : null;
+        const stripLocalizedPolicySections = (payload) => {
+            if (!payload || typeof payload !== "object")
+                return payload;
+            const copy = { ...payload };
+            delete copy.privacyPolicy;
+            delete copy.termsAndConditions;
+            delete copy.refundPolicy;
+            delete copy.faqs;
+            delete copy.contactUs;
+            return copy;
+        };
         const sourcePayload = rowHasPublishedCustomization
             ? parseStoredCustomization(getPublishedCustomizationRaw(row), lang)
             : fallbackRow
-                ? parseStoredCustomization(getPublishedCustomizationRaw(fallbackRow), lang)
+                ? sanitizeStoreCustomization(stripLocalizedPolicySections(parseStoredCustomization(getPublishedCustomizationRaw(fallbackRow), "en")), lang)
                 : sanitizeStoreCustomization({}, lang);
         const sanitizedSource = sanitizeStoreCustomization(sourcePayload, lang);
         const sanitized = applySeoMissingUploadFallbacks(fallbackRow

@@ -547,7 +547,7 @@ const DEFAULT_PRIVACY_POLICY_HTML_EN = [
   "<li>To comply with Indonesian e-commerce legal obligations.</li>",
   "</ol>",
   "<h3>3. Data Protection & Your Rights</h3>",
-  "<p>We implement technical and organizational security measures to protect your data. You may review, correct, or request deletion of your data by contacting <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a>.</p>",
+  "<p>We implement technical and organizational security measures to protect your data. You may review, correct, or request deletion of your data by contacting <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>.</p>",
 ].join("");
 
 const DEFAULT_PRIVACY_POLICY_HTML_ID = [
@@ -564,7 +564,7 @@ const DEFAULT_PRIVACY_POLICY_HTML_ID = [
   "<li>Memenuhi ketentuan hukum dan regulasi perdagangan elektronik di Indonesia.</li>",
   "</ol>",
   "<h3>3. Perlindungan & Hak Pemilik Data</h3>",
-  "<p>Kami menerapkan enkripsi dan kontrol akses ketat untuk menjaga keamanan data. Anda berhak meninjau, memperbaiki, atau meminta penghapusan data pribadi Anda dengan menghubungi <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a>.</p>",
+  "<p>Kami menerapkan enkripsi dan kontrol akses ketat untuk menjaga keamanan data. Anda berhak meninjau, memperbaiki, atau meminta penghapusan data pribadi Anda dengan menghubungi <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>.</p>",
 ].join("");
 
 const DEFAULT_PRIVACY_POLICY_HTML = DEFAULT_PRIVACY_POLICY_HTML_EN;
@@ -631,7 +631,7 @@ const DEFAULT_REFUND_POLICY_HTML_EN = [
   "<li>Return shipping costs for seller error or defective items are borne by the seller/platform; non-defect returns (if mutually agreed) are borne by the buyer.</li>",
   "</ol>",
   "<h3>6. Contact for Refund Assistance</h3>",
-  "<p>Need help with an order cancellation, return, or refund? Contact our support desk at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> / <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> or WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+  "<p>Need help with an order cancellation, return, or refund? Contact TP Preneurs Support at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> or WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Mon–Fri, 09:00–17:00 WITA).</p>",
 ].join("");
 
 const DEFAULT_REFUND_POLICY_HTML_ID = [
@@ -664,7 +664,7 @@ const DEFAULT_REFUND_POLICY_HTML_ID = [
   "<li>Biaya ongkos kirim retur akibat kesalahan penjual atau cacat produk ditanggung oleh penjual/platform.</li>",
   "</ol>",
   "<h3>6. Kontak Bantuan Pengembalian Dana</h3>",
-  "<p>Untuk bantuan pembatalan, retur, atau pelacakan status refund, silakan hubungi tim kami melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> / <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> atau WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+  "<p>Untuk bantuan pembatalan, retur, atau pelacakan status refund, hubungi tim layanan TP Preneurs melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> atau WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Senin–Jumat, 09.00–17.00 WITA).</p>",
 ].join("");
 
 const PROMO_BILINGUAL_MAP = {
@@ -4320,7 +4320,15 @@ export default function StoreCustomizationPage() {
   });
 
   useEffect(() => {
-    if (!customizationQuery.data) return;
+    if (!customizationQuery.data || customizationQuery.isPlaceholderData) return;
+    const responseLang = String(
+      customizationQuery.data?.data?.lang || customizationQuery.data?.lang || ""
+    )
+      .trim()
+      .toLowerCase();
+    if (responseLang && responseLang !== String(lang || "").trim().toLowerCase()) {
+      return;
+    }
     const payload = unwrapCustomizationEnvelope(customizationQuery.data);
     setCustomizationMeta(unwrapCustomizationMeta(customizationQuery.data));
     const normalized = normalizeCustomizationPayload(payload, lang);

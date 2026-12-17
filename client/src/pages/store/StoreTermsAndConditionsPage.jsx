@@ -1,29 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
 import { FileText, ChevronRight, Clock, HelpCircle, Mail, MessageCircle, CircleHelp, RotateCcw, ShieldCheck, PhoneCall } from "lucide-react";
 import { getStoreCustomization } from "../../api/public/storeCustomizationPublic.ts";
 import { UiEmptyState, UiErrorState } from "../../components/primitives/state/index.js";
 import { autoDetectAndParseHtml } from "../../utils/autoDetectAndParseHtml.js";
+import { useStorePolicyLang } from "../../utils/storePolicyLang.js";
 
 const DEFAULT_LANG = "en";
-
-const getStoreLang = (i18n) => {
-  const activeLanguage = String(i18n?.resolvedLanguage || i18n?.language || "").toLowerCase();
-  const storedLanguage =
-    typeof window !== "undefined" ? String(localStorage.getItem("store_language") || "") : "";
-  const normalizedStored = storedLanguage.toLowerCase();
-  if (
-    activeLanguage.startsWith("id") ||
-    normalizedStored === "indonesia" ||
-    normalizedStored === "bahasa indonesia" ||
-    normalizedStored === "id"
-  ) {
-    return "id";
-  }
-  return "en";
-};
 
 // Official TP Preneurs Legal Templates
 const TP_TEMPLATES_TERMS = {
@@ -171,28 +155,12 @@ function TermsPageSkeleton() {
 }
 
 export default function StoreTermsAndConditionsPage() {
-  const { i18n } = useTranslation();
-  const [activeLang, setActiveLang] = useState(() => getStoreLang(i18n));
-
-  useEffect(() => {
-    const syncLang = () => setActiveLang(getStoreLang(i18n));
-    i18n?.on?.("languageChanged", syncLang);
-    window.addEventListener("storage", syncLang);
-    window.addEventListener("store_language_changed", syncLang);
-    return () => {
-      i18n?.off?.("languageChanged", syncLang);
-      window.removeEventListener("storage", syncLang);
-      window.removeEventListener("store_language_changed", syncLang);
-    };
-  }, [i18n]);
-
-  const lang = activeLang;
-  const isId = lang === "id";
+  const { lang, isId, setStoreLang } = useStorePolicyLang();
 
   const termsQuery = useQuery({
     queryKey: ["store-customization", "terms-and-conditions", lang],
     queryFn: () => getStoreCustomization({ lang, include: "policy" }),
-    staleTime: 60_000,
+    staleTime: 30_000,
   });
 
   // Safely extract from either data envelope format
@@ -242,16 +210,39 @@ export default function StoreTermsAndConditionsPage() {
   return (
     <div className="min-h-screen bg-slate-50/50 pb-16 dark:bg-slate-950">
       <div className="mx-auto max-w-5xl space-y-6 px-4 pt-6 sm:px-6 lg:px-8">
-        {/* Breadcrumb Navigation */}
-        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-          <Link to="/" className="transition hover:text-[#034c85] dark:hover:text-sky-400">
-            {isId ? "Beranda" : "Home"}
-          </Link>
-          <ChevronRight className="h-3 w-3 text-slate-400" />
-          <span className="font-semibold text-slate-800 dark:text-slate-200">
-            {page.pageTitle}
-          </span>
-        </nav>
+        {/* Breadcrumb Navigation + Inline Language Switcher */}
+        <div className="flex items-center justify-between gap-3">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+            <Link to="/" className="transition hover:text-[#034c85] dark:hover:text-sky-400">
+              {isId ? "Beranda" : "Home"}
+            </Link>
+            <ChevronRight className="h-3 w-3 text-slate-400" />
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
+              {page.pageTitle}
+            </span>
+          </nav>
+
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold dark:border-slate-800 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => setStoreLang("id")}
+              className={`rounded-md px-2 py-1 transition ${
+                isId ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+              }`}
+            >
+              ID
+            </button>
+            <button
+              type="button"
+              onClick={() => setStoreLang("en")}
+              className={`rounded-md px-2 py-1 transition ${
+                !isId ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+              }`}
+            >
+              EN
+            </button>
+          </div>
+        </div>
 
         {/* Hero Header Banner */}
         <header
@@ -297,14 +288,7 @@ export default function StoreTermsAndConditionsPage() {
         {/* Legal Text Content Card */}
         <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-10">
           <div
-            className="prose prose-slate max-w-none text-sm sm:text-base leading-relaxed dark:prose-invert
-              prose-headings:font-bold prose-headings:tracking-tight prose-headings:text-[#034c85] dark:prose-headings:text-sky-300
-              prose-h2:text-xl sm:prose-h2:text-2xl prose-h2:border-b prose-h2:border-slate-100 dark:prose-h2:border-slate-800 prose-h2:pb-3
-              prose-h3:text-base sm:prose-h3:text-lg prose-h3:text-slate-800 dark:prose-h3:text-slate-200 prose-h3:mt-6
-              prose-p:text-slate-600 dark:prose-p:text-slate-300
-              prose-li:text-slate-600 dark:prose-li:text-slate-300
-              prose-strong:text-slate-900 dark:prose-strong:text-white
-              prose-a:font-semibold prose-a:text-[#034c85] dark:prose-a:text-[#fe6f05] hover:prose-a:text-[#fe6f05] transition-colors"
+            className="tp-policy-prose max-w-none"
             dangerouslySetInnerHTML={{ __html: safeHtml }}
           />
         </section>
@@ -364,7 +348,7 @@ export default function StoreTermsAndConditionsPage() {
 
           <div className="flex w-full sm:w-auto items-center gap-2.5">
             <a
-              href="mailto:support@tppreneurs.com"
+              href="mailto:tppreneurs@gmail.com"
               className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <Mail className="h-3.5 w-3.5 text-[#034c85]" />

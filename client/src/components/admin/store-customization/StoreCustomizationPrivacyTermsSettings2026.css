@@ -1028,10 +1028,10 @@
 
 .pt26-storefront-body {
   padding: 1.5rem;
-  max-height: 400px;
+  max-height: 460px;
   overflow-y: auto;
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  font-size: 0.84rem;
+  line-height: 1.72;
   color: #334155;
   background: #ffffff;
 }
@@ -1039,6 +1039,75 @@
 .dark .pt26-storefront-body {
   background: #0f172a;
   color: #cbd5e1;
+}
+
+.pt26-storefront-body h2 {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--pt26-navy);
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.dark .pt26-storefront-body h2 {
+  color: #7dd3fc;
+  border-bottom-color: #1e293b;
+}
+
+.pt26-storefront-body h3 {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin-top: 1.15rem;
+  margin-bottom: 0.4rem;
+}
+
+.dark .pt26-storefront-body h3 {
+  color: #f1f5f9;
+}
+
+.pt26-storefront-body p {
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+}
+
+.pt26-storefront-body ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+  margin-bottom: 0.85rem;
+}
+
+.pt26-storefront-body ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+  margin-bottom: 0.85rem;
+}
+
+.pt26-storefront-body li {
+  margin-bottom: 0.35rem;
+}
+
+.pt26-storefront-body strong,
+.pt26-storefront-body b {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.dark .pt26-storefront-body strong,
+.dark .pt26-storefront-body b {
+  color: #f8fafc;
+}
+
+.pt26-storefront-body a {
+  color: var(--pt26-navy);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.dark .pt26-storefront-body a {
+  color: #fb923c;
 }
 
 .pt26-storefront-disabled-banner {

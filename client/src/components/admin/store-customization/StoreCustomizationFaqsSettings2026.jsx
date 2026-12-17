@@ -407,12 +407,12 @@ export default function StoreCustomizationFaqsSettings2026({
             </div>
 
             <a
-              href="/faq"
+              href={`/faq?lang=${contentLang}`}
               target="_blank"
               rel="noreferrer"
               className="faq26-page-link-badge"
             >
-              <span>{isId ? "Lihat Halaman /faq" : "View Live /faq"}</span>
+              <span>{isId ? `Lihat /faq (${contentLang.toUpperCase()})` : `View /faq (${contentLang.toUpperCase()})`}</span>
               <ExternalLink className="h-3.5 w-3.5 text-[#fe6f05]" />
             </a>
           </div>

@@ -10,7 +10,13 @@ import idSeller from './locales/id/seller.json';
 
 const normalizeLanguageCode = (value) => {
   const normalized = String(value || "").trim().toLowerCase();
-  if (normalized === "id" || normalized === "id-id" || normalized === "indonesia") return "id";
+  if (
+    normalized === "id" ||
+    normalized.startsWith("id-") ||
+    normalized.includes("indo")
+  ) {
+    return "id";
+  }
   return "en";
 };
 

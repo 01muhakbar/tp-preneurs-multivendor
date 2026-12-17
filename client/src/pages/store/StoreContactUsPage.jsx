@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
 import {
   Mail,
   MapPin,
@@ -14,20 +13,10 @@ import {
 } from "lucide-react";
 import { getStoreCustomization } from "../../api/public/storeCustomizationPublic.ts";
 import { UiEmptyState, UiErrorState } from "../../components/primitives/state/index.js";
+import { useStorePolicyLang } from "../../utils/storePolicyLang.js";
 
 const BRAND_BLUE = "#034c85";
 const BRAND_ORANGE = "#fe6f05";
-
-const getStoreLang = (i18n) => {
-  const activeLanguage = String(i18n?.resolvedLanguage || i18n?.language || "").toLowerCase();
-  const storedLanguage =
-    typeof window !== "undefined" ? String(localStorage.getItem("store_language") || "") : "";
-  const normalizedStored = storedLanguage.toLowerCase();
-  if (activeLanguage.startsWith("id") || normalizedStored === "indonesia" || normalizedStored === "bahasa indonesia") {
-    return "id";
-  }
-  return "en";
-};
 
 const DEFAULT_CONTACT_US_DISABLED = {
   pageHeader: {
@@ -364,24 +353,7 @@ function ContactUsSkeleton() {
 }
 
 export default function StoreContactUsPage() {
-  const { i18n } = useTranslation();
-  const [activeLang, setActiveLang] = useState(() => getStoreLang(i18n));
-
-  useEffect(() => {
-    const syncLang = () => {
-      const nextLang = getStoreLang(i18n);
-      setActiveLang(nextLang);
-    };
-    i18n.on("languageChanged", syncLang);
-    window.addEventListener("storage", syncLang);
-    return () => {
-      i18n.off("languageChanged", syncLang);
-      window.removeEventListener("storage", syncLang);
-    };
-  }, [i18n]);
-
-  const lang = activeLang;
-  const isIndonesian = lang === "id";
+  const { lang, isId: isIndonesian, setStoreLang } = useStorePolicyLang();
 
   const [form, setForm] = useState({ name: "", email: "", message: "" });
   const [formError, setFormError] = useState("");
@@ -391,7 +363,7 @@ export default function StoreContactUsPage() {
   const contactQuery = useQuery({
     queryKey: ["store-customization", "contact-us", lang],
     queryFn: () => getStoreCustomization({ lang, include: "contactUs" }),
-    staleTime: 60_000,
+    staleTime: 30_000,
   });
 
   const contactUsRaw = contactQuery.data?.customization?.contactUs;
@@ -622,6 +594,28 @@ export default function StoreContactUsPage() {
                 ? "Hubungi tim kami untuk konsultasi, kerja sama, dan bantuan layanan TP Preneurs."
                 : "Reach out to our team for questions, partnerships, or customer assistance."}
             </p>
+            <div className="mt-4 flex justify-center">
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white/90 p-0.5 text-[11px] font-bold shadow-xs dark:border-slate-700 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setStoreLang("id")}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    isIndonesian ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                  }`}
+                >
+                  ID Indonesia
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStoreLang("en")}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    !isIndonesian ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+                  }`}
+                >
+                  EN English
+                </button>
+              </div>
+            </div>
           </div>
         </section>
       ) : null}
