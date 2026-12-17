@@ -460,7 +460,7 @@ export default function StoreApplicationReview2026({
         className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"
         aria-label="Breadcrumb"
       >
-        <Link className="transition hover:text-emerald-600" to="/user/dashboard">
+        <Link className="transition hover:text-emerald-600" to="/user/overview">
           My Account
         </Link>
         <span aria-hidden="true">/</span>
@@ -686,7 +686,7 @@ export default function StoreApplicationReview2026({
       </section>
 
       <Link
-        to="/user/dashboard"
+        to="/user/overview"
         className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
       >
         <ArrowLeft className="h-4 w-4" />

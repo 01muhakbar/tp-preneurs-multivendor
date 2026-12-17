@@ -634,7 +634,7 @@ export default function AccountOrders2026View({
           <button
             type="button"
             className="tp-shopee-header__back-btn"
-            onClick={() => navigate("/user/dashboard")}
+            onClick={() => navigate("/user/overview")}
             aria-label={t.back}
           >
             <ArrowLeft size={22} />

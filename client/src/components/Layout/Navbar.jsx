@@ -50,7 +50,7 @@ const persistLanguage = (value) => {
 };
 
 const pageTitleFromPath = (pathname) => {
-  if (pathname === "/admin" || pathname === "/admin/dashboard") return "Dashboard";
+  if (pathname === "/admin" || pathname === "/admin/dashboard") return "Overview";
   if (
     pathname.startsWith("/admin/catalog/products") ||
     pathname.startsWith("/admin/products")

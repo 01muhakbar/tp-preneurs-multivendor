@@ -44,7 +44,8 @@ const INDO_TRANSLATIONS = {
   "Office": "Kantor",
   "Gift Ideas": "Ide Hadiah",
   "My Account": "Akun Saya",
-  "Dashboard": "Dasbor",
+  "Overview": "Ringkasan",
+  "Dashboard": "Ringkasan",
   "My Orders": "Pesanan Saya",
   "Recent Orders": "Pesanan Terakhir",
   "Update Profile": "Perbarui Profil"
@@ -97,7 +98,7 @@ const getDefaultFooter = (isIndo) => ({
     enabled: true,
     title: isIndo ? "Akun Saya" : "My Account",
     links: [
-      { label: isIndo ? "Dasbor" : "Dashboard", href: "/user/dashboard" },
+      { label: isIndo ? "Ringkasan" : "Overview", href: "/user/overview" },
       { label: isIndo ? "Pesanan Saya" : "My Orders", href: "/user/my-orders" },
       { label: isIndo ? "Favorit / Wishlist" : "Wishlist", href: "/wishlist" },
       { label: isIndo ? "Perbarui Profil" : "Update Profile", href: "/user/update-profile" },
@@ -170,9 +171,14 @@ const normalizeFooterLinks = (rawLinks, fallbackLinks, isIndo) => {
       if (href === "#") {
         href = fallbackItem.href !== "#" ? fallbackItem.href : "/shop";
       }
-      if (index === 2 && href === "/user/dashboard" && fallbackItem.href === "/wishlist") {
+      if (index === 2 && (href === "/user/dashboard" || href === "/user/overview") && fallbackItem.href === "/wishlist") {
         href = "/wishlist";
         label = isIndo ? "Favorit / Wishlist" : "Wishlist";
+      } else if (href === "/user/dashboard") {
+        href = "/user/overview";
+        if (/^(dashboard|dasbor)$/i.test(label)) {
+          label = isIndo ? "Ringkasan" : "Overview";
+        }
       }
 
       return {

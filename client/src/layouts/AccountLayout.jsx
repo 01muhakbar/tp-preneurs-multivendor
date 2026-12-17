@@ -50,7 +50,7 @@ function AccountNavList({ navItems, isCollapsed, onItemClick }) {
         <NavLink
           key={item.to}
           to={item.to}
-          end={item.to === "/user/dashboard"}
+          end={item.to === "/user/overview"}
           onClick={onItemClick}
           title={isCollapsed ? item.label : undefined}
           className={({ isActive }) =>
@@ -396,10 +396,10 @@ export default function AccountLayout() {
   const navItems = useMemo(
     () => [
       {
-        to: "/user/dashboard",
+        to: "/user/overview",
         label: isId
-          ? "Dasbor"
-          : (String(dashboardSettingCopy?.dashboard?.dashboardLabel || "").trim() || "Dashboard"),
+          ? "Ringkasan"
+          : (String(dashboardSettingCopy?.dashboard?.dashboardLabel || "").trim() || "Overview"),
         Icon: LayoutDashboard,
       },
       {
@@ -462,6 +462,7 @@ export default function AccountLayout() {
     location.pathname
   );
   const usesStandaloneSurface =
+    location.pathname === "/user/overview" ||
     location.pathname === "/user/dashboard" ||
     location.pathname === "/user/my-orders" ||
     location.pathname === "/user/notifications" ||

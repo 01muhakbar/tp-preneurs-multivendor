@@ -20,12 +20,12 @@ const PENDING_ADD_KEY = "pending_cart_add";
 const PENDING_ADD_CONSUMED_KEY = "pending_cart_add_consumed";
 const ADMIN_WORKSPACE_ROLES = new Set(["admin", "super_admin", "superadmin", "staff"]);
 const PUBLIC_LOGIN_PATH = "/auth/login";
-const ACCOUNT_DASHBOARD_PATH = "/user/dashboard";
+const ACCOUNT_DASHBOARD_PATH = "/user/overview";
 const LEGACY_ACCOUNT_PATH = "/account";
 
 const normalizeRole = (value) => String(value || "").trim().toLowerCase();
 const normalizePostLoginTarget = (value) =>
-  value === LEGACY_ACCOUNT_PATH ? ACCOUNT_DASHBOARD_PATH : value;
+  value === LEGACY_ACCOUNT_PATH || value === "/user/dashboard" ? ACCOUNT_DASHBOARD_PATH : value;
 
 const resolveLoginErrorPresentation = (err, isIndo = false, cooldown = 0) => {
   const status = err?.status ?? err?.response?.status;

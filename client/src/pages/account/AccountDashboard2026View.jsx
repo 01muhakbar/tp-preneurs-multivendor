@@ -55,7 +55,7 @@ const getOrderTone = (status) => {
 const DASHBOARD_I18N = {
   en: {
     overviewTag: "ACCOUNT OVERVIEW",
-    dashboardTitle: "Dashboard",
+    dashboardTitle: "Overview",
     welcome: "Welcome back, {{name}}.",
     totalOrders: "Total Orders",
     allOrders: "All orders",
@@ -130,7 +130,7 @@ const DASHBOARD_I18N = {
   },
   id: {
     overviewTag: "RINGKASAN AKUN",
-    dashboardTitle: "Dashboard",
+    dashboardTitle: "Ringkasan",
     welcome: "Selamat datang kembali, {{name}}.",
     totalOrders: "Total Pesanan",
     allOrders: "Semua pesanan",

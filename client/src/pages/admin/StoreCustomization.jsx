@@ -1103,7 +1103,7 @@ const getDefaultCustomization = (targetLang = "en") => {
         enabled: true,
         title: isIndo ? "Akun Saya" : "My Account",
         links: [
-          { label: isIndo ? "Dasbor" : "Dashboard", href: "/user/dashboard" },
+          { label: isIndo ? "Ringkasan" : "Overview", href: "/user/overview" },
           { label: isIndo ? "Pesanan Saya" : "My Orders", href: "/user/my-orders" },
           { label: isIndo ? "Favorit / Wishlist" : "Wishlist", href: "/wishlist" },
           { label: isIndo ? "Perbarui Profil" : "Update Profile", href: "/user/update-profile" },

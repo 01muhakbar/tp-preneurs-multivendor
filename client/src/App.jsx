@@ -490,8 +490,9 @@ export default function App() {
 
             <Route path="user" element={<AccountGuard />}>
               <Route element={<AccountLayout />}>
-                <Route index element={<Navigate to="/user/dashboard" replace />} />
-                <Route path="dashboard" element={<AccountDashboardPage />} />
+                <Route index element={<Navigate to="/user/overview" replace />} />
+                <Route path="overview" element={<AccountDashboardPage />} />
+                <Route path="dashboard" element={<Navigate to="/user/overview" replace />} />
                 <Route path="my-orders" element={<AccountOrdersPage />} />
                 <Route path="my-orders/:id" element={<AccountOrderDetailPage />} />
                 <Route path="my-orders/:id/payment" element={<AccountOrderPaymentPage />} />
@@ -517,8 +518,9 @@ export default function App() {
               </Route>
             </Route>
 
-            <Route path="account" element={<Navigate to="/user/dashboard" replace />} />
-            <Route path="account/dashboard" element={<Navigate to="/user/dashboard" replace />} />
+            <Route path="account" element={<Navigate to="/user/overview" replace />} />
+            <Route path="account/overview" element={<Navigate to="/user/overview" replace />} />
+            <Route path="account/dashboard" element={<Navigate to="/user/overview" replace />} />
             <Route path="account/orders" element={<Navigate to="/user/my-orders" replace />} />
             <Route path="account/orders/:id" element={<LegacyAccountOrderDetailRedirect />} />
             <Route

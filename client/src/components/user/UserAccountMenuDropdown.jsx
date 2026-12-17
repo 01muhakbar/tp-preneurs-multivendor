@@ -34,8 +34,8 @@ export default function UserAccountMenuDropdown({
   const avatarSrc = resolveAssetUrl(user?.avatarUrl || user?.avatar || "");
   const menuItems = [
     {
-      label: dashboardSettingCopy.dashboard.dashboardLabel,
-      to: "/user/dashboard",
+      label: isIndo ? "Ringkasan" : (dashboardSettingCopy.dashboard.dashboardLabel || "Overview"),
+      to: "/user/overview",
       Icon: LayoutDashboard,
     },
     {

@@ -175,9 +175,9 @@ const DEFAULT_CONFIG = {
       enabled: true,
       title: "My Account",
       links: [
-        { label: "Dashboard", href: "/user/dashboard" },
+        { label: "Overview", href: "/user/overview" },
         { label: "My Orders", href: "/user/my-orders" },
-        { label: "Recent Orders", href: "/user/dashboard" },
+        { label: "Recent Orders", href: "/user/overview" },
         { label: "Update Profile", href: "/user/update-profile" },
       ],
     },

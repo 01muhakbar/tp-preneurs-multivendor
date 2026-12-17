@@ -1,7 +1,7 @@
 {
   "sidebar": {
     "Admin Workspace": "Ruang Kerja Admin",
-    "Dashboard": "Dasbor",
+    "Dashboard": "Ringkasan",
     "Products": "Produk",
     "Categories": "Kategori",
     "Attributes": "Atribut",
@@ -87,7 +87,7 @@
     }
   },
   "dashboard": {
-    "Dashboard Overview": "Ringkasan Dasbor",
+    "Dashboard Overview": "Ringkasan",
     "Monitor business performance at a glance.": "Pantau performa bisnis secara sekilas.",
     "Today Orders": "Pesanan Hari Ini",
     "Revenue Today": "Pendapatan Hari Ini",

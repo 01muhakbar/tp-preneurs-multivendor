@@ -26,11 +26,11 @@ import { createStoreRegister2026ViewModel } from "./register2026/storeRegister20
 const PENDING_ADD_KEY = "pending_cart_add";
 const PENDING_ADD_CONSUMED_KEY = "pending_cart_add_consumed";
 const PENDING_REGISTRATION_KEY = "client_pending_registration";
-const ACCOUNT_DASHBOARD_PATH = "/user/dashboard";
+const ACCOUNT_DASHBOARD_PATH = "/user/overview";
 const LEGACY_ACCOUNT_PATH = "/account";
 
 const normalizePostAuthTarget = (value) =>
-  value === LEGACY_ACCOUNT_PATH ? ACCOUNT_DASHBOARD_PATH : value;
+  value === LEGACY_ACCOUNT_PATH || value === "/user/dashboard" ? ACCOUNT_DASHBOARD_PATH : value;
 
 const readPendingRegistration = () => {
   try {

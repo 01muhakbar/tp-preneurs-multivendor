@@ -480,7 +480,7 @@ export default function StoreApplicationWizard2026({
       <header className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_220px] lg:items-end">
         <div>
           <nav className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-            <Link className="hover:text-emerald-600" to="/user/dashboard">
+            <Link className="hover:text-emerald-600" to="/user/overview">
               My Account
             </Link>
             <span aria-hidden="true">/</span>
@@ -688,7 +688,7 @@ export default function StoreApplicationWizard2026({
               {isSaving ? "Saving..." : "Save Draft"}
             </button>
             <Link
-              to="/user/dashboard"
+              to="/user/overview"
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
             >
               Back to Dashboard

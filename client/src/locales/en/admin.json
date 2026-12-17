@@ -1,7 +1,7 @@
 {
   "sidebar": {
     "Admin Workspace": "Admin Workspace",
-    "Dashboard": "Dashboard",
+    "Dashboard": "Overview",
     "Products": "Products",
     "Categories": "Categories",
     "Attributes": "Attributes",
@@ -87,7 +87,7 @@
     }
   },
   "dashboard": {
-    "Dashboard Overview": "Dashboard Overview",
+    "Dashboard Overview": "Overview",
     "Monitor business performance at a glance.": "Monitor business performance at a glance.",
     "Today Orders": "Today Orders",
     "Revenue Today": "Revenue Today",

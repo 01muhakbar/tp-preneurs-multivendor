@@ -427,7 +427,7 @@ const DEFAULT_CUSTOMIZATION = {
                 enabled: true,
                 title: "My Account",
                 links: [
-                    { label: "Dashboard", href: "/user/dashboard" },
+                    { label: "Overview", href: "/user/overview" },
                     { label: "My Orders", href: "/user/my-orders" },
                     { label: "Wishlist", href: "/wishlist" },
                     { label: "Update Profile", href: "/user/update-profile" },

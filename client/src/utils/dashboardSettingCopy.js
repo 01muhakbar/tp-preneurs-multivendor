@@ -3,6 +3,12 @@ const toText = (value, fallback) => {
   return normalized || fallback;
 };
 
+const toOverviewText = (value, fallback = "Overview") => {
+  const normalized = String(value ?? "").trim();
+  if (!normalized || /^(dashboard|dasbor)$/i.test(normalized)) return fallback;
+  return normalized;
+};
+
 export const normalizeDashboardSettingCopy = (raw) => {
   const source = raw && typeof raw === "object" ? raw : {};
   const dashboard = source.dashboard && typeof source.dashboard === "object" ? source.dashboard : {};
@@ -13,9 +19,9 @@ export const normalizeDashboardSettingCopy = (raw) => {
 
   return {
     dashboard: {
-      sectionTitle: toText(
+      sectionTitle: toOverviewText(
         dashboard.sectionTitle,
-        toText(dashboard.dashboardLabel, "Dashboard")
+        toOverviewText(dashboard.dashboardLabel, "Overview")
       ),
       invoiceMessageFirstPartLabel: toText(
         dashboard.invoiceMessageFirstPartLabel,
@@ -43,7 +49,7 @@ export const normalizeDashboardSettingCopy = (raw) => {
         dashboard.downloadButtonValue,
         toText(dashboard.downloadButtonLabel, "Download Invoice")
       ),
-      dashboardLabel: toText(dashboard.dashboardLabel, "Dashboard"),
+      dashboardLabel: toOverviewText(dashboard.dashboardLabel, "Overview"),
       totalOrdersLabel: toText(dashboard.totalOrdersLabel, "Total Orders"),
       pendingOrderLabel: toText(dashboard.pendingOrderLabel, "Pending Order"),
       pendingOrderValue: toText(dashboard.pendingOrderValue, "Pending Orders"),

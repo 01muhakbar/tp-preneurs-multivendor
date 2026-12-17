@@ -231,7 +231,7 @@ export default function StoreCustomizationDashboardSettings2026({
                 </div>
                 <span className="db26-badge-sync">
                   <CheckCircle2 className="h-3 w-3" />
-                  <span>/user/dashboard</span>
+                  <span>/user/overview</span>
                 </span>
               </div>
 
@@ -252,7 +252,7 @@ export default function StoreCustomizationDashboardSettings2026({
                     className="db26-input"
                   />
                   <span className="db26-hint">
-                    {isIndo ? "Muncul di header utama halaman /user/dashboard" : "Appears as main header on /user/dashboard"}
+                    {isIndo ? "Muncul di header utama halaman /user/overview" : "Appears as main header on /user/overview"}
                   </span>
                 </div>
 
@@ -735,7 +735,7 @@ export default function StoreCustomizationDashboardSettings2026({
                     <span className="h-2 w-2 rounded-full bg-[var(--db26-orange)]" />
                     TP PRENEURS &bull; {dashboardData.dashboardLabel || "Dasbor"}
                   </span>
-                  <span className="text-[11px] text-slate-400">/user/dashboard</span>
+                  <span className="text-[11px] text-slate-400">/user/overview</span>
                 </div>
 
                 <div className="db26-preview-body">
@@ -940,7 +940,7 @@ export default function StoreCustomizationDashboardSettings2026({
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
                 <div>
                   <strong className="text-slate-800 dark:text-slate-100 block">
-                    1. /user/dashboard (Dasbor Pelanggan)
+                    1. /user/overview (Ringkasan Akun)
                   </strong>
                   <span className="text-slate-500 dark:text-slate-400">
                     {isIndo

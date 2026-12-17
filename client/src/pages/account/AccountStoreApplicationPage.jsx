@@ -1581,7 +1581,7 @@ export default function AccountStoreApplicationPage() {
                   </Link>
                 ) : null}
                 <Link
-                  to="/user/dashboard"
+                  to="/user/overview"
                   className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
                 >
                   Back to Dashboard
@@ -1637,7 +1637,7 @@ export default function AccountStoreApplicationPage() {
                 Start Application
               </button>
               <Link
-                to="/user/dashboard"
+                to="/user/overview"
                 className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -1934,7 +1934,7 @@ export default function AccountStoreApplicationPage() {
 
             <div className="mt-5 flex flex-wrap gap-3 text-sm text-slate-600">
               <Link
-                to="/user/dashboard"
+                to="/user/overview"
                 className="inline-flex items-center gap-2 font-semibold text-slate-700"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -2029,7 +2029,7 @@ export default function AccountStoreApplicationPage() {
                 </button>
               ) : (
                 <Link
-                  to="/user/dashboard"
+                  to="/user/overview"
                   className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
                 >
                   <ArrowLeft className="h-4 w-4" />
