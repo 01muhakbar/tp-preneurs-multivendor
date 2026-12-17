@@ -37,6 +37,7 @@ const StoreTermsAndConditionsPage = lazy(() =>
 );
 const StoreRefundPolicyPage = lazy(() => import("./pages/store/StoreRefundPolicyPage.jsx"));
 const StoreFaqPage = lazy(() => import("./pages/store/StoreFaqPage.jsx"));
+const StoreHelpCenterPage = lazy(() => import("./pages/store/StoreHelpCenterPage.jsx"));
 const StoreMicrositePage = lazy(() => import("./pages/store/StoreMicrositePage.jsx"));
 const StoreMicrositeProductDetailPage = lazy(() =>
   import("./pages/store/StoreMicrositeProductDetailPage.jsx")
@@ -235,6 +236,9 @@ const AdminStorePaymentProfilesPage = lazy(() =>
 const AdminBugReportsPage = lazy(() =>
   import("./pages/admin/AdminBugReportsPage.jsx")
 );
+const AdminHelpCenterPage = lazy(() =>
+  import("./pages/admin/AdminHelpCenterPage.jsx")
+);
 
 function LegacyAccountOrderDetailRedirect() {
   const { id } = useParams();
@@ -377,6 +381,16 @@ function LegacyStoreMicrositeProductRedirect() {
   return <Navigate to={target} replace />;
 }
 
+function LegacyHelpCategoryRedirect() {
+  const { slug } = useParams();
+  return <Navigate to={slug ? `/bantuan/kategori/${encodeURIComponent(slug)}` : "/bantuan"} replace />;
+}
+
+function LegacyHelpArticleRedirect() {
+  const { slug } = useParams();
+  return <Navigate to={slug ? `/bantuan/artikel/${encodeURIComponent(slug)}` : "/bantuan"} replace />;
+}
+
 function ScrollToTopOnRouteChange() {
   const location = useLocation();
 
@@ -420,6 +434,13 @@ export default function App() {
             }
           />
           <Route element={<MaintenanceRouteGuard scope="client" />}>
+            <Route path="/bantuan" element={<StoreHelpCenterPage mode="home" />} />
+            <Route path="/bantuan/kategori/:slug" element={<StoreHelpCenterPage mode="category" />} />
+            <Route path="/bantuan/artikel/:slug" element={<StoreHelpCenterPage mode="article" />} />
+            <Route path="/help" element={<Navigate to="/bantuan" replace />} />
+            <Route path="/pusat-bantuan" element={<Navigate to="/bantuan" replace />} />
+            <Route path="/help/category/:slug" element={<LegacyHelpCategoryRedirect />} />
+            <Route path="/help/article/:slug" element={<LegacyHelpArticleRedirect />} />
             <Route
               path="/store/:slug/products/:productSlug"
               element={<LegacyStoreMicrositeProductRedirect />}
@@ -1194,6 +1215,14 @@ export default function App() {
                 element={
                   <RequirePerm perm="SETTINGS_MANAGE">
                     <AdminBugReportsPage />
+                  </RequirePerm>
+                }
+              />
+              <Route
+                path="help-center"
+                element={
+                  <RequirePerm perm="SETTINGS_MANAGE">
+                    <AdminHelpCenterPage />
                   </RequirePerm>
                 }
               />

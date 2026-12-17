@@ -504,9 +504,35 @@ export default function StoreFaqPage() {
           </section>
         ) : null}
 
+        {/* Help Center Portal Callout Banner */}
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#034c85]/20 bg-[#034c85]/[0.04] px-5 py-4 dark:border-sky-500/30 dark:bg-sky-950/25 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-extrabold text-[#034c85] dark:text-sky-200">
+              {isId
+                ? "Butuh panduan langkah demi langkah yang lebih lengkap?"
+                : "Need detailed step-by-step guides?"}
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+              {isId
+                ? "Jelajahi Pusat Bantuan TP Preneurs untuk tutorial akun, pembayaran iPaymu, produk digital, hingga panduan penjual."
+                : "Explore the TP Preneurs Help Center for account, iPaymu payment, digital download, and seller tutorials."}
+            </p>
+          </div>
+          <Link
+            to={`/bantuan?lang=${lang}`}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#034c85] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#02365e]"
+          >
+            <span>{isId ? "Buka Pusat Bantuan" : "Open Help Center"}</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
         {/* Compact Policy & Support Footer Strip */}
         <footer className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 text-xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-semibold text-slate-600 dark:text-slate-300">
+            <Link to={`/bantuan?lang=${lang}`} className="font-bold text-[#034c85] hover:text-[#fe6f05] dark:text-sky-400">
+              {isId ? "Pusat Bantuan" : "Help Center"}
+            </Link>
             <Link to={`/refund-policy?lang=${lang}`} className="hover:text-[#fe6f05]">
               {isId ? "Kebijakan Refund" : "Refund Policy"}
             </Link>

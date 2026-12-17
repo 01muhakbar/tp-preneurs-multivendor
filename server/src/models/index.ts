@@ -44,6 +44,9 @@ import { NewsletterSubscriber } from "./NewsletterSubscriber.js";
 import { BugReport } from "./BugReport.js";
 import { StoreShowcase } from "./StoreShowcase.js";
 import { StoreShowcaseProduct } from "./StoreShowcaseProduct.js";
+import { HelpCategory } from "./HelpCategory.js";
+import { HelpArticle } from "./HelpArticle.js";
+import { HelpFeedback } from "./HelpFeedback.js";
 import { ensureSystemStoreRoles } from "../services/seller/storeRoles.js";
 
 type ProductUserIdFkRow = {
@@ -155,6 +158,9 @@ function initModels() {
   BugReport.initModel(sequelize);
   StoreShowcase.initModel(sequelize);
   StoreShowcaseProduct.initModel(sequelize);
+  HelpCategory.initModel(sequelize);
+  HelpArticle.initModel(sequelize);
+  HelpFeedback.initModel(sequelize);
   initStoreWithdrawal(sequelize);
 
   const models: any = {
@@ -201,6 +207,9 @@ function initModels() {
     BugReport,
     StoreShowcase,
     StoreShowcaseProduct,
+    HelpCategory,
+    HelpArticle,
+    HelpFeedback,
   };
 
   Object.values(models).forEach((model: any) => {
@@ -591,4 +600,7 @@ export {
   BugReport,
   StoreShowcase,
   StoreShowcaseProduct,
+  HelpCategory,
+  HelpArticle,
+  HelpFeedback,
 };
