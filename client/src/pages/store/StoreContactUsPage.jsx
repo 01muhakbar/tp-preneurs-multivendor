@@ -1,56 +1,23 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   Mail,
   MapPin,
   PhoneCall,
   Send,
-  Sparkles,
   CheckCircle2,
   AlertCircle,
   Loader2,
   ExternalLink,
+  ChevronRight,
+  MessageCircle,
+  Clock,
+  Headphones,
 } from "lucide-react";
 import { getStoreCustomization } from "../../api/public/storeCustomizationPublic.ts";
 import { UiEmptyState, UiErrorState } from "../../components/primitives/state/index.js";
 import { useStorePolicyLang } from "../../utils/storePolicyLang.js";
-
-const BRAND_BLUE = "#034c85";
-const BRAND_ORANGE = "#fe6f05";
-
-const DEFAULT_CONTACT_US_DISABLED = {
-  pageHeader: {
-    enabled: false,
-    backgroundImageDataUrl: "",
-    pageTitle: "",
-  },
-  emailBox: {
-    enabled: false,
-    title: "",
-    email: "",
-    text: "",
-  },
-  callBox: {
-    enabled: false,
-    title: "",
-    phone: "",
-    text: "",
-  },
-  addressBox: {
-    enabled: false,
-    title: "",
-    address: "",
-  },
-  middleLeftColumn: {
-    enabled: false,
-    imageDataUrl: "",
-  },
-  contactForm: {
-    enabled: false,
-    title: "",
-    description: "",
-  },
-};
 
 const toText = (value, fallback = "") => {
   const normalized = String(value ?? "").trim();
@@ -87,14 +54,25 @@ const toTelHref = (value) => {
   return digits ? `tel:${digits}` : "";
 };
 
-const isKachabazarJargon = (value) => {
-  const normalized = String(value ?? "").toLowerCase();
+const toWhatsAppHref = (value) => {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  if (!digits) return "https://wa.me/628218866824";
+  if (digits.startsWith("0")) return `https://wa.me/62${digits.slice(1)}`;
+  if (digits.startsWith("62")) return `https://wa.me/${digits}`;
+  return `https://wa.me/${digits}`;
+};
+
+const isLegacyContactText = (value) => {
+  const normalized = String(value ?? "").trim().toLowerCase();
   return (
     normalized.includes("kachabazar") ||
-    normalized.includes("process-centric total linkage") ||
-    normalized.includes("clicks-and-mortar ministerate") ||
-    normalized.includes("plagiarized strategic users") ||
-    normalized.includes("boho one, bridge street west")
+    normalized.includes("process-centric") ||
+    normalized.includes("clicks-and-mortar") ||
+    normalized.includes("plagiarized strategic") ||
+    normalized.includes("boho one") ||
+    normalized.includes("029-00124667") ||
+    normalized.includes("811-444-2026") ||
+    normalized === "for any support just send your query"
   );
 };
 
@@ -113,220 +91,149 @@ const normalizeContactUs = (raw, isIndonesian = false) => {
   const contactForm =
     source.contactForm && typeof source.contactForm === "object" ? source.contactForm : {};
 
-  // Clean email
-  let cleanEmail = toText(emailBox.email, DEFAULT_CONTACT_US_DISABLED.emailBox.email);
-  if (!cleanEmail || cleanEmail.toLowerCase().includes("kachabazar.com")) {
+  const localizeField = (val, fallback, idAliases, enAliases) => {
+    const text = toText(val, "");
+    if (!text || isLegacyContactText(text)) return fallback;
+    const lower = text.toLowerCase();
+    if (isIndonesian && enAliases.includes(lower)) return fallback;
+    if (!isIndonesian && idAliases.includes(lower)) return fallback;
+    return text;
+  };
+
+  let cleanEmail = toText(emailBox.email, "");
+  if (
+    !cleanEmail ||
+    cleanEmail.toLowerCase().includes("kachabazar") ||
+    cleanEmail.toLowerCase() === "support@tppreneurs.com"
+  ) {
     cleanEmail = "tppreneurs@gmail.com";
   }
 
-  // Clean email text (subtitle)
-  let rawEmailText = toText(emailBox.text, DEFAULT_CONTACT_US_DISABLED.emailBox.text);
-  let cleanEmailText = "";
-  if (isIndonesian) {
-    cleanEmailText =
-      !rawEmailText || isKachabazarJargon(rawEmailText) || rawEmailText.toLowerCase().includes("fast response")
-        ? "Respon cepat 1x24 jam"
-        : rawEmailText;
-  } else {
-    cleanEmailText =
-      !rawEmailText || isKachabazarJargon(rawEmailText) || rawEmailText.toLowerCase().includes("respon cepat")
-        ? "Fast response within 24h"
-        : rawEmailText;
+  const rawEmailText = toText(emailBox.text, "");
+  const defaultEmailText = isIndonesian
+    ? "Respon cepat maks. 1×24 jam kerja"
+    : "Fast response within 24 business hours";
+  const cleanEmailText =
+    !rawEmailText ||
+    isLegacyContactText(rawEmailText) ||
+    (isIndonesian && rawEmailText.toLowerCase().includes("fast response")) ||
+    (!isIndonesian && rawEmailText.toLowerCase().includes("respon cepat"))
+      ? defaultEmailText
+      : rawEmailText;
+
+  let cleanPhone = toText(callBox.phone, "");
+  if (!cleanPhone || isLegacyContactText(cleanPhone)) {
+    cleanPhone = "+62 821-8866-824";
+  } else if (cleanPhone === "+62821-8866-824") {
+    cleanPhone = "+62 821-8866-824";
   }
 
-  // Clean phone
-  let cleanPhone = toText(callBox.phone, DEFAULT_CONTACT_US_DISABLED.callBox.phone);
-  if (!cleanPhone || cleanPhone === "029-00124667") {
-    cleanPhone = "+62821-8866-824";
+  const rawCallText = toText(callBox.text, "");
+  const defaultCallText = isIndonesian
+    ? "Senin–Jumat, 09.00–17.00 WITA"
+    : "Mon–Fri, 09:00–17:00 WITA";
+  const cleanCallText =
+    !rawCallText ||
+    isLegacyContactText(rawCallText) ||
+    (isIndonesian &&
+      (rawCallText.toLowerCase().includes("mon - fri") ||
+        rawCallText.toLowerCase().includes("mon–fri"))) ||
+    (!isIndonesian &&
+      (rawCallText.toLowerCase().includes("senin - jumat") ||
+        rawCallText.toLowerCase().includes("senin–jumat")))
+      ? defaultCallText
+      : rawCallText;
+
+  let cleanAddress = toText(addressBox.address, "");
+  if (!cleanAddress || isLegacyContactText(cleanAddress)) {
+    cleanAddress =
+      "Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222";
   }
 
-  // Clean call text (hours)
-  let rawCallText = toText(callBox.text, DEFAULT_CONTACT_US_DISABLED.callBox.text);
-  let cleanCallText = "";
-  if (isIndonesian) {
-    cleanCallText =
-      !rawCallText || isKachabazarJargon(rawCallText) || rawCallText.toLowerCase().includes("mon - fri")
-        ? "Senin - Jumat, 09:00 - 17:00 WITA"
-        : rawCallText;
-  } else {
-    cleanCallText =
-      !rawCallText || isKachabazarJargon(rawCallText) || rawCallText.toLowerCase().includes("senin - jumat")
-        ? "Mon - Fri, 09:00 - 17:00 WITA"
-        : rawCallText;
-  }
-
-  // Clean address
-  let cleanAddress = toText(addressBox.address, DEFAULT_CONTACT_US_DISABLED.addressBox.address);
-  if (!cleanAddress || isKachabazarJargon(cleanAddress)) {
-    cleanAddress = "Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222";
-  }
-
-  // Page title translation
-  let rawPageTitle = toText(pageHeader.pageTitle, "").trim();
-  let cleanPageTitle = "";
-  if (isIndonesian) {
-    cleanPageTitle =
-      !rawPageTitle ||
-      rawPageTitle.toLowerCase() === "contact us" ||
-      rawPageTitle.toLowerCase() === "contact us." ||
-      rawPageTitle.toLowerCase() === "hubungi kami"
-        ? "Hubungi Kami"
-        : rawPageTitle;
-  } else {
-    cleanPageTitle =
-      !rawPageTitle ||
-      rawPageTitle.toLowerCase() === "hubungi kami" ||
-      rawPageTitle.toLowerCase() === "hubungi kami." ||
-      rawPageTitle.toLowerCase() === "contact us"
-        ? "Contact Us"
-        : rawPageTitle;
-  }
-
-  // Email box title translation
-  let rawEmailTitle = toText(emailBox.title, "").trim();
-  let cleanEmailTitle = "";
-  if (isIndonesian) {
-    cleanEmailTitle =
-      !rawEmailTitle ||
-      rawEmailTitle.toLowerCase() === "email us" ||
-      rawEmailTitle.toLowerCase() === "email" ||
-      rawEmailTitle.toLowerCase() === "email kami"
-        ? "Email Kami"
-        : rawEmailTitle;
-  } else {
-    cleanEmailTitle =
-      !rawEmailTitle ||
-      rawEmailTitle.toLowerCase() === "email kami" ||
-      rawEmailTitle.toLowerCase() === "email" ||
-      rawEmailTitle.toLowerCase() === "email us"
-        ? "Email Us"
-        : rawEmailTitle;
-  }
-
-  // Call box title translation
-  let rawCallTitle = toText(callBox.title, "").trim();
-  let cleanCallTitle = "";
-  if (isIndonesian) {
-    cleanCallTitle =
-      !rawCallTitle ||
-      rawCallTitle.toLowerCase() === "call us" ||
-      rawCallTitle.toLowerCase() === "telepon" ||
-      rawCallTitle.toLowerCase() === "telepon kami"
-        ? "Telepon Kami"
-        : rawCallTitle;
-  } else {
-    cleanCallTitle =
-      !rawCallTitle ||
-      rawCallTitle.toLowerCase() === "telepon kami" ||
-      rawCallTitle.toLowerCase() === "telepon" ||
-      rawCallTitle.toLowerCase() === "call us"
-        ? "Call Us"
-        : rawCallTitle;
-  }
-
-  // Address box title translation
-  let rawAddressTitle = toText(addressBox.title, "").trim();
-  let cleanAddressTitle = "";
-  if (isIndonesian) {
-    cleanAddressTitle =
-      !rawAddressTitle ||
-      rawAddressTitle.toLowerCase() === "location" ||
-      rawAddressTitle.toLowerCase() === "lokasi kantor" ||
-      rawAddressTitle.toLowerCase() === "lokasi"
-        ? "Lokasi"
-        : rawAddressTitle;
-  } else {
-    cleanAddressTitle =
-      !rawAddressTitle ||
-      rawAddressTitle.toLowerCase() === "lokasi" ||
-      rawAddressTitle.toLowerCase() === "lokasi kantor" ||
-      rawAddressTitle.toLowerCase() === "location"
-        ? "Location"
-        : rawAddressTitle;
-  }
-
-  // Form title translation
-  let rawFormTitle = toText(contactForm.title, "");
-  let cleanFormTitle = "";
-  if (isIndonesian) {
-    cleanFormTitle =
-      !rawFormTitle ||
-      isKachabazarJargon(rawFormTitle) ||
-      rawFormTitle.toLowerCase() === "send a message" ||
-      rawFormTitle.toLowerCase() === "for any support just send your query"
-        ? "Kirim Pesan"
-        : rawFormTitle;
-  } else {
-    cleanFormTitle =
-      !rawFormTitle ||
-      isKachabazarJargon(rawFormTitle) ||
-      rawFormTitle.toLowerCase() === "kirim pesan" ||
-      rawFormTitle.toLowerCase() === "for any support just send your query"
-        ? "Send a Message"
-        : rawFormTitle;
-  }
-
-  // Form description translation
-  let rawFormDesc = toText(contactForm.description, "");
-  let cleanFormDescription = "";
-  if (isIndonesian) {
-    cleanFormDescription =
-      !rawFormDesc ||
-      isKachabazarJargon(rawFormDesc) ||
-      rawFormDesc.toLowerCase().includes("have questions or need assistance")
-        ? "Ada pertanyaan atau butuh bantuan? Kirimkan pesan Anda kepada tim kami."
-        : rawFormDesc;
-  } else {
-    cleanFormDescription =
-      !rawFormDesc ||
-      isKachabazarJargon(rawFormDesc) ||
-      rawFormDesc.toLowerCase().includes("ada pertanyaan atau butuh bantuan") ||
-      rawFormDesc.toLowerCase().includes("silakan kirimkan pertanyaan")
-        ? "Have questions or need assistance? Send us a message and our team will get back to you shortly."
-        : rawFormDesc;
-  }
+  const rawFormDesc = toText(contactForm.description, "");
+  const defaultFormDesc = isIndonesian
+    ? "Butuh bantuan pesanan, retur, atau kerja sama? Kirimkan pesan Anda melalui formulir ini."
+    : "Need help with orders, returns, or partnerships? Send us a message and our team will respond promptly.";
+  const cleanFormDescription =
+    !rawFormDesc ||
+    isLegacyContactText(rawFormDesc) ||
+    (isIndonesian &&
+      (rawFormDesc.toLowerCase().includes("have questions or need assistance") ||
+        rawFormDesc.toLowerCase().includes("need help with orders") ||
+        rawFormDesc.toLowerCase().includes("our customer support team"))) ||
+    (!isIndonesian &&
+      (rawFormDesc.toLowerCase().includes("ada pertanyaan atau butuh bantuan") ||
+        rawFormDesc.toLowerCase().includes("butuh bantuan transaksi") ||
+        rawFormDesc.toLowerCase().includes("butuh bantuan pesanan") ||
+        rawFormDesc.toLowerCase().includes("tim layanan pelanggan kami")))
+      ? defaultFormDesc
+      : rawFormDesc;
 
   return {
     pageHeader: {
-      enabled: toBool(pageHeader.enabled, DEFAULT_CONTACT_US_DISABLED.pageHeader.enabled),
+      enabled: toBool(pageHeader.enabled, true),
       backgroundImageDataUrl: toImageDataUrl(
         pageHeader.backgroundImageDataUrl,
         pageHeader.backgroundImage,
         pageHeader.imageDataUrl,
         pageHeader.image
       ),
-      pageTitle: cleanPageTitle,
+      pageTitle: localizeField(
+        pageHeader.pageTitle,
+        isIndonesian ? "Hubungi Kami" : "Contact Us",
+        ["hubungi kami", "hubungi kami.", "kontak kami", "kontak"],
+        ["contact us", "contact us.", "contact"]
+      ),
     },
     emailBox: {
-      enabled: toBool(emailBox.enabled, DEFAULT_CONTACT_US_DISABLED.emailBox.enabled),
-      title: cleanEmailTitle,
+      enabled: toBool(emailBox.enabled, true),
+      title: localizeField(
+        emailBox.title,
+        isIndonesian ? "Email Resmi" : "Official Email",
+        ["email kami", "email resmi", "alamat email"],
+        ["email us", "official email", "email"]
+      ),
       email: cleanEmail,
       text: cleanEmailText,
     },
     callBox: {
-      enabled: toBool(callBox.enabled, DEFAULT_CONTACT_US_DISABLED.callBox.enabled),
-      title: cleanCallTitle,
+      enabled: toBool(callBox.enabled, true),
+      title: localizeField(
+        callBox.title,
+        isIndonesian ? "Telepon & WhatsApp" : "Phone & WhatsApp",
+        ["telepon kami", "telepon & whatsapp", "telepon"],
+        ["call us", "phone & whatsapp", "phone", "whatsapp"]
+      ),
       phone: cleanPhone,
       text: cleanCallText,
     },
     addressBox: {
-      enabled: toBool(addressBox.enabled, DEFAULT_CONTACT_US_DISABLED.addressBox.enabled),
-      title: cleanAddressTitle,
+      enabled: toBool(addressBox.enabled, true),
+      title: localizeField(
+        addressBox.title,
+        isIndonesian ? "Alamat Operasional" : "Office Address",
+        ["lokasi", "lokasi kantor", "alamat operasional", "alamat kantor", "alamat"],
+        ["location", "office address", "address"]
+      ),
       address: cleanAddress,
     },
     middleLeftColumn: {
-      enabled: toBool(
-        middleLeftColumn.enabled,
-        DEFAULT_CONTACT_US_DISABLED.middleLeftColumn.enabled
-      ),
-      imageDataUrl: toImageDataUrl(
-        middleLeftColumn.imageDataUrl,
-        middleLeftColumn.image
-      ),
+      enabled: toBool(middleLeftColumn.enabled, true),
+      imageDataUrl: toImageDataUrl(middleLeftColumn.imageDataUrl, middleLeftColumn.image),
     },
     contactForm: {
-      enabled: toBool(contactForm.enabled, DEFAULT_CONTACT_US_DISABLED.contactForm.enabled),
-      title: cleanFormTitle,
+      enabled: toBool(contactForm.enabled, true),
+      title: localizeField(
+        contactForm.title,
+        isIndonesian ? "Kirim Pesan Langsung" : "Send Us a Message",
+        ["kirim pesan", "kirim pesan langsung", "formulir pesan"],
+        [
+          "for any support just send your query",
+          "send us a message",
+          "send a message",
+          "send message",
+        ]
+      ),
       description: cleanFormDescription,
     },
   };
@@ -334,20 +241,18 @@ const normalizeContactUs = (raw, isIndonesian = false) => {
 
 function ContactUsSkeleton() {
   return (
-    <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
-      <div className="h-44 sm:h-52 w-full animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="mx-auto max-w-4xl space-y-5 px-4 py-8 sm:px-6">
+      <div className="h-5 w-36 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+      <div className="h-40 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+      <div className="grid gap-4 sm:grid-cols-3">
         {Array.from({ length: 3 }).map((_, index) => (
           <div
             key={`contact-skeleton-card-${index}`}
-            className="h-40 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800"
+            className="h-36 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800"
           />
         ))}
       </div>
-      <div className="grid gap-6 lg:grid-cols-12">
-        <div className="hidden lg:block lg:col-span-5 h-80 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
-        <div className="lg:col-span-7 h-96 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
-      </div>
+      <div className="h-80 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
     </div>
   );
 }
@@ -366,59 +271,77 @@ export default function StoreContactUsPage() {
     staleTime: 30_000,
   });
 
-  const contactUsRaw = contactQuery.data?.customization?.contactUs;
+  const contactUsRaw =
+    contactQuery.data?.data?.customization?.contactUs ||
+    contactQuery.data?.customization?.contactUs;
   const contactUs = useMemo(
     () => normalizeContactUs(contactUsRaw, isIndonesian),
     [contactUsRaw, isIndonesian]
   );
 
+  const whatsAppUrl = useMemo(
+    () => toWhatsAppHref(contactUs.callBox.phone),
+    [contactUs.callBox.phone]
+  );
+
   const cards = useMemo(
-    () => [
-      contactUs.emailBox.enabled &&
-      (hasText(contactUs.emailBox.title) ||
-        hasText(contactUs.emailBox.email) ||
-        hasText(contactUs.emailBox.text))
-        ? {
-            key: "email",
-            title: contactUs.emailBox.title,
-            primary: hasText(contactUs.emailBox.email) ? contactUs.emailBox.email : "",
-            text: contactUs.emailBox.text,
-            href: isDisplayEmail(contactUs.emailBox.email)
-              ? `mailto:${contactUs.emailBox.email}`
-              : "",
-            actionLabel: isIndonesian ? "Kirim Email" : "Send Email",
-            Icon: Mail,
-          }
-        : null,
-      contactUs.callBox.enabled &&
-      (hasText(contactUs.callBox.title) ||
-        hasText(contactUs.callBox.phone) ||
-        hasText(contactUs.callBox.text))
-        ? {
-            key: "call",
-            title: contactUs.callBox.title,
-            primary: hasText(contactUs.callBox.phone) ? contactUs.callBox.phone : "",
-            text: contactUs.callBox.text,
-            href: toTelHref(contactUs.callBox.phone),
-            actionLabel: isIndonesian ? "Hubungi Sekarang" : "Call Now",
-            Icon: PhoneCall,
-          }
-        : null,
-      contactUs.addressBox.enabled &&
-      (hasText(contactUs.addressBox.title) || hasText(contactUs.addressBox.address))
-        ? {
-            key: "address",
-            title: contactUs.addressBox.title,
-            primary: contactUs.addressBox.address,
-            text: "",
-            href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-              contactUs.addressBox.address
-            )}`,
-            actionLabel: isIndonesian ? "Buka di Google Maps" : "View on Google Maps",
-            Icon: MapPin,
-          }
-        : null,
-    ].filter(Boolean),
+    () =>
+      [
+        contactUs.emailBox.enabled &&
+        (hasText(contactUs.emailBox.title) ||
+          hasText(contactUs.emailBox.email) ||
+          hasText(contactUs.emailBox.text))
+          ? {
+              key: "email",
+              title: contactUs.emailBox.title,
+              primary: contactUs.emailBox.email,
+              text: contactUs.emailBox.text,
+              href: isDisplayEmail(contactUs.emailBox.email)
+                ? `mailto:${contactUs.emailBox.email}`
+                : "",
+              actionHref: isDisplayEmail(contactUs.emailBox.email)
+                ? `mailto:${contactUs.emailBox.email}`
+                : "",
+              actionLabel: isIndonesian ? "Kirim Email" : "Send Email",
+              external: false,
+              Icon: Mail,
+            }
+          : null,
+        contactUs.callBox.enabled &&
+        (hasText(contactUs.callBox.title) ||
+          hasText(contactUs.callBox.phone) ||
+          hasText(contactUs.callBox.text))
+          ? {
+              key: "call",
+              title: contactUs.callBox.title,
+              primary: contactUs.callBox.phone,
+              text: contactUs.callBox.text,
+              href: toTelHref(contactUs.callBox.phone),
+              actionHref: whatsAppUrl,
+              actionLabel: isIndonesian ? "Chat WhatsApp" : "Chat on WhatsApp",
+              external: true,
+              Icon: PhoneCall,
+            }
+          : null,
+        contactUs.addressBox.enabled &&
+        (hasText(contactUs.addressBox.title) || hasText(contactUs.addressBox.address))
+          ? {
+              key: "address",
+              title: contactUs.addressBox.title,
+              primary: contactUs.addressBox.address,
+              text: "",
+              href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                contactUs.addressBox.address
+              )}`,
+              actionHref: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                contactUs.addressBox.address
+              )}`,
+              actionLabel: isIndonesian ? "Buka di Google Maps" : "Open in Google Maps",
+              external: true,
+              Icon: MapPin,
+            }
+          : null,
+      ].filter(Boolean),
     [
       contactUs.addressBox.address,
       contactUs.addressBox.enabled,
@@ -432,6 +355,7 @@ export default function StoreContactUsPage() {
       contactUs.emailBox.text,
       contactUs.emailBox.title,
       isIndonesian,
+      whatsAppUrl,
     ]
   );
 
@@ -491,8 +415,8 @@ export default function StoreContactUsPage() {
       setForm({ name: "", email: "", message: "" });
       setFormSuccess(
         isIndonesian
-          ? "Terima kasih! Pesan Anda telah kami terima dengan baik."
-          : "Thank you! We have received your message."
+          ? "Terima kasih! Pesan Anda telah kami terima dan akan segera ditindaklanjuti."
+          : "Thank you! Your message has been received and our team will follow up shortly."
       );
     } catch (err) {
       setFormError(
@@ -514,7 +438,7 @@ export default function StoreContactUsPage() {
       contactQuery.error?.message ||
       (isIndonesian ? "Gagal memuat halaman kontak." : "Failed to load contact page.");
     return (
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         <UiErrorState
           title={isIndonesian ? "Gagal Memuat Kontak" : "Failed to load Contact Us"}
           message={errorMessage}
@@ -524,160 +448,169 @@ export default function StoreContactUsPage() {
     );
   }
 
-  if (!contactUsRaw) {
-    return (
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
-        <UiEmptyState
-          title={isIndonesian ? "Konten kontak belum dikonfigurasi." : "Contact content is not configured yet."}
-          description={isIndonesian ? "Silakan periksa kembali nanti." : "Please check back later."}
-        />
-      </div>
-    );
-  }
-
   if (!hasAnyEnabledSection) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         <UiEmptyState
           title={isIndonesian ? "Halaman kontak sedang dinonaktifkan." : "Contact page is disabled."}
-          description={isIndonesian ? "Semua blok kontak saat ini dimatikan oleh admin." : "All contact blocks are currently disabled."}
+          description={
+            isIndonesian
+              ? "Semua blok kontak saat ini sedang tidak tersedia."
+              : "All contact sections are currently disabled."
+          }
         />
       </div>
     );
   }
 
   const hasHeroBackground = Boolean(contactUs.pageHeader.backgroundImageDataUrl);
-  const showMiddleLeftImage =
+  const showCustomImage =
     contactUs.middleLeftColumn.enabled && Boolean(contactUs.middleLeftColumn.imageDataUrl);
   const showContactForm = contactUs.contactForm.enabled;
-  const hasContactFormHeading =
-    hasText(contactUs.contactForm.title) || hasText(contactUs.contactForm.description);
 
   return (
-    <div
-      className="min-h-screen bg-slate-50/60 pb-16 text-slate-900 dark:bg-[#07121e] dark:text-slate-100"
-      style={{
-        "--brand-blue": BRAND_BLUE,
-        "--brand-orange": BRAND_ORANGE,
-      }}
-    >
-      {/* 1. HERO HEADER */}
-      {contactUs.pageHeader.enabled ? (
-        <section
-          className="relative overflow-hidden border-b border-slate-200/80 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[#034c85]/15 via-transparent to-transparent dark:border-white/10 dark:bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] dark:from-[#034c85]/30 dark:via-[#07121e] dark:to-[#07121e]"
-          style={
-            hasHeroBackground
-              ? {
-                  backgroundImage: `linear-gradient(135deg, rgba(3,76,133,0.92), rgba(7,18,30,0.85)), url(${contactUs.pageHeader.backgroundImageDataUrl})`,
-                  backgroundSize: "cover",
-                  backgroundPosition: "center",
-                }
-              : undefined
-          }
-        >
-          {/* Subtle Decorative Ambient Glow */}
-          <div className="pointer-events-none absolute -top-24 right-1/4 h-72 w-72 rounded-full bg-[#fe6f05]/15 blur-3xl" />
-          <div className="pointer-events-none absolute -bottom-24 left-1/4 h-72 w-72 rounded-full bg-[#034c85]/20 blur-3xl" />
-
-          <div className="relative mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8 text-center">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[#034c85]/20 bg-white/70 px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-[#034c85] shadow-xs backdrop-blur-md dark:border-white/15 dark:bg-white/10 dark:text-orange-300">
-              <Sparkles className="h-3.5 w-3.5 text-[#fe6f05]" />
-              <span>{isIndonesian ? "Pusat Bantuan & Kontak" : "Support & Help Center"}</span>
-            </div>
-
-            <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl lg:text-5xl dark:text-white">
+    <div className="min-h-screen bg-slate-50/70 pb-16 dark:bg-slate-950">
+      <div className="mx-auto max-w-4xl space-y-6 px-4 pt-6 sm:px-6">
+        {/* Top Breadcrumb + Inline Language Switcher */}
+        <div className="flex items-center justify-between gap-3">
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400"
+          >
+            <Link to="/" className="transition hover:text-[#034c85] dark:hover:text-sky-400">
+              {isIndonesian ? "Beranda" : "Home"}
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
               {contactUs.pageHeader.pageTitle}
-            </h1>
+            </span>
+          </nav>
 
-            <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-600 sm:text-base dark:text-slate-300">
-              {isIndonesian
-                ? "Hubungi tim kami untuk konsultasi, kerja sama, dan bantuan layanan TP Preneurs."
-                : "Reach out to our team for questions, partnerships, or customer assistance."}
-            </p>
-            <div className="mt-4 flex justify-center">
-              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white/90 p-0.5 text-[11px] font-bold shadow-xs dark:border-slate-700 dark:bg-slate-900">
-                <button
-                  type="button"
-                  onClick={() => setStoreLang("id")}
-                  className={`rounded-md px-2.5 py-1 transition ${
-                    isIndonesian ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                  }`}
-                >
-                  ID Indonesia
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStoreLang("en")}
-                  className={`rounded-md px-2.5 py-1 transition ${
-                    !isIndonesian ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
-                  }`}
-                >
-                  EN English
-                </button>
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => setStoreLang("id")}
+              className={`rounded-md px-2.5 py-1 transition ${
+                isIndonesian
+                  ? "bg-[#034c85] text-white"
+                  : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              }`}
+            >
+              ID
+            </button>
+            <button
+              type="button"
+              onClick={() => setStoreLang("en")}
+              className={`rounded-md px-2.5 py-1 transition ${
+                !isIndonesian
+                  ? "bg-[#034c85] text-white"
+                  : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              }`}
+            >
+              EN
+            </button>
+          </div>
+        </div>
+
+        {/* 1. CLEAN TP PRENEURS HERO HEADER */}
+        {contactUs.pageHeader.enabled ? (
+          <header
+            className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#034c85] via-[#023b68] to-[#012645] px-6 py-7 text-white shadow-sm sm:px-8 sm:py-9"
+            style={
+              hasHeroBackground
+                ? {
+                    backgroundImage: `linear-gradient(rgba(3, 76, 133, 0.88), rgba(2, 45, 82, 0.94)), url(${contactUs.pageHeader.backgroundImageDataUrl})`,
+                    backgroundSize: "cover",
+                    backgroundPosition: "center",
+                  }
+                : undefined
+            }
+          >
+            <div className="relative z-10 max-w-2xl space-y-2">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-orange-300">
+                <Headphones className="h-3.5 w-3.5 text-[#fe6f05]" />
+                <span>
+                  {isIndonesian ? "Pusat Bantuan & Kontak TP Preneurs" : "TP Preneurs Support & Contact"}
+                </span>
+              </div>
+
+              <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
+                {contactUs.pageHeader.pageTitle}
+              </h1>
+
+              <p className="text-xs leading-relaxed text-slate-200/90 sm:text-sm">
+                {isIndonesian
+                  ? "Hubungi tim layanan resmi TP Preneurs untuk bantuan transaksi, pengajuan retur/refund, pendaftaran penjual Edupreneur, maupun kerja sama."
+                  : "Contact TP Preneurs official support for order assistance, return or refund inquiries, Edupreneur seller onboarding, or partnerships."}
+              </p>
+
+              <div className="inline-flex items-center gap-1.5 pt-1 text-[11px] font-medium text-slate-300">
+                <Clock className="h-3.5 w-3.5 text-[#fe6f05]" />
+                <span>{contactUs.callBox.text}</span>
               </div>
             </div>
-          </div>
-        </section>
-      ) : null}
+          </header>
+        ) : null}
 
-      <div className="mx-auto max-w-7xl space-y-10 px-4 pt-8 sm:px-6 sm:pt-10 lg:px-8">
         {/* 2. CONTACT INFO CARDS */}
         {cards.length > 0 ? (
-          <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <section className="grid gap-4 sm:grid-cols-3">
             {cards.map((card) => {
               const Icon = card.Icon;
               return (
                 <article
                   key={card.key}
-                  className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#fe6f05]/40 hover:shadow-xl hover:shadow-[#034c85]/10 dark:border-white/10 dark:bg-slate-900/70"
+                  className="group flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:border-[#034c85]/40 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-500/40"
                 >
-                  <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-[#034c85]/10 text-[#034c85] transition-colors duration-300 group-hover:bg-[#fe6f05]/15 group-hover:text-[#fe6f05] dark:bg-white/10 dark:text-orange-400">
-                        <Icon className="h-6 w-6" />
-                      </div>
-                      <span className="text-xs font-bold uppercase tracking-wider text-[#fe6f05]">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#034c85]/10 text-[#034c85] dark:bg-sky-900/40 dark:text-sky-300">
+                        <Icon className="h-5 w-5 text-[#fe6f05]" />
+                      </span>
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#fe6f05]">
                         {card.title}
                       </span>
                     </div>
 
-                    <div>
+                    <div className="space-y-1">
                       {hasText(card.primary) ? (
                         card.href ? (
                           <a
                             href={card.href}
                             target={card.key === "address" ? "_blank" : undefined}
                             rel={card.key === "address" ? "noopener noreferrer" : undefined}
-                            className="text-base font-bold text-slate-900 transition-colors hover:text-[#fe6f05] dark:text-white dark:hover:text-[#fe6f05]"
+                            className="block break-words text-sm font-bold leading-snug text-slate-900 transition hover:text-[#fe6f05] dark:text-slate-100 dark:hover:text-[#fe6f05]"
                           >
                             {card.primary}
                           </a>
                         ) : (
-                          <p className="text-base font-bold text-slate-900 dark:text-white">
+                          <p className="break-words text-sm font-bold leading-snug text-slate-900 dark:text-slate-100">
                             {card.primary}
                           </p>
                         )
                       ) : null}
 
                       {hasText(card.text) ? (
-                        <p className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                        <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                           {card.text}
                         </p>
                       ) : null}
                     </div>
                   </div>
 
-                  {card.href ? (
-                    <div className="mt-5 pt-3 border-t border-slate-100 dark:border-white/5">
+                  {card.actionHref ? (
+                    <div className="mt-4 border-t border-slate-100 pt-3 dark:border-slate-800">
                       <a
-                        href={card.href}
-                        target={card.key === "address" ? "_blank" : undefined}
-                        rel={card.key === "address" ? "noopener noreferrer" : undefined}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#034c85] transition-colors hover:text-[#fe6f05] dark:text-slate-300 dark:hover:text-[#fe6f05]"
+                        href={card.actionHref}
+                        target={card.external ? "_blank" : undefined}
+                        rel={card.external ? "noopener noreferrer" : undefined}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[#034c85] transition hover:text-[#fe6f05] dark:text-sky-400 dark:hover:text-[#fe6f05]"
                       >
                         <span>{card.actionLabel}</span>
                         {card.key === "address" ? (
                           <ExternalLink className="h-3.5 w-3.5" />
+                        ) : card.key === "call" ? (
+                          <MessageCircle className="h-3.5 w-3.5" />
                         ) : (
                           <Send className="h-3.5 w-3.5" />
                         )}
@@ -690,98 +623,88 @@ export default function StoreContactUsPage() {
           </section>
         ) : null}
 
-        {/* 3. CONTACT FORM & MIDDLE LEFT IMAGE */}
-        {showMiddleLeftImage || showContactForm ? (
-          <section className="overflow-hidden rounded-3xl border border-slate-200/90 bg-white p-6 shadow-sm sm:p-8 lg:p-10 dark:border-white/10 dark:bg-slate-900/70">
-            <div
-              className={`grid gap-8 lg:gap-12 items-center ${
-                showMiddleLeftImage && showContactForm
-                  ? "lg:grid-cols-12"
-                  : "max-w-2xl mx-auto"
-              }`}
-            >
-              {/* Optional Middle Left Column Graphic */}
-              {showMiddleLeftImage ? (
-                <div className="lg:col-span-5 flex justify-center">
-                  <div className="relative w-full max-w-md overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50 shadow-md dark:border-white/10 dark:bg-slate-800">
-                    <img
-                      src={contactUs.middleLeftColumn.imageDataUrl}
-                      alt={isIndonesian ? "Kontak TP Preneurs" : "Contact TP Preneurs"}
-                      className="h-full max-h-[460px] w-full object-cover"
-                    />
-                  </div>
-                </div>
-              ) : null}
-
-              {/* Contact Form Block */}
+        {/* 3. BALANCED 2-COLUMN CONTACT FORM & SUPPORT PANEL */}
+        {showContactForm || showCustomImage ? (
+          <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+            <div className="grid items-start gap-8 lg:grid-cols-12">
               {showContactForm ? (
-                <div
-                  className={
-                    showMiddleLeftImage ? "lg:col-span-7 space-y-6" : "w-full space-y-6"
-                  }
-                >
-                  {hasContactFormHeading ? (
-                    <div>
-                      {hasText(contactUs.contactForm.title) ? (
-                        <h2 className="text-2xl font-extrabold tracking-tight text-[#034c85] sm:text-3xl dark:text-white">
-                          {contactUs.contactForm.title}
-                        </h2>
-                      ) : null}
-                      {hasText(contactUs.contactForm.description) ? (
-                        <p className="mt-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                          {contactUs.contactForm.description}
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : null}
+                <div className="space-y-5 lg:col-span-7">
+                  <div className="space-y-1.5">
+                    {hasText(contactUs.contactForm.title) ? (
+                      <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-2xl">
+                        {contactUs.contactForm.title}
+                      </h2>
+                    ) : null}
+                    {hasText(contactUs.contactForm.description) ? (
+                      <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                        {contactUs.contactForm.description}
+                      </p>
+                    ) : null}
+                  </div>
 
                   <form onSubmit={onSubmit} className="space-y-4">
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                        {isIndonesian ? "Nama Lengkap" : "Full Name"}{" "}
-                        <span className="text-[#fe6f05]">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder={isIndonesian ? "Masukkan nama lengkap Anda" : "Enter your full name"}
-                        value={form.name}
-                        onChange={(event) => onChange("name", event.target.value)}
-                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 text-sm text-slate-900 transition-all placeholder:text-slate-400 focus:border-[#fe6f05] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-white dark:focus:border-[#fe6f05] dark:focus:bg-slate-800"
-                      />
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="contact-name"
+                          className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300"
+                        >
+                          {isIndonesian ? "Nama Lengkap" : "Full Name"}{" "}
+                          <span className="text-[#fe6f05]">*</span>
+                        </label>
+                        <input
+                          id="contact-name"
+                          type="text"
+                          required
+                          placeholder={
+                            isIndonesian ? "Masukkan nama lengkap Anda" : "Enter your full name"
+                          }
+                          value={form.name}
+                          onChange={(event) => onChange("name", event.target.value)}
+                          className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 text-sm text-slate-900 transition placeholder:text-slate-400 focus:border-[#fe6f05] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800/70 dark:text-white dark:focus:border-[#fe6f05]"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="contact-email"
+                          className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300"
+                        >
+                          {isIndonesian ? "Alamat Email" : "Email Address"}{" "}
+                          <span className="text-[#fe6f05]">*</span>
+                        </label>
+                        <input
+                          id="contact-email"
+                          type="email"
+                          required
+                          placeholder={isIndonesian ? "nama@email.com" : "you@email.com"}
+                          value={form.email}
+                          onChange={(event) => onChange("email", event.target.value)}
+                          className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 text-sm text-slate-900 transition placeholder:text-slate-400 focus:border-[#fe6f05] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800/70 dark:text-white dark:focus:border-[#fe6f05]"
+                        />
+                      </div>
                     </div>
 
                     <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                        {isIndonesian ? "Alamat Email" : "Email Address"}{" "}
-                        <span className="text-[#fe6f05]">*</span>
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        placeholder={isIndonesian ? "contoh@email.com" : "example@email.com"}
-                        value={form.email}
-                        onChange={(event) => onChange("email", event.target.value)}
-                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 text-sm text-slate-900 transition-all placeholder:text-slate-400 focus:border-[#fe6f05] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-white dark:focus:border-[#fe6f05] dark:focus:bg-slate-800"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      <label
+                        htmlFor="contact-message"
+                        className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300"
+                      >
                         {isIndonesian ? "Pesan atau Pertanyaan" : "Message"}{" "}
                         <span className="text-[#fe6f05]">*</span>
                       </label>
                       <textarea
+                        id="contact-message"
                         rows={4}
                         required
                         placeholder={
                           isIndonesian
-                            ? "Tuliskan pesan atau pertanyaan Anda di sini..."
-                            : "Write your message or inquiry here..."
+                            ? "Tuliskan detail pesanan, Nomor Invoice, atau pertanyaan Anda di sini..."
+                            : "Write your inquiry, Invoice Number, or feedback here..."
                         }
                         value={form.message}
                         onChange={(event) => onChange("message", event.target.value)}
-                        className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3.5 py-3 text-sm text-slate-900 transition-all placeholder:text-slate-400 focus:border-[#fe6f05] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800/60 dark:text-white dark:focus:border-[#fe6f05] dark:focus:bg-slate-800"
+                        className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3 text-sm text-slate-900 transition placeholder:text-slate-400 focus:border-[#fe6f05] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800/70 dark:text-white dark:focus:border-[#fe6f05]"
                       />
                     </div>
 
@@ -799,31 +722,141 @@ export default function StoreContactUsPage() {
                       </div>
                     ) : null}
 
-                    <div className="pt-2">
-                      <button
-                        type="submit"
-                        disabled={isSubmitting}
-                        className="group inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#034c85] px-7 text-sm font-bold text-white shadow-md shadow-[#034c85]/20 transition-all hover:bg-[#023964] hover:shadow-lg hover:shadow-[#fe6f05]/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {isSubmitting ? (
-                          <>
-                            <Loader2 className="h-4 w-4 animate-spin text-white" />
-                            <span>{isIndonesian ? "Mengirimkan..." : "Sending..."}</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>{isIndonesian ? "Kirim Pesan" : "Send Message"}</span>
-                            <Send className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 text-orange-300" />
-                          </>
-                        )}
-                      </button>
-                    </div>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-[#034c85] px-6 text-sm font-bold text-white shadow-sm transition hover:bg-[#023b68] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isSubmitting ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>{isIndonesian ? "Mengirimkan..." : "Sending..."}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{isIndonesian ? "Kirim Pesan" : "Send Message"}</span>
+                          <Send className="h-4 w-4 text-orange-300" />
+                        </>
+                      )}
+                    </button>
                   </form>
                 </div>
               ) : null}
+
+              {/* Right Column: Custom Graphic OR Direct Support Guide */}
+              <div className={showContactForm ? "lg:col-span-5" : "lg:col-span-12"}>
+                {showCustomImage ? (
+                  <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50 shadow-xs dark:border-slate-800 dark:bg-slate-800">
+                    <img
+                      src={contactUs.middleLeftColumn.imageDataUrl}
+                      alt={isIndonesian ? "Kontak TP Preneurs" : "Contact TP Preneurs"}
+                      className="h-full max-h-[420px] w-full object-cover"
+                    />
+                  </div>
+                ) : (
+                  <aside className="space-y-4 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-5 dark:border-slate-800 dark:bg-slate-950/60">
+                    <div className="space-y-1">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#fe6f05]">
+                        {isIndonesian ? "Layanan Cepat TP Preneurs" : "TP Preneurs Direct Desk"}
+                      </span>
+                      <h3 className="text-base font-extrabold text-slate-900 dark:text-slate-100">
+                        {isIndonesian
+                          ? "Butuh Respon Lebih Cepat?"
+                          : "Need Faster Assistance?"}
+                      </h3>
+                      <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                        {isIndonesian
+                          ? "Untuk kendala pembayaran iPaymu, pelacakan pesanan, atau klaim retur 2×24 jam, sertakan Nomor Invoice agar tim kami dapat membantu lebih cepat."
+                          : "For iPaymu payment issues, shipment tracking, or 48-hour return claims, please include your Invoice Number so our team can assist you right away."}
+                      </p>
+                    </div>
+
+                    <div className="space-y-2 border-t border-slate-200/80 pt-3 text-xs dark:border-slate-800">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {isIndonesian ? "Jam Layanan" : "Service Hours"}
+                        </span>
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {contactUs.callBox.text}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {isIndonesian ? "Estimasi Balas" : "Response SLA"}
+                        </span>
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          {isIndonesian ? "Maks. 1×24 jam kerja" : "Within 24 business hrs"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2 pt-1">
+                      <a
+                        href={whatsAppUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#fe6f05] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#e05f00]"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        <span>
+                          {isIndonesian
+                            ? `WhatsApp Resmi (${contactUs.callBox.phone})`
+                            : `Official WhatsApp (${contactUs.callBox.phone})`}
+                        </span>
+                      </a>
+                      <Link
+                        to={`/faq?lang=${lang}`}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:text-sky-300"
+                      >
+                        <span>
+                          {isIndonesian ? "Baca Tanya Jawab (FAQ)" : "Browse Frequently Asked Questions"}
+                        </span>
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
+                  </aside>
+                )}
+              </div>
             </div>
           </section>
         ) : null}
+
+        {/* 4. COMPACT POLICY & SUPPORT FOOTER STRIP */}
+        <footer className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 text-xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-semibold text-slate-600 dark:text-slate-300">
+            <Link to={`/faq?lang=${lang}`} className="hover:text-[#fe6f05]">
+              FAQ
+            </Link>
+            <Link to={`/refund-policy?lang=${lang}`} className="hover:text-[#fe6f05]">
+              {isIndonesian ? "Kebijakan Refund" : "Refund Policy"}
+            </Link>
+            <Link to={`/terms-and-conditions?lang=${lang}`} className="hover:text-[#fe6f05]">
+              {isIndonesian ? "Syarat & Ketentuan" : "Terms & Conditions"}
+            </Link>
+            <Link to={`/privacy-policy?lang=${lang}`} className="hover:text-[#fe6f05]">
+              {isIndonesian ? "Kebijakan Privasi" : "Privacy Policy"}
+            </Link>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <a
+              href={`mailto:${contactUs.emailBox.email}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Mail className="h-3.5 w-3.5 text-[#034c85] dark:text-sky-400" />
+              <span>Email</span>
+            </a>
+            <a
+              href={whatsAppUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#fe6f05] px-3 py-1.5 font-bold text-white hover:bg-[#e05f00]"
+            >
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>WhatsApp</span>
+            </a>
+          </div>
+        </footer>
       </div>
     </div>
   );

@@ -373,7 +373,7 @@ const TP_CONTACT_PRESET = {
     callBox: {
       title: "Telepon & WhatsApp",
       phone: "+62 821-8866-824",
-      text: "Senin – Jumat, 09.00 – 17.00 WITA",
+      text: "Senin–Jumat, 09.00–17.00 WITA",
     },
     addressBox: {
       title: "Alamat Operasional",
@@ -381,7 +381,7 @@ const TP_CONTACT_PRESET = {
     },
     contactForm: {
       title: "Kirim Pesan Langsung",
-      description: "Butuh bantuan transaksi, retur, atau kerjasama? Kirim pesan Anda melalui formulir ini.",
+      description: "Butuh bantuan pesanan, retur, atau kerja sama? Kirimkan pesan Anda melalui formulir ini.",
     },
   },
   en: {
@@ -394,15 +394,15 @@ const TP_CONTACT_PRESET = {
     callBox: {
       title: "Phone & WhatsApp",
       phone: "+62 821-8866-824",
-      text: "Mon – Fri, 09:00 – 17:00 WITA",
+      text: "Mon–Fri, 09:00–17:00 WITA",
     },
     addressBox: {
       title: "Office Address",
-      address: "Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, South Sulawesi 90222",
+      address: "Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222",
     },
     contactForm: {
       title: "Send Us a Message",
-      description: "Need help with orders, refunds, or partnerships? Send us a message using this form.",
+      description: "Need help with orders, returns, or partnerships? Send us a message and our team will respond promptly.",
     },
   },
 };
@@ -1690,7 +1690,7 @@ export default function StoreCustomizationPrivacyTermsSettings2026({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5 dark:border-slate-700">
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-100">
                       <Mail className="h-3.5 w-3.5 text-[#fe6f05]" />
@@ -1702,31 +1702,53 @@ export default function StoreCustomizationPrivacyTermsSettings2026({
                       ariaLabel="Toggle email"
                     />
                   </div>
-                  <input
-                    type="text"
-                    value={contactEmail?.title ?? ""}
-                    onChange={(e) => updateContactSection("emailBox", "title", e.target.value)}
-                    className="pt26-input"
-                  />
-                  <input
-                    type="email"
-                    value={contactEmail?.email ?? ""}
-                    onChange={(e) => updateContactSection("emailBox", "email", e.target.value)}
-                    className="pt26-input"
-                  />
-                  <input
-                    type="text"
-                    value={contactEmail?.text ?? ""}
-                    onChange={(e) => updateContactSection("emailBox", "text", e.target.value)}
-                    className="pt26-input"
-                  />
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      {isUiId ? "Judul Kartu" : "Card Title"}
+                    </label>
+                    <input
+                      type="text"
+                      value={contactEmail?.title ?? ""}
+                      onChange={(e) => updateContactSection("emailBox", "title", e.target.value)}
+                      placeholder={isContentId ? "Email Resmi" : "Official Email"}
+                      className="pt26-input"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      {isUiId ? "Alamat Email" : "Email Address"}
+                    </label>
+                    <input
+                      type="email"
+                      value={contactEmail?.email ?? ""}
+                      onChange={(e) => updateContactSection("emailBox", "email", e.target.value)}
+                      placeholder="tppreneurs@gmail.com"
+                      className="pt26-input"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      {isUiId ? "Keterangan Waktu Respon" : "Response Note"}
+                    </label>
+                    <input
+                      type="text"
+                      value={contactEmail?.text ?? ""}
+                      onChange={(e) => updateContactSection("emailBox", "text", e.target.value)}
+                      placeholder={
+                        isContentId
+                          ? "Respon cepat maks. 1×24 jam kerja"
+                          : "Fast response within 24 business hours"
+                      }
+                      className="pt26-input"
+                    />
+                  </div>
                 </div>
 
-                <div className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5 dark:border-slate-700">
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-100">
                       <PhoneCall className="h-3.5 w-3.5 text-[#fe6f05]" />
-                      <span>WhatsApp</span>
+                      <span>{isUiId ? "Telepon & WhatsApp" : "Phone & WhatsApp"}</span>
                     </span>
                     <Switch
                       checked={Boolean(contactCall?.enabled)}
@@ -1734,32 +1756,54 @@ export default function StoreCustomizationPrivacyTermsSettings2026({
                       ariaLabel="Toggle phone"
                     />
                   </div>
-                  <input
-                    type="text"
-                    value={contactCall?.title ?? ""}
-                    onChange={(e) => updateContactSection("callBox", "title", e.target.value)}
-                    className="pt26-input"
-                  />
-                  <input
-                    type="text"
-                    value={contactCall?.phone ?? ""}
-                    onChange={(e) => updateContactSection("callBox", "phone", e.target.value)}
-                    className="pt26-input"
-                  />
-                  <input
-                    type="text"
-                    value={contactCall?.text ?? ""}
-                    onChange={(e) => updateContactSection("callBox", "text", e.target.value)}
-                    className="pt26-input"
-                  />
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      {isUiId ? "Judul Kartu" : "Card Title"}
+                    </label>
+                    <input
+                      type="text"
+                      value={contactCall?.title ?? ""}
+                      onChange={(e) => updateContactSection("callBox", "title", e.target.value)}
+                      placeholder={isContentId ? "Telepon & WhatsApp" : "Phone & WhatsApp"}
+                      className="pt26-input"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      {isUiId ? "Nomor Resmi" : "Phone / WhatsApp Number"}
+                    </label>
+                    <input
+                      type="text"
+                      value={contactCall?.phone ?? ""}
+                      onChange={(e) => updateContactSection("callBox", "phone", e.target.value)}
+                      placeholder="+62 821-8866-824"
+                      className="pt26-input"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      {isUiId ? "Jam Operasional" : "Operating Hours"}
+                    </label>
+                    <input
+                      type="text"
+                      value={contactCall?.text ?? ""}
+                      onChange={(e) => updateContactSection("callBox", "text", e.target.value)}
+                      placeholder={
+                        isContentId
+                          ? "Senin–Jumat, 09.00–17.00 WITA"
+                          : "Mon–Fri, 09:00–17:00 WITA"
+                      }
+                      className="pt26-input"
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5 dark:border-slate-700">
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-100">
                     <MapPin className="h-3.5 w-3.5 text-[#fe6f05]" />
-                    <span>{isUiId ? "Alamat" : "Address"}</span>
+                    <span>{isUiId ? "Alamat Operasional" : "Office Address"}</span>
                   </span>
                   <Switch
                     checked={Boolean(contactAddress?.enabled)}
@@ -1767,21 +1811,33 @@ export default function StoreCustomizationPrivacyTermsSettings2026({
                     ariaLabel="Toggle address"
                   />
                 </div>
-                <input
-                  type="text"
-                  value={contactAddress?.title ?? ""}
-                  onChange={(e) => updateContactSection("addressBox", "title", e.target.value)}
-                  className="pt26-input"
-                />
-                <textarea
-                  rows={2}
-                  value={contactAddress?.address ?? ""}
-                  onChange={(e) => updateContactSection("addressBox", "address", e.target.value)}
-                  className="pt26-input"
-                />
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                    {isUiId ? "Judul Kartu Alamat" : "Address Card Title"}
+                  </label>
+                  <input
+                    type="text"
+                    value={contactAddress?.title ?? ""}
+                    onChange={(e) => updateContactSection("addressBox", "title", e.target.value)}
+                    placeholder={isContentId ? "Alamat Operasional" : "Office Address"}
+                    className="pt26-input"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                    {isUiId ? "Alamat Lengkap" : "Full Address"}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={contactAddress?.address ?? ""}
+                    onChange={(e) => updateContactSection("addressBox", "address", e.target.value)}
+                    placeholder="Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222"
+                    className="pt26-input leading-relaxed"
+                  />
+                </div>
               </div>
 
-              <div className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+              <div className="space-y-2.5 rounded-xl border border-slate-200 p-3.5 dark:border-slate-700">
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-100">
                     <Send className="h-3.5 w-3.5 text-[#fe6f05]" />
@@ -1793,18 +1849,34 @@ export default function StoreCustomizationPrivacyTermsSettings2026({
                     ariaLabel="Toggle form"
                   />
                 </div>
-                <input
-                  type="text"
-                  value={contactForm?.title ?? ""}
-                  onChange={(e) => updateContactSection("contactForm", "title", e.target.value)}
-                  className="pt26-input"
-                />
-                <textarea
-                  rows={2}
-                  value={contactForm?.description ?? ""}
-                  onChange={(e) => updateContactSection("contactForm", "description", e.target.value)}
-                  className="pt26-input"
-                />
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                    {isUiId ? "Judul Formulir" : "Form Heading"}
+                  </label>
+                  <input
+                    type="text"
+                    value={contactForm?.title ?? ""}
+                    onChange={(e) => updateContactSection("contactForm", "title", e.target.value)}
+                    placeholder={isContentId ? "Kirim Pesan Langsung" : "Send Us a Message"}
+                    className="pt26-input"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                    {isUiId ? "Deskripsi Formulir" : "Form Description"}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={contactForm?.description ?? ""}
+                    onChange={(e) => updateContactSection("contactForm", "description", e.target.value)}
+                    placeholder={
+                      isContentId
+                        ? "Butuh bantuan pesanan, retur, atau kerja sama? Kirimkan pesan Anda melalui formulir ini."
+                        : "Need help with orders, returns, or partnerships? Send us a message and our team will respond promptly."
+                    }
+                    className="pt26-input leading-relaxed"
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -1954,43 +2026,102 @@ export default function StoreCustomizationPrivacyTermsSettings2026({
                 <header className="pt26-storefront-header !py-6">
                   <div className="pt26-storefront-header-content">
                     <span className="pt26-storefront-badge">
-                      {isContentId ? "KONTAK RESMI" : "OFFICIAL SUPPORT"}
+                      {isContentId ? "PUSAT BANTUAN & KONTAK" : "OFFICIAL SUPPORT"}
                     </span>
                     <h1 className="pt26-storefront-title">
                       {toText(contactHeader?.pageTitle, isContentId ? "Hubungi Kami" : "Contact Us")}
                     </h1>
                   </div>
                 </header>
-                <div className="space-y-3 p-4">
-                  <div className="grid gap-2.5 sm:grid-cols-3">
+                <div className="space-y-3.5 p-4">
+                  <div className={`grid gap-2.5 ${previewDevice === "mobile" ? "grid-cols-1" : "sm:grid-cols-2"}`}>
                     {contactEmail?.enabled ? (
-                      <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900">
-                        <Mail className="mb-1.5 h-4 w-4 text-[#fe6f05]" />
-                        <p className="font-bold text-slate-900 dark:text-slate-100">{contactEmail.title}</p>
-                        <p className="truncate font-semibold text-[#034c85] dark:text-sky-400">
+                      <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#034c85]/10 text-[#fe6f05] dark:bg-sky-900/40">
+                            <Mail className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#fe6f05]">
+                            {contactEmail.title}
+                          </span>
+                        </div>
+                        <p className="break-all font-bold text-[#034c85] dark:text-sky-300">
                           {contactEmail.email}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500">{contactEmail.text}</p>
+                        <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                          {contactEmail.text}
+                        </p>
                       </div>
                     ) : null}
+
                     {contactCall?.enabled ? (
-                      <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900">
-                        <PhoneCall className="mb-1.5 h-4 w-4 text-[#fe6f05]" />
-                        <p className="font-bold text-slate-900 dark:text-slate-100">{contactCall.title}</p>
-                        <p className="font-semibold text-[#034c85] dark:text-sky-400">{contactCall.phone}</p>
-                        <p className="mt-0.5 text-[11px] text-slate-500">{contactCall.text}</p>
+                      <div className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#034c85]/10 text-[#fe6f05] dark:bg-sky-900/40">
+                            <PhoneCall className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#fe6f05]">
+                            {contactCall.title}
+                          </span>
+                        </div>
+                        <p className="font-bold text-[#034c85] dark:text-sky-300">
+                          {contactCall.phone}
+                        </p>
+                        <p className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                          {contactCall.text}
+                        </p>
                       </div>
                     ) : null}
+
                     {contactAddress?.enabled ? (
-                      <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900">
-                        <MapPin className="mb-1.5 h-4 w-4 text-[#fe6f05]" />
-                        <p className="font-bold text-slate-900 dark:text-slate-100">{contactAddress.title}</p>
-                        <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      <div
+                        className={`rounded-xl border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900 ${
+                          previewDevice === "mobile" ? "" : "sm:col-span-2"
+                        }`}
+                      >
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#034c85]/10 text-[#fe6f05] dark:bg-sky-900/40">
+                            <MapPin className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#fe6f05]">
+                            {contactAddress.title}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold leading-relaxed text-slate-700 dark:text-slate-200">
                           {contactAddress.address}
                         </p>
                       </div>
                     ) : null}
                   </div>
+
+                  {contactForm?.enabled ? (
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs dark:border-slate-800 dark:bg-slate-900">
+                      <p className="text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                        {toText(
+                          contactForm.title,
+                          isContentId ? "Kirim Pesan Langsung" : "Send Us a Message"
+                        )}
+                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                        {contactForm.description}
+                      </p>
+                      <div className="mt-3 space-y-2">
+                        <div className="h-7 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px] text-slate-400 dark:border-slate-700 dark:bg-slate-800/70">
+                          {isContentId ? "Nama Lengkap" : "Full Name"}
+                        </div>
+                        <div className="h-7 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px] text-slate-400 dark:border-slate-700 dark:bg-slate-800/70">
+                          {isContentId ? "Alamat Email" : "Email Address"}
+                        </div>
+                        <div className="h-12 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10px] text-slate-400 dark:border-slate-700 dark:bg-slate-800/70">
+                          {isContentId ? "Pesan atau Pertanyaan..." : "Write your message..."}
+                        </div>
+                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#034c85] px-3 py-1.5 text-[11px] font-bold text-white">
+                          <Send className="h-3 w-3 text-[#fe6f05]" />
+                          <span>{isContentId ? "Kirim Pesan" : "Send Message"}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </>
             )}

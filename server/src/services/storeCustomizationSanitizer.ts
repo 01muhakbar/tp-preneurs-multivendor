@@ -674,15 +674,15 @@ const DEFAULT_CUSTOMIZATION = {
     },
     emailBox: {
       enabled: true,
-      title: "Email Us",
+      title: "Official Email",
       email: "tppreneurs@gmail.com",
-      text: "Fast response within 24h",
+      text: "Fast response within 24 business hours",
     },
     callBox: {
       enabled: true,
       title: "Phone & WhatsApp",
       phone: "+62 821-8866-824",
-      text: "Mon - Fri, 09:00 - 17:00 WITA",
+      text: "Mon–Fri, 09:00–17:00 WITA",
     },
     addressBox: {
       enabled: true,
@@ -696,7 +696,7 @@ const DEFAULT_CUSTOMIZATION = {
     contactForm: {
       enabled: true,
       title: "Send Us a Message",
-      description: "Have questions or need assistance? Send us a message and our team will get back to you shortly.",
+      description: "Need help with orders, returns, or partnerships? Send us a message and our team will respond promptly.",
     },
   },
   checkout: {
@@ -921,20 +921,20 @@ export const cloneStoreCustomizationDefaults = (lang?: string) => {
         cloned.contactUs.pageHeader.pageTitle = "Hubungi Kami";
       }
       if (cloned.contactUs.emailBox) {
-        cloned.contactUs.emailBox.title = "Email Kami";
-        cloned.contactUs.emailBox.text = "Respon cepat 1x24 jam";
+        cloned.contactUs.emailBox.title = "Email Resmi";
+        cloned.contactUs.emailBox.text = "Respon cepat maks. 1×24 jam kerja";
       }
       if (cloned.contactUs.callBox) {
         cloned.contactUs.callBox.title = "Telepon & WhatsApp";
-        cloned.contactUs.callBox.text = "Senin - Jumat, 09:00 - 17:00 WITA";
+        cloned.contactUs.callBox.text = "Senin–Jumat, 09.00–17.00 WITA";
       }
       if (cloned.contactUs.addressBox) {
         cloned.contactUs.addressBox.title = "Alamat Operasional";
       }
       if (cloned.contactUs.contactForm) {
-        cloned.contactUs.contactForm.title = "Kirim Pesan";
+        cloned.contactUs.contactForm.title = "Kirim Pesan Langsung";
         cloned.contactUs.contactForm.description =
-          "Ada pertanyaan atau butuh bantuan? Kirimkan pesan Anda kepada tim kami.";
+          "Butuh bantuan pesanan, retur, atau kerja sama? Kirimkan pesan Anda melalui formulir ini.";
       }
     }
     if (cloned.shop?.header) {
@@ -2347,11 +2347,13 @@ const isLegacyContactText = (value: unknown) => {
     lower.includes("811-444-2026") ||
     lower.includes("process-centric") ||
     lower.includes("clicks-and-mortar") ||
-    lower.includes("plagiarized strategic")
+    lower.includes("plagiarized strategic") ||
+    lower === "for any support just send your query"
   );
 };
 
 const normalizeContactUs = (root: Record<string, any>, lang?: string) => {
+  const isId = String(lang || "").toLowerCase().startsWith("id");
   const defaults = cloneStoreCustomizationDefaults(lang).contactUs;
   const source = isPlainObject(root.contactUs) ? root.contactUs : {};
   const pageHeaderSource = isPlainObject(source.pageHeader) ? source.pageHeader : {};
@@ -2369,11 +2371,68 @@ const normalizeContactUs = (root: Record<string, any>, lang?: string) => {
     return text;
   };
 
+  const localizeContactField = (
+    val: unknown,
+    fallback: string,
+    idAliases: string[],
+    enAliases: string[]
+  ) => {
+    const text = cleanText(val, "");
+    if (!text) return fallback;
+    const lower = text.toLowerCase();
+    if (isId && enAliases.includes(lower)) return fallback;
+    if (!isId && idAliases.includes(lower)) return fallback;
+    return text;
+  };
+
   const rawEmail = toText(emailBoxSource.email, "");
   const cleanEmail =
-    !rawEmail || rawEmail.toLowerCase().includes("kachabazar") || rawEmail.toLowerCase() === "support@tppreneurs.com"
+    !rawEmail ||
+    rawEmail.toLowerCase().includes("kachabazar") ||
+    rawEmail.toLowerCase() === "support@tppreneurs.com"
       ? defaults.emailBox.email
       : rawEmail;
+
+  const rawPhone = cleanText(callBoxSource.phone, defaults.callBox.phone);
+  const cleanPhone = rawPhone === "+62821-8866-824" ? "+62 821-8866-824" : rawPhone;
+
+  const rawEmailText = cleanText(emailBoxSource.text, "");
+  const cleanEmailText = !rawEmailText
+    ? defaults.emailBox.text
+    : isId && rawEmailText.toLowerCase().includes("fast response")
+      ? defaults.emailBox.text
+      : !isId && rawEmailText.toLowerCase().includes("respon cepat")
+        ? defaults.emailBox.text
+        : rawEmailText;
+
+  const rawCallText = cleanText(callBoxSource.text, "");
+  const cleanCallText = !rawCallText
+    ? defaults.callBox.text
+    : isId &&
+        (rawCallText.toLowerCase().includes("mon - fri") ||
+          rawCallText.toLowerCase().includes("mon–fri"))
+      ? defaults.callBox.text
+      : !isId &&
+          (rawCallText.toLowerCase().includes("senin - jumat") ||
+            rawCallText.toLowerCase().includes("senin–jumat"))
+        ? defaults.callBox.text
+        : rawCallText;
+
+  const rawFormDesc = cleanText(contactFormSource.description, "");
+  const cleanFormDesc = !rawFormDesc
+    ? defaults.contactForm.description
+    : isId &&
+        (rawFormDesc.toLowerCase().includes("have questions or need assistance") ||
+          rawFormDesc.toLowerCase().includes("need help with orders") ||
+          rawFormDesc.toLowerCase().includes("our customer support team"))
+      ? defaults.contactForm.description
+      : !isId &&
+          (rawFormDesc.toLowerCase().includes("ada pertanyaan atau butuh bantuan") ||
+            rawFormDesc.toLowerCase().includes("butuh bantuan transaksi") ||
+            rawFormDesc.toLowerCase().includes("butuh bantuan pesanan") ||
+            rawFormDesc.toLowerCase().includes("tim layanan pelanggan kami"))
+        ? defaults.contactForm.description
+        : rawFormDesc;
 
   return {
     ...defaults,
@@ -2389,29 +2448,49 @@ const normalizeContactUs = (root: Record<string, any>, lang?: string) => {
           "",
         ""
       ),
-      pageTitle: cleanText(pageHeaderSource.pageTitle, defaults.pageHeader.pageTitle),
+      pageTitle: localizeContactField(
+        pageHeaderSource.pageTitle,
+        defaults.pageHeader.pageTitle,
+        ["hubungi kami", "hubungi kami.", "kontak kami", "kontak"],
+        ["contact us", "contact us.", "contact"]
+      ),
     },
     emailBox: {
       ...defaults.emailBox,
       ...emailBoxSource,
       enabled: toBool(emailBoxSource.enabled, defaults.emailBox.enabled),
-      title: cleanText(emailBoxSource.title, defaults.emailBox.title),
+      title: localizeContactField(
+        emailBoxSource.title,
+        defaults.emailBox.title,
+        ["email kami", "email resmi", "alamat email"],
+        ["email us", "official email", "email"]
+      ),
       email: cleanEmail,
-      text: cleanText(emailBoxSource.text, defaults.emailBox.text),
+      text: cleanEmailText,
     },
     callBox: {
       ...defaults.callBox,
       ...callBoxSource,
       enabled: toBool(callBoxSource.enabled, defaults.callBox.enabled),
-      title: cleanText(callBoxSource.title, defaults.callBox.title),
-      phone: cleanText(callBoxSource.phone, defaults.callBox.phone),
-      text: cleanText(callBoxSource.text, defaults.callBox.text),
+      title: localizeContactField(
+        callBoxSource.title,
+        defaults.callBox.title,
+        ["telepon kami", "telepon & whatsapp", "telepon", "hubungi kami"],
+        ["call us", "phone & whatsapp", "phone", "whatsapp"]
+      ),
+      phone: cleanPhone,
+      text: cleanCallText,
     },
     addressBox: {
       ...defaults.addressBox,
       ...addressBoxSource,
       enabled: toBool(addressBoxSource.enabled, defaults.addressBox.enabled),
-      title: cleanText(addressBoxSource.title, defaults.addressBox.title),
+      title: localizeContactField(
+        addressBoxSource.title,
+        defaults.addressBox.title,
+        ["lokasi", "lokasi kantor", "alamat operasional", "alamat kantor", "alamat"],
+        ["location", "office address", "address"]
+      ),
       address: cleanText(addressBoxSource.address, defaults.addressBox.address),
     },
     middleLeftColumn: {
@@ -2430,11 +2509,18 @@ const normalizeContactUs = (root: Record<string, any>, lang?: string) => {
       ...defaults.contactForm,
       ...contactFormSource,
       enabled: toBool(contactFormSource.enabled, defaults.contactForm.enabled),
-      title: cleanText(contactFormSource.title, defaults.contactForm.title),
-      description: cleanText(
-        contactFormSource.description,
-        defaults.contactForm.description
+      title: localizeContactField(
+        contactFormSource.title,
+        defaults.contactForm.title,
+        ["kirim pesan", "kirim pesan langsung", "formulir pesan"],
+        [
+          "for any support just send your query",
+          "send us a message",
+          "send a message",
+          "send message",
+        ]
       ),
+      description: cleanFormDesc,
     },
   };
 };

@@ -37,14 +37,14 @@ const TP_OFFICIAL_CONTACT_PRESET = {
       pageTitle: "Hubungi Kami",
     },
     emailBox: {
-      title: "Email Kami",
+      title: "Email Resmi",
       email: "tppreneurs@gmail.com",
-      text: "Respon cepat 1x24 jam",
+      text: "Respon cepat maks. 1×24 jam kerja",
     },
     callBox: {
       title: "Telepon & WhatsApp",
-      phone: "+62821-8866-824",
-      text: "Senin - Jumat, 09:00 - 17:00 WITA",
+      phone: "+62 821-8866-824",
+      text: "Senin–Jumat, 09.00–17.00 WITA",
     },
     addressBox: {
       title: "Alamat Operasional",
@@ -52,7 +52,7 @@ const TP_OFFICIAL_CONTACT_PRESET = {
     },
     contactForm: {
       title: "Kirim Pesan Langsung",
-      description: "Tim layanan pelanggan kami siap membantu pertanyaan dan kebutuhan kerjasama Anda.",
+      description: "Butuh bantuan pesanan, retur, atau kerja sama? Kirimkan pesan Anda melalui formulir ini.",
     },
   },
   en: {
@@ -60,22 +60,22 @@ const TP_OFFICIAL_CONTACT_PRESET = {
       pageTitle: "Contact Us",
     },
     emailBox: {
-      title: "Email Us",
+      title: "Official Email",
       email: "tppreneurs@gmail.com",
-      text: "Fast response within 24h",
+      text: "Fast response within 24 business hours",
     },
     callBox: {
       title: "Phone & WhatsApp",
-      phone: "+62821-8866-824",
-      text: "Mon - Fri, 09:00 - 17:00 WITA",
+      phone: "+62 821-8866-824",
+      text: "Mon–Fri, 09:00–17:00 WITA",
     },
     addressBox: {
       title: "Office Address",
-      address: "Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, South Sulawesi 90222",
+      address: "Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222",
     },
     contactForm: {
       title: "Send Us a Message",
-      description: "Our customer support team is ready to answer inquiries and collaboration requests.",
+      description: "Need help with orders, returns, or partnerships? Send us a message and our team will respond promptly.",
     },
   },
 };
