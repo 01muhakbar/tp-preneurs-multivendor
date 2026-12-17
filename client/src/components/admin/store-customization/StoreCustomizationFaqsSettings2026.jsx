@@ -20,6 +20,8 @@ import {
   Minimize2,
   Maximize2,
   Image as ImageIcon,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import StoreCustomizationTabNav2026 from "./StoreCustomizationTabNav2026.jsx";
 import "./StoreCustomizationFaqsSettings2026.css";
@@ -29,92 +31,92 @@ const toText = (value, fallback = "") => {
   return normalized || fallback;
 };
 
-const FAQ_ITEMS_COUNT = 8;
+const MAX_FAQ_ITEMS = 30;
 
-// Official TP Preneurs Standard FAQ Templates
+// Official TP Preneurs Standard FAQ Templates (Bilingual ID & EN)
 const TP_STANDARD_FAQS = {
   id: [
     {
-      title: "Bagaimana cara berbelanja produk di TP Preneurs?",
+      title: "Bagaimana cara berbelanja di TP Preneurs?",
       description:
-        "Anda dapat menjelajahi katalog produk, memilih produk atau media pembelajaran yang diinginkan, menambahkannya ke keranjang belanja, dan menyelesaikan checkout dengan metode pembayaran resmi yang tersedia.",
+        "Jelajahi produk fisik atau media pembelajaran digital di halaman Katalog (/shop), tambahkan ke keranjang belanja, lalu selesaikan checkout menggunakan metode pembayaran resmi yang tersedia.",
     },
     {
       title: "Metode pembayaran apa saja yang didukung?",
       description:
-        "TP Preneurs mendukung pembayaran melalui Transfer Bank Virtual Account, QRIS (ShopeePay, GoPay, OVO, Dana), dan dompet digital yang terintegrasi secara aman.",
+        "TP Preneurs mendukung Transfer Virtual Account (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB Niaga), QRIS (GoPay, OVO, DANA, ShopeePay), e-wallet, serta gerai retail (Indomaret & Alfamart) melalui Payment Gateway iPaymu.",
     },
     {
       title: "Bagaimana cara melacak pengiriman pesanan saya?",
       description:
-        "Anda dapat memantau status pesanan dan nomor resi pengiriman kurir secara langsung melalui menu Pesanan Saya di dasbor akun pelanggan atau halaman Lacak Pesanan.",
+        "Anda dapat memantau status pesanan dan nomor resi pengiriman kurir secara real-time melalui menu Pesanan Saya (/user/my-orders) di dasbor akun atau halaman Lacak Pesanan (/order/tracking).",
     },
     {
-      title: "Apakah saya bisa membatalkan pesanan yang sudah dibayar?",
+      title: "Apakah pesanan yang sudah dibayar bisa dibatalkan?",
       description:
-        "Pembatalan dapat diajukan sebelum pesanan diproses atau dikirim oleh penjual (merchant). Silakan hubungi penjual melalui chat atau layanan bantuan kami.",
+        "Ya, pembatalan dapat diajukan sebelum penjual memproses atau mengirim paket. Pembatalan yang disetujui sebelum pengiriman berhak atas pengembalian dana penuh (100%) sesuai Kebijakan Refund (/refund-policy).",
+    },
+    {
+      title: "Bagaimana cara mengajukan retur atau refund jika barang rusak atau tidak sesuai?",
+      description:
+        "Ajukan klaim maksimal 2×24 jam sejak paket diterima kurir dengan melampirkan video unboxing utuh tanpa jeda yang menampilkan label resi serta Nomor Invoice. Refund yang disetujui diproses dalam 3–7 hari kerja.",
+    },
+    {
+      title: "Apakah produk digital (e-book, modul, aset belajar) dapat langsung diunduh?",
+      description:
+        "Ya. Setelah pembayaran terverifikasi otomatis oleh sistem, tautan unduhan e-book, modul pembelajaran, atau aset kreatif digital langsung aktif di halaman rincian pesanan Anda.",
     },
     {
       title: "Bagaimana cara mendaftar sebagai penjual (Edupreneur) di TP Preneurs?",
       description:
-        "Klik tombol 'Menjadi Penjual' di bagian header atau footer, lengkapi formulir pendaftaran toko, unggah data verifikasi usaha/karya, dan tunggu proses persetujuan tim admin.",
+        "Daftar akun TP Preneurs lalu ajukan pembukaan toko melalui portal penjual (/seller/store-application) dengan melengkapi profil usaha, verifikasi identitas/kampus (KYC), dan rekening pencairan dana.",
     },
     {
-      title: "Apakah produk digital (e-book, modul, video tutorial) dapat langsung diunduh?",
+      title: "Bagaimana cara menghubungi layanan bantuan TP Preneurs?",
       description:
-        "Ya. Setelah pembayaran diverifikasi oleh sistem, tautan unduhan produk digital akan otomatis aktif dan dapat diunduh di halaman rincian pesanan akun Anda.",
-    },
-    {
-      title: "Bagaimana jika produk fisik yang diterima rusak atau tidak sesuai?",
-      description:
-        "Anda dapat mengajukan klaim penggantian atau retur dalam kurun waktu 2x24 jam sejak pesanan diterima dengan menyertakan bukti foto dan video unboxing paket.",
-    },
-    {
-      title: "Bagaimana cara menghubungi pusat bantuan pelanggan TP Preneurs?",
-      description:
-        "Anda dapat menghubungi tim layanan pelanggan kami melalui WhatsApp resmi, email support@tppreneurs.com, atau formulir kontak pada halaman Kontak Kami.",
+        "Hubungi tim layanan resmi kami melalui WhatsApp +62 821-8866-824, email tppreneurs@gmail.com, atau formulir pesan di halaman Hubungi Kami (/contact-us) pada Senin–Jumat, 09.00–17.00 WITA.",
     },
   ],
   en: [
     {
-      title: "How do I purchase products on TP Preneurs?",
+      title: "How do I shop on TP Preneurs?",
       description:
-        "Browse our catalog, select the educational tools or creative goods you need, add them to your cart, and proceed through our secure multi-vendor checkout.",
+        "Browse physical goods or digital learning media on our Shop page (/shop), add your chosen items to the cart, and complete checkout via our official payment channels.",
     },
     {
       title: "What payment methods are supported?",
       description:
-        "We accept Virtual Accounts (BCA, Mandiri, BNI, BRI), QRIS instant payments (GoPay, OVO, ShopeePay, DANA), and major digital wallets.",
+        "TP Preneurs supports Virtual Accounts (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB Niaga), QRIS instant payments (GoPay, OVO, DANA, ShopeePay), e-wallets, and retail outlets (Indomaret & Alfamart) through iPaymu Payment Gateway.",
     },
     {
       title: "How can I track my shipment status?",
       description:
-        "You can track live courier milestones and tracking numbers directly from the My Orders section in your customer account or via our Track Order page.",
+        "Monitor live order updates and courier tracking numbers directly from My Orders (/user/my-orders) in your account dashboard or via the Track Order page (/order/tracking).",
     },
     {
       title: "Can I cancel my order after payment?",
       description:
-        "Cancellations can be requested before the vendor confirms and ships the package. Please contact the merchant or our support desk immediately.",
+        "Yes, cancellations can be requested before the seller processes or ships the package. Approved pre-shipment cancellations receive a 100% refund in accordance with our Refund Policy (/refund-policy).",
     },
     {
-      title: "How do I register as an Edupreneur vendor on TP Preneurs?",
+      title: "How do I request a return or refund for damaged or wrong items?",
       description:
-        "Click 'Become a Seller', fill out the onboarding application, submit your business/student credentials, and our verification team will review your shop.",
+        "Submit a claim within 48 hours (2×24 hours) of courier delivery by providing an uninterrupted unboxing video showing the shipping label and your Invoice Number. Approved refunds are processed within 3–7 business days.",
     },
     {
-      title: "Are digital learning resources available for instant download?",
+      title: "Are digital learning products available for instant download?",
       description:
-        "Yes. Once payment is confirmed, your download links for digital modules, assets, and learning kits will unlock immediately in your order detail page.",
+        "Yes. Once payment is verified by the system, download links and access to e-books, learning modules, or creative digital assets unlock automatically on your order detail page.",
     },
     {
-      title: "What is the return or refund policy for damaged goods?",
+      title: "How do I register as an Edupreneur seller on TP Preneurs?",
       description:
-        "You may request a replacement or refund within 48 hours of delivery by providing unboxing video evidence and order references.",
+        "Create an account, submit a store onboarding application via the seller portal (/seller/store-application) with your identity/campus credentials and payout bank details, and our team will verify your store.",
     },
     {
       title: "How can I contact TP Preneurs customer support?",
       description:
-        "Reach out through our official WhatsApp desk, email us at support@tppreneurs.com, or submit a request on our Contact Us page.",
+        "Reach our official support desk via WhatsApp at +62 821-8866-824, email tppreneurs@gmail.com, or the Contact Us page (/contact-us) on Monday–Friday, 09:00–17:00 WITA.",
     },
   ],
 };
@@ -273,15 +275,12 @@ export default function StoreCustomizationFaqsSettings2026({
   const content = value?.content || {};
   const rawItems = Array.isArray(content?.items) ? content.items : [];
 
-  // Guarantee 8 items
+  // Dynamic FAQ items (up to MAX_FAQ_ITEMS, independent per language)
   const items = useMemo(() => {
-    return Array.from({ length: FAQ_ITEMS_COUNT }).map((_, index) => {
-      const item = rawItems[index] || {};
-      return {
-        title: toText(item.title, ""),
-        description: toText(item.description, ""),
-      };
-    });
+    return rawItems.slice(0, MAX_FAQ_ITEMS).map((item) => ({
+      title: String(item?.title ?? ""),
+      description: String(item?.description ?? ""),
+    }));
   }, [rawItems]);
 
   const toggleItem = (index) => {
@@ -297,7 +296,7 @@ export default function StoreCustomizationFaqsSettings2026({
   };
 
   const expandAll = () => {
-    setExpandedIndexes(new Set(Array.from({ length: FAQ_ITEMS_COUNT }, (_, i) => i)));
+    setExpandedIndexes(new Set(items.map((_, i) => i)));
   };
 
   const collapseAll = () => {
@@ -306,6 +305,7 @@ export default function StoreCustomizationFaqsSettings2026({
 
   const handleUpdateItem = (index, field, val) => {
     const nextItems = [...items];
+    if (index < 0 || index >= nextItems.length) return;
     nextItems[index] = {
       ...nextItems[index],
       [field]: val,
@@ -319,8 +319,77 @@ export default function StoreCustomizationFaqsSettings2026({
     }));
   };
 
+  const handleAddItem = () => {
+    if (items.length >= MAX_FAQ_ITEMS) return;
+    const nextIndex = items.length;
+    const nextItems = [...items, { title: "", description: "" }];
+    onChange((prev) => ({
+      ...prev,
+      content: {
+        ...prev?.content,
+        enabled: prev?.content?.enabled ?? true,
+        items: nextItems,
+      },
+    }));
+    setExpandedIndexes((prev) => {
+      const next = new Set(prev);
+      next.add(nextIndex);
+      return next;
+    });
+  };
+
+  const handleDeleteItem = (index) => {
+    const nextItems = items.filter((_, i) => i !== index);
+    onChange((prev) => ({
+      ...prev,
+      content: {
+        ...prev?.content,
+        items: nextItems,
+      },
+    }));
+    setExpandedIndexes((prev) => {
+      const next = new Set();
+      prev.forEach((idx) => {
+        if (idx < index) next.add(idx);
+        else if (idx > index) next.add(idx - 1);
+      });
+      return next;
+    });
+    setPreviewOpenIndex((prevOpen) => {
+      if (prevOpen === index) return 0;
+      if (prevOpen > index) return prevOpen - 1;
+      return prevOpen;
+    });
+  };
+
+  const handleMoveItem = (index, direction) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= items.length) return;
+    const nextItems = [...items];
+    const [moved] = nextItems.splice(index, 1);
+    nextItems.splice(targetIndex, 0, moved);
+    onChange((prev) => ({
+      ...prev,
+      content: {
+        ...prev?.content,
+        items: nextItems,
+      },
+    }));
+    setExpandedIndexes((prev) => {
+      const next = new Set();
+      prev.forEach((idx) => {
+        if (idx === index) next.add(targetIndex);
+        else if (idx === targetIndex) next.add(index);
+        else next.add(idx);
+      });
+      return next;
+    });
+  };
+
   const handleApplyStandardTemplate = () => {
-    const templateList = isContentId ? TP_STANDARD_FAQS.id : TP_STANDARD_FAQS.en;
+    const templateList = (isContentId ? TP_STANDARD_FAQS.id : TP_STANDARD_FAQS.en).map((item) => ({
+      ...item,
+    }));
     onChange((prev) => ({
       ...prev,
       pageHeader: {
@@ -329,10 +398,11 @@ export default function StoreCustomizationFaqsSettings2026({
       },
       content: {
         ...prev?.content,
+        enabled: true,
         items: templateList,
       },
     }));
-    expandAll();
+    setExpandedIndexes(new Set([0]));
   };
 
   const statusLabel = isPublishing
@@ -614,11 +684,11 @@ export default function StoreCustomizationFaqsSettings2026({
               </div>
             </div>
 
-            {/* List Toolbar: Counter, Hide/Show All, Presets, Search */}
+            {/* List Toolbar: Counter, Hide/Show All, Add, Presets */}
             <div className="faq26-list-toolbar">
               <div className="faq26-toolbar-left">
                 <span className="faq26-item-counter">
-                  {filledCount}/{FAQ_ITEMS_COUNT} {isId ? "Terisi" : "Configured"}
+                  {filledCount}/{items.length} {isId ? "Terisi" : "Configured"}
                 </span>
                 <button
                   type="button"
@@ -640,15 +710,26 @@ export default function StoreCustomizationFaqsSettings2026({
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={handleApplyStandardTemplate}
-                className="faq26-preset-btn"
-                title={isId ? "Gunakan Template Standar TP Preneurs" : "Load TP Preneurs Standard Template"}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{isId ? "Muat Template Standar" : "Insert Standard Template"}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAddItem}
+                  disabled={items.length >= MAX_FAQ_ITEMS}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#034c85] px-3 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#023b68] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5 text-[#fe6f05]" />
+                  <span>{isId ? "Tambah Pertanyaan" : "Add Question"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApplyStandardTemplate}
+                  className="faq26-preset-btn"
+                  title={isId ? "Gunakan Template Standar TP Preneurs" : "Load TP Preneurs Standard Template"}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{isId ? `Template (${contentLang.toUpperCase()})` : `Template (${contentLang.toUpperCase()})`}</span>
+                </button>
+              </div>
             </div>
 
             {/* Search Input for Quick Finding */}
@@ -722,6 +803,41 @@ export default function StoreCustomizationFaqsSettings2026({
                             ? "Kosong"
                             : "Empty"}
                         </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMoveItem(index, -1);
+                          }}
+                          disabled={index === 0}
+                          title={isId ? "Pindah ke atas" : "Move up"}
+                          className="rounded-md p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-700"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleMoveItem(index, 1);
+                          }}
+                          disabled={index === items.length - 1}
+                          title={isId ? "Pindah ke bawah" : "Move down"}
+                          className="rounded-md p-1 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-30 dark:hover:bg-slate-700"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteItem(index);
+                          }}
+                          title={isId ? "Hapus pertanyaan" : "Delete question"}
+                          className="rounded-md p-1 text-rose-500 hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                         <ChevronDown className="faq26-chevron" />
                       </div>
                     </div>
@@ -781,19 +897,16 @@ export default function StoreCustomizationFaqsSettings2026({
                         <div className="flex items-center justify-between pt-1">
                           <span className="text-[11px] text-slate-400">
                             {isId
-                              ? "Item kosong otomatis disembunyikan dari etalase publik."
-                              : "Empty items are automatically hidden from the public storefront."}
+                              ? `Tersinkron dengan /faq?lang=${contentLang}`
+                              : `Synced with /faq?lang=${contentLang}`}
                           </span>
                           <button
                             type="button"
-                            onClick={() => {
-                              handleUpdateItem(index, "title", "");
-                              handleUpdateItem(index, "description", "");
-                            }}
+                            onClick={() => handleDeleteItem(index)}
                             className="inline-flex items-center gap-1 text-xs font-semibold text-rose-500 hover:text-rose-700"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
-                            <span>{isId ? "Kosongkan" : "Clear"}</span>
+                            <span>{isId ? "Hapus Pertanyaan" : "Delete Question"}</span>
                           </button>
                         </div>
                       </div>

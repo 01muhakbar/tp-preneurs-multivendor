@@ -581,3 +581,53 @@ button:disabled,
 .dark .tp-policy-prose a {
   color: #fb923c;
 }
+
+
+/* High-contrast FAQ hero search input (overrides .dark .storefront-shell input) */
+.tp-faq-search-box {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  border-radius: 0.875rem;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.96);
+  padding: 0.55rem 0.85rem;
+  box-shadow: 0 8px 24px -10px rgba(2, 6, 23, 0.35);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.tp-faq-search-box:focus-within {
+  border-color: #fe6f05;
+  box-shadow: 0 0 0 3px rgba(254, 111, 5, 0.25);
+}
+
+.dark .tp-faq-search-box {
+  background: rgba(15, 23, 42, 0.92);
+  border-color: rgba(148, 163, 184, 0.32);
+}
+
+.tp-faq-search-input,
+.dark .storefront-shell .tp-faq-search-input {
+  width: 100%;
+  border: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: #0f172a !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.tp-faq-search-input::placeholder,
+.dark .storefront-shell .tp-faq-search-input::placeholder {
+  color: #64748b !important;
+}
+
+.dark .storefront-shell .tp-faq-search-input {
+  color: #f8fafc !important;
+}
+
+.dark .storefront-shell .tp-faq-search-input::placeholder {
+  color: #94a3b8 !important;
+}

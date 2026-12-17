@@ -151,136 +151,136 @@ const DEFAULT_TERMS_AND_CONDITIONS_HTML_ID = [
 const DEFAULT_TERMS_AND_CONDITIONS_HTML = DEFAULT_TERMS_AND_CONDITIONS_HTML_EN;
 const DEFAULT_REFUND_POLICY_HTML_EN = [
     "<h2>TP Preneurs Refund & Return Policy</h2>",
-    "<p>At <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>), we strive to ensure every transaction across our campus multi-vendor marketplace is safe, transparent, and satisfactory. This Refund & Return Policy outlines the eligibility, procedures, and timelines for order cancellations, product returns, and fund refunds.</p>",
+    "<p>At <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>), we strive to ensure every transaction across our campus multi-vendor marketplace is safe, transparent, and fair. This Refund & Return Policy sets out the eligibility, procedures, and timelines for order cancellations, product returns, and fund refunds.</p>",
     "<h3>1. Order Cancellation Before Shipment</h3>",
     "<ol>",
     "<li>Buyers may request an order cancellation before the seller processes, packs, or hands over the parcel to the logistics carrier.</li>",
-    "<li>If payment has already been verified through our official payment gateway (such as iPaymu Virtual Account, QRIS, E-Wallet, or Retail Outlet), approved cancellations before dispatch are eligible for a <strong>100% refund</strong> of the paid order total.</li>",
+    "<li>For paid orders verified through our official payment channels — including <strong>iPaymu Payment Gateway</strong> (Virtual Account BCA, BNI, BRI, Mandiri, BSI, Permata, CIMB Niaga; QRIS for GoPay, OVO, DANA, ShopeePay; and Indomaret/Alfamart retail outlets) — approved cancellations prior to shipment are eligible for a <strong>100% full refund</strong>.</li>",
     "</ol>",
     "<h3>2. Return & Refund Eligibility for Physical Products</h3>",
-    "<p>Buyers may submit a return or refund claim within <strong>2x24 hours (48 hours)</strong> after the shipment status is marked as delivered by the courier if any of the following occurs:</p>",
+    "<p>Buyers may submit a return or refund claim within <strong>48 hours (2×24 hours)</strong> after the courier marks the shipment as delivered if any of the following occurs:</p>",
     "<ul>",
     "<li>The product received is damaged, defective, or broken upon arrival.</li>",
     "<li>The product delivered does not match the ordered item, variant, size, or quantity.</li>",
-    "<li>The package is lost in transit or never delivered within the courier's maximum SLA window.</li>",
+    "<li>The package is confirmed lost in transit by the courier or exceeds the maximum delivery SLA without resolution.</li>",
     "</ul>",
-    "<h3>3. Mandatory Evidence & Verification</h3>",
+    "<h3>3. Mandatory Evidence & Verification Process</h3>",
     "<ol>",
-    "<li>Claims for damaged, incomplete, or incorrect physical items must include an <strong>uninterrupted unboxing video</strong> clearly showing the shipping label before the package is opened, along with clear product photos.</li>",
-    "<li>Claims are submitted via the <strong>My Orders</strong> dashboard or by contacting TP Preneurs Customer Support with the Invoice Number and supporting proof.</li>",
-    "<li>Our dispute resolution team reviews submitted evidence together with the seller within <strong>1–3 business days</strong>.</li>",
+    "<li>Claims for damaged, incomplete, or incorrect physical items must include an <strong>uninterrupted unboxing video</strong> clearly showing the shipping label before opening, accompanied by clear product photos.</li>",
+    "<li>Submit your claim via <strong>My Orders</strong> (<a href=\"/user/my-orders\">/user/my-orders</a>) or by contacting TP Preneurs Customer Support with your Invoice Number and supporting evidence.</li>",
+    "<li>Our dispute mediation team verifies the claim together with the seller within <strong>1–3 business days</strong>.</li>",
     "</ol>",
     "<h3>4. Digital Products & Learning Modules</h3>",
-    "<p>Digital products (e-books, learning modules, templates, licensed creative assets) are generally <strong>non-refundable</strong> once download access or license keys have been unlocked, except in verified cases of corrupted/inaccessible files or duplicate payment charges.</p>",
-    "<h3>5. Refund Method & Processing Timeline</h3>",
+    "<p>Digital products (e-books, learning modules, templates, licensed creative assets) are <strong>non-refundable</strong> once download links or license access have been unlocked, except in verified cases of corrupted/unusable files or duplicate payment charges (double charge).</p>",
+    "<h3>5. Refund Method, Shipping Costs & Processing Timeline</h3>",
     "<ol>",
-    "<li>Once a refund claim is approved (and returned goods are received by the seller, if applicable), refunds are processed within <strong>3–7 business days</strong>.</li>",
-    "<li>Refunds are disbursed back to the buyer's original payment method or verified bank account/e-wallet under the buyer's name.</li>",
-    "<li>Return shipping costs for seller error or defective items are borne by the seller/platform; non-defect returns (if mutually agreed) are borne by the buyer.</li>",
+    "<li>Once a refund claim is approved (and returned goods are received by the seller, if applicable), refunds are disbursed within <strong>3–7 business days</strong>.</li>",
+    "<li>Funds are returned to the buyer's original payment method or transferred to a verified bank account/e-wallet registered under the buyer's name.</li>",
+    "<li>Return shipping fees caused by seller error or defective products are borne by the seller/platform; non-defect returns (only if mutually agreed) are borne by the buyer.</li>",
     "</ol>",
-    "<h3>6. Contact for Refund Assistance</h3>",
-    "<p>Need help with an order cancellation, return, or refund? Contact TP Preneurs Support at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> or WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Mon–Fri, 09:00–17:00 WITA).</p>",
+    "<h3>6. Official Contact for Refund Assistance</h3>",
+    "<p>Need help with an order cancellation, return, or refund status? Contact TP Preneurs Support via email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Mon–Fri, 09:00–17:00 WITA), or Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
 ].join("");
 const DEFAULT_REFUND_POLICY_HTML_ID = [
     "<h2>Kebijakan Pengembalian Dana (Refund) & Retur TP Preneurs</h2>",
-    "<p>Di <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>), kami berkomitmen menjaga kenyamanan, transparansi, dan keamanan setiap transaksi di marketplace multi-vendor kampus kami. Kebijakan Pengembalian Dana (Refund) & Retur ini mengatur syarat, tata cara pengajuan, serta estimasi waktu pemrosesan pembatalan, retur produk, dan pengembalian dana.</p>",
+    "<p>Di <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>), kami berkomitmen menjaga kenyamanan, transparansi, dan keadilan setiap transaksi di marketplace multi-vendor kampus kami. Kebijakan Pengembalian Dana (Refund) & Retur ini mengatur syarat, prosedur pengajuan, serta estimasi waktu pemrosesan pembatalan, retur produk, dan pengembalian dana.</p>",
     "<h3>1. Pembatalan Pesanan Sebelum Pengiriman</h3>",
     "<ol>",
     "<li>Pembeli dapat mengajukan pembatalan pesanan selama penjual belum memproses, mengemas, atau menyerahkan paket ke jasa ekspedisi.</li>",
-    "<li>Apabila pembayaran telah terverifikasi melalui saluran pembayaran resmi (termasuk payment gateway iPaymu melalui Virtual Account, QRIS, E-Wallet, atau Gerai Retail), pembatalan yang disetujui sebelum pengiriman berhak atas <strong>pengembalian dana penuh (100%)</strong>.</li>",
+    "<li>Untuk pesanan yang telah dibayar melalui kanal pembayaran resmi — termasuk <strong>Payment Gateway iPaymu</strong> (Virtual Account BCA, BNI, BRI, Mandiri, BSI, Permata, CIMB Niaga; QRIS untuk GoPay, OVO, DANA, ShopeePay; serta Gerai Retail Indomaret & Alfamart) — pembatalan yang disetujui sebelum pengiriman berhak atas <strong>pengembalian dana penuh (100%)</strong>.</li>",
     "</ol>",
     "<h3>2. Syarat Retur & Pengembalian Dana Produk Fisik</h3>",
-    "<p>Pembeli dapat mengajukan klaim retur atau refund maksimal <strong>2x24 jam (48 jam)</strong> sejak paket dinyatakan diterima oleh kurir apabila memenuhi salah satu kondisi berikut:</p>",
+    "<p>Pembeli dapat mengajukan klaim retur atau refund maksimal <strong>2×24 jam (48 jam)</strong> sejak paket dinyatakan diterima oleh kurir apabila memenuhi salah satu kondisi berikut:</p>",
     "<ul>",
-    "<li>Produk diterima dalam kondisi rusak, cacat produksi, atau pecah saat pengiriman.</li>",
+    "<li>Produk diterima dalam kondisi rusak, pecah, atau cacat produksi saat pengiriman.</li>",
     "<li>Produk yang diterima tidak sesuai dengan deskripsi, varian, ukuran, atau jumlah pesanan.</li>",
     "<li>Paket dinyatakan hilang oleh pihak ekspedisi atau melewati batas waktu pengiriman maksimal tanpa kejelasan.</li>",
     "</ul>",
     "<h3>3. Bukti Wajib & Prosedur Pengajuan</h3>",
     "<ol>",
     "<li>Pengajuan klaim produk fisik wajib melampirkan <strong>rekaman video unboxing utuh tanpa jeda</strong> mulai dari label resi terlihat jelas sebelum paket dibuka hingga kondisi barang diperlihatkan, disertai foto pendukung.</li>",
-    "<li>Pengajuan dilakukan melalui menu <strong>Pesanan Saya</strong> di akun pembeli atau menghubungi Layanan Bantuan TP Preneurs dengan menyertakan Nomor Invoice dan bukti pendukung.</li>",
+    "<li>Pengajuan dilakukan melalui menu <strong>Pesanan Saya</strong> (<a href=\"/user/my-orders\">/user/my-orders</a>) atau dengan menghubungi Layanan Bantuan TP Preneurs sambil menyertakan Nomor Invoice dan bukti pendukung.</li>",
     "<li>Tim mediasi sengketa TP Preneurs akan memverifikasi laporan bersama penjual dalam waktu <strong>1–3 hari kerja</strong>.</li>",
     "</ol>",
     "<h3>4. Ketentuan Produk Digital & Modul Pembelajaran</h3>",
-    "<p>Produk digital (e-book, modul belajar, template, aset kreatif terlisensi) pada dasarnya <strong>tidak dapat dibatalkan atau direfund</strong> setelah tautan unduh atau akses lisensi terbuka, kecuali terdapat kerusakan file yang tidak dapat diperbaiki oleh penjual atau terjadi pembayaran ganda (double charge) yang terverifikasi.</p>",
-    "<h3>5. Metode & Estimasi Waktu Pengembalian Dana</h3>",
+    "<p>Produk digital (e-book, modul belajar, template, aset kreatif terlisensi) <strong>tidak dapat dibatalkan atau direfund</strong> setelah tautan unduh atau akses lisensi terbuka, kecuali terdapat kerusakan file terverifikasi yang tidak dapat diperbaiki penjual atau terjadi pembayaran ganda (double charge).</p>",
+    "<h3>5. Metode, Ongkos Kirim Retur & Estimasi Pengembalian Dana</h3>",
     "<ol>",
-    "<li>Setelah klaim refund disetujui (dan barang retur diterima kembali oleh penjual jika diperlukan), pengembalian dana diproses dalam waktu <strong>3–7 hari kerja</strong>.</li>",
+    "<li>Setelah klaim refund disetujui (dan barang retur diterima kembali oleh penjual apabila diperlukan), pengembalian dana diproses dalam waktu <strong>3–7 hari kerja</strong>.</li>",
     "<li>Dana dikembalikan ke metode pembayaran awal pembeli atau melalui transfer ke rekening bank/e-wallet terverifikasi atas nama pembeli.</li>",
-    "<li>Biaya ongkos kirim retur akibat kesalahan penjual atau cacat produk ditanggung oleh penjual/platform.</li>",
+    "<li>Biaya ongkos kirim retur akibat kesalahan penjual atau cacat produk ditanggung oleh penjual/platform; retur di luar cacat produk (jika disepakati bersama) ditanggung oleh pembeli.</li>",
     "</ol>",
-    "<h3>6. Kontak Bantuan Pengembalian Dana</h3>",
-    "<p>Untuk bantuan pembatalan, retur, atau pelacakan status refund, hubungi tim layanan TP Preneurs melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> atau WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Senin–Jumat, 09.00–17.00 WITA).</p>",
+    "<h3>6. Kontak Resmi Bantuan Pengembalian Dana</h3>",
+    "<p>Untuk bantuan pembatalan, retur, atau pelacakan status refund, hubungi tim layanan TP Preneurs melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Senin–Jumat, 09.00–17.00 WITA), atau alamat Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
 ].join("");
 const DEFAULT_REFUND_POLICY_HTML = DEFAULT_REFUND_POLICY_HTML_EN;
-const FAQS_ITEM_LENGTH = 8;
+const MAX_FAQ_ITEMS = 30;
 const DEFAULT_FAQS_ITEMS_EN = [
     {
-        title: "How do I purchase products on TP Preneurs?",
-        description: "Browse our catalog, select the educational tools, digital modules, or creative campus products you need, add them to your cart, and complete checkout using our official payment channels.",
+        title: "How do I shop on TP Preneurs?",
+        description: "Browse physical goods or digital learning media on our Shop page (/shop), add your chosen items to the cart, and complete checkout via our official payment channels.",
     },
     {
         title: "What payment methods are supported?",
-        description: "TP Preneurs supports Virtual Accounts (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB), QRIS instant payments (GoPay, OVO, ShopeePay, DANA), e-wallets, and retail outlets through our integrated payment gateway.",
+        description: "TP Preneurs supports Virtual Accounts (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB Niaga), QRIS instant payments (GoPay, OVO, DANA, ShopeePay), e-wallets, and retail outlets (Indomaret & Alfamart) through iPaymu Payment Gateway.",
     },
     {
         title: "How can I track my shipment status?",
-        description: "You can monitor live order milestones and courier tracking numbers directly from the My Orders menu in your customer account dashboard or via the Track Order page.",
+        description: "Monitor live order updates and courier tracking numbers directly from My Orders (/user/my-orders) in your account dashboard or via the Track Order page (/order/tracking).",
     },
     {
         title: "Can I cancel my order after payment?",
-        description: "Order cancellations can be requested before the seller processes or ships the package. Approved cancellations before dispatch are eligible for a full refund in accordance with our Refund Policy.",
+        description: "Yes, cancellations can be requested before the seller processes or ships the package. Approved pre-shipment cancellations receive a 100% refund in accordance with our Refund Policy (/refund-policy).",
+    },
+    {
+        title: "How do I request a return or refund for damaged or wrong items?",
+        description: "Submit a claim within 48 hours (2×24 hours) of courier delivery by providing an uninterrupted unboxing video showing the shipping label and your Invoice Number. Approved refunds are processed within 3–7 business days.",
+    },
+    {
+        title: "Are digital learning products available for instant download?",
+        description: "Yes. Once payment is verified by the system, download links and access to e-books, learning modules, or creative digital assets unlock automatically on your order detail page.",
     },
     {
         title: "How do I register as an Edupreneur seller on TP Preneurs?",
-        description: "Register an account, submit a store onboarding application with your identity/campus credentials and payout details, and our verification team will review your merchant store.",
-    },
-    {
-        title: "Are digital learning resources available for instant download?",
-        description: "Yes. Once your payment is verified by the system, download links and access to digital modules or e-books unlock automatically on your order detail page.",
-    },
-    {
-        title: "What is the return or refund policy for damaged or incorrect goods?",
-        description: "You may submit a replacement or refund claim within 48 hours of delivery by providing an uninterrupted unboxing video and order invoice. Approved refunds are processed within 3–7 business days.",
+        description: "Create an account, submit a store onboarding application via the seller portal (/seller/store-application) with your identity/campus credentials and payout bank details, and our team will verify your store.",
     },
     {
         title: "How can I contact TP Preneurs customer support?",
-        description: "Reach out through our official WhatsApp (+62 821-8866-824), email us at tppreneurs@gmail.com, or submit a message on our Contact Us page.",
+        description: "Reach our official support desk via WhatsApp at +62 821-8866-824, email tppreneurs@gmail.com, or the Contact Us page (/contact-us) on Monday–Friday, 09:00–17:00 WITA.",
     },
 ];
 const DEFAULT_FAQS_ITEMS_ID = [
     {
-        title: "Bagaimana cara berbelanja produk di TP Preneurs?",
-        description: "Anda dapat menjelajahi katalog produk, memilih produk fisik atau media pembelajaran yang diinginkan, menambahkannya ke keranjang belanja, lalu menyelesaikan checkout dengan metode pembayaran resmi yang tersedia.",
+        title: "Bagaimana cara berbelanja di TP Preneurs?",
+        description: "Jelajahi produk fisik atau media pembelajaran digital di halaman Katalog (/shop), tambahkan ke keranjang belanja, lalu selesaikan checkout menggunakan metode pembayaran resmi yang tersedia.",
     },
     {
         title: "Metode pembayaran apa saja yang didukung?",
-        description: "TP Preneurs mendukung pembayaran melalui Transfer Bank Virtual Account (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB), QRIS (ShopeePay, GoPay, OVO, DANA), e-wallet, dan gerai retail melalui payment gateway resmi yang terintegrasi.",
+        description: "TP Preneurs mendukung Transfer Virtual Account (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB Niaga), QRIS (GoPay, OVO, DANA, ShopeePay), e-wallet, serta gerai retail (Indomaret & Alfamart) melalui Payment Gateway iPaymu.",
     },
     {
         title: "Bagaimana cara melacak pengiriman pesanan saya?",
-        description: "Anda dapat memantau status pesanan dan nomor resi pengiriman kurir secara langsung melalui menu Pesanan Saya di dasbor akun pelanggan atau halaman Lacak Pesanan.",
+        description: "Anda dapat memantau status pesanan dan nomor resi pengiriman kurir secara real-time melalui menu Pesanan Saya (/user/my-orders) di dasbor akun atau halaman Lacak Pesanan (/order/tracking).",
     },
     {
-        title: "Apakah saya bisa membatalkan pesanan yang sudah dibayar?",
-        description: "Pembatalan dapat diajukan sebelum pesanan diproses atau dikirim oleh penjual (merchant). Pembatalan yang disetujui sebelum pengiriman berhak atas pengembalian dana sesuai Kebijakan Refund kami.",
+        title: "Apakah pesanan yang sudah dibayar bisa dibatalkan?",
+        description: "Ya, pembatalan dapat diajukan sebelum penjual memproses atau mengirim paket. Pembatalan yang disetujui sebelum pengiriman berhak atas pengembalian dana penuh (100%) sesuai Kebijakan Refund (/refund-policy).",
+    },
+    {
+        title: "Bagaimana cara mengajukan retur atau refund jika barang rusak atau tidak sesuai?",
+        description: "Ajukan klaim maksimal 2×24 jam sejak paket diterima kurir dengan melampirkan video unboxing utuh tanpa jeda yang menampilkan label resi serta Nomor Invoice. Refund yang disetujui diproses dalam 3–7 hari kerja.",
+    },
+    {
+        title: "Apakah produk digital (e-book, modul, aset belajar) dapat langsung diunduh?",
+        description: "Ya. Setelah pembayaran terverifikasi otomatis oleh sistem, tautan unduhan e-book, modul pembelajaran, atau aset kreatif digital langsung aktif di halaman rincian pesanan Anda.",
     },
     {
         title: "Bagaimana cara mendaftar sebagai penjual (Edupreneur) di TP Preneurs?",
-        description: "Daftar akun di TP Preneurs, lengkapi formulir pengajuan toko beserta data verifikasi identitas/kampus dan rekening pencairan, lalu tunggu proses persetujuan tim admin.",
+        description: "Daftar akun TP Preneurs lalu ajukan pembukaan toko melalui portal penjual (/seller/store-application) dengan melengkapi profil usaha, verifikasi identitas/kampus (KYC), dan rekening pencairan dana.",
     },
     {
-        title: "Apakah produk digital (e-book, modul, video tutorial) dapat langsung diunduh?",
-        description: "Ya. Setelah pembayaran terverifikasi oleh sistem, tautan unduhan produk digital akan otomatis aktif dan dapat diakses di halaman rincian pesanan akun Anda.",
-    },
-    {
-        title: "Bagaimana jika produk fisik yang diterima rusak atau tidak sesuai?",
-        description: "Anda dapat mengajukan klaim penggantian atau pengembalian dana (refund) maksimal 2x24 jam sejak paket diterima dengan melampirkan bukti video unboxing utuh tanpa jeda. Dana refund yang disetujui diproses dalam 3–7 hari kerja.",
-    },
-    {
-        title: "Bagaimana cara menghubungi pusat bantuan pelanggan TP Preneurs?",
-        description: "Anda dapat menghubungi tim layanan pelanggan kami melalui WhatsApp resmi (+62 821-8866-824), email tppreneurs@gmail.com, atau formulir pesan pada halaman Kontak Kami.",
+        title: "Bagaimana cara menghubungi layanan bantuan TP Preneurs?",
+        description: "Hubungi tim layanan resmi kami melalui WhatsApp +62 821-8866-824, email tppreneurs@gmail.com, atau formulir pesan di halaman Hubungi Kami (/contact-us) pada Senin–Jumat, 09.00–17.00 WITA.",
     },
 ];
 const DEFAULT_FAQS_ITEMS = DEFAULT_FAQS_ITEMS_EN;
@@ -593,7 +593,7 @@ const DEFAULT_CUSTOMIZATION = {
         pageHeader: {
             enabled: true,
             backgroundImageDataUrl: "",
-            pageTitle: "FAQs",
+            pageTitle: "Frequently Asked Questions",
         },
         leftColumn: {
             enabled: true,
@@ -1727,12 +1727,43 @@ const normalizeFaqs = (root, lang) => {
     const pageHeaderSource = isPlainObject(source.pageHeader) ? source.pageHeader : {};
     const leftColumnSource = isPlainObject(source.leftColumn) ? source.leftColumn : {};
     const contentSource = isPlainObject(source.content) ? source.content : {};
-    const itemsSource = Array.isArray(contentSource.items) ? contentSource.items : [];
+    const hasExplicitItemsArray = Array.isArray(contentSource.items);
+    const itemsSource = hasExplicitItemsArray ? contentSource.items : [];
     const rawPageTitle = toText(pageHeaderSource.pageTitle, "");
+    const lowerPageTitle = rawPageTitle.toLowerCase();
     const resolvedPageTitle = !rawPageTitle ||
-        (isId && (rawPageTitle.toLowerCase() === "faqs" || rawPageTitle.toLowerCase() === "faq"))
+        (isId &&
+            (lowerPageTitle === "faqs" ||
+                lowerPageTitle === "faq" ||
+                lowerPageTitle === "frequently asked questions")) ||
+        (!isId &&
+            (lowerPageTitle === "tanya jawab (faq)" || lowerPageTitle === "tanya jawab"))
         ? defaults.pageHeader.pageTitle
         : rawPageTitle;
+    const normalizedItems = hasExplicitItemsArray
+        ? itemsSource
+            .slice(0, MAX_FAQ_ITEMS)
+            .map((rawItem, index) => {
+            const sourceItem = isPlainObject(rawItem) ? rawItem : {};
+            const rawTitle = toText(sourceItem.title ?? sourceItem.question, "").replace(/support@tppreneurs\.com/gi, "tppreneurs@gmail.com");
+            const rawDescription = toText(sourceItem.description ?? sourceItem.answer, "").replace(/support@tppreneurs\.com/gi, "tppreneurs@gmail.com");
+            const isLegacy = isLegacyKachaFaqText(rawTitle) || isLegacyKachaFaqText(rawDescription);
+            if (isLegacy) {
+                const fallbackItem = defaults.content.items[index];
+                return fallbackItem ? { ...fallbackItem } : null;
+            }
+            if (!rawTitle && !rawDescription) {
+                return null;
+            }
+            return {
+                title: rawTitle,
+                description: rawDescription,
+            };
+        })
+            .filter((item) => Boolean(item))
+        : defaults.content.items.map((item) => ({
+            ...item,
+        }));
     return {
         ...defaults,
         ...source,
@@ -1760,21 +1791,7 @@ const normalizeFaqs = (root, lang) => {
             ...defaults.content,
             ...contentSource,
             enabled: toBool(contentSource.enabled, defaults.content.enabled),
-            items: Array.from({ length: FAQS_ITEM_LENGTH }, (_, index) => {
-                const fallbackItem = defaults.content.items[index];
-                const sourceItem = index < itemsSource.length && isPlainObject(itemsSource[index])
-                    ? itemsSource[index]
-                    : {};
-                const rawTitle = toText(sourceItem.title ?? sourceItem.question, "");
-                const rawDescription = toText(sourceItem.description ?? sourceItem.answer, "");
-                const useFallback = isLegacyKachaFaqText(rawTitle) || isLegacyKachaFaqText(rawDescription);
-                return {
-                    ...fallbackItem,
-                    ...sourceItem,
-                    title: useFallback || !rawTitle ? fallbackItem.title : rawTitle,
-                    description: useFallback || !rawDescription ? fallbackItem.description : rawDescription,
-                };
-            }),
+            items: normalizedItems,
         },
     };
 };

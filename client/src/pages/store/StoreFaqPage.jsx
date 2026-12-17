@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -6,8 +6,10 @@ import {
   ChevronRight,
   CircleHelp,
   Search,
+  X,
   MessageCircle,
   Mail,
+  ChevronsUpDown,
 } from "lucide-react";
 import { getStoreCustomization } from "../../api/public/storeCustomizationPublic.ts";
 import {
@@ -16,91 +18,91 @@ import {
 } from "../../components/primitives/state/index.js";
 import { useStorePolicyLang } from "../../utils/storePolicyLang.js";
 
-const FAQ_ITEMS_LENGTH = 8;
+const MAX_FAQ_ITEMS = 30;
 
 const TP_DEFAULT_FAQS = {
   id: [
     {
       title: "Bagaimana cara berbelanja di TP Preneurs?",
       description:
-        "Pilih produk fisik atau media pembelajaran di Katalog (/shop), masukkan ke keranjang, lalu selesaikan checkout dengan metode pembayaran resmi.",
+        "Jelajahi produk fisik atau media pembelajaran digital di halaman Katalog (/shop), tambahkan ke keranjang belanja, lalu selesaikan checkout menggunakan metode pembayaran resmi yang tersedia.",
     },
     {
-      title: "Metode pembayaran apa saja yang tersedia?",
+      title: "Metode pembayaran apa saja yang didukung?",
       description:
-        "Kami mendukung Virtual Account (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB), QRIS (GoPay, OVO, DANA, ShopeePay), e-wallet, dan gerai retail via payment gateway iPaymu.",
+        "TP Preneurs mendukung Transfer Virtual Account (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB Niaga), QRIS (GoPay, OVO, DANA, ShopeePay), e-wallet, serta gerai retail (Indomaret & Alfamart) melalui Payment Gateway iPaymu.",
     },
     {
-      title: "Bagaimana cara melacak pengiriman pesanan?",
+      title: "Bagaimana cara melacak pengiriman pesanan saya?",
       description:
-        "Pantau status pesanan dan nomor resi kurir secara real-time melalui menu Pesanan Saya (/user/my-orders) atau halaman Lacak Pesanan (/order/tracking).",
+        "Anda dapat memantau status pesanan dan nomor resi pengiriman kurir secara real-time melalui menu Pesanan Saya (/user/my-orders) di dasbor akun atau halaman Lacak Pesanan (/order/tracking).",
     },
     {
       title: "Apakah pesanan yang sudah dibayar bisa dibatalkan?",
       description:
-        "Ya, selama penjual belum memproses atau mengirim barang. Pembatalan sebelum pengiriman berhak atas pengembalian dana penuh (100%).",
+        "Ya, pembatalan dapat diajukan sebelum penjual memproses atau mengirim paket. Pembatalan yang disetujui sebelum pengiriman berhak atas pengembalian dana penuh (100%) sesuai Kebijakan Refund (/refund-policy).",
     },
     {
-      title: "Bagaimana cara mengajukan retur atau refund?",
+      title: "Bagaimana cara mengajukan retur atau refund jika barang rusak atau tidak sesuai?",
       description:
-        "Ajukan maksimal 2×24 jam setelah paket diterima dengan video unboxing utuh tanpa jeda dan Nomor Invoice. Refund disetujui diproses dalam 3–7 hari kerja.",
+        "Ajukan klaim maksimal 2×24 jam sejak paket diterima kurir dengan melampirkan video unboxing utuh tanpa jeda yang menampilkan label resi serta Nomor Invoice. Refund yang disetujui diproses dalam 3–7 hari kerja.",
     },
     {
-      title: "Apakah produk digital bisa langsung diunduh?",
+      title: "Apakah produk digital (e-book, modul, aset belajar) dapat langsung diunduh?",
       description:
-        "Ya. Setelah pembayaran terverifikasi otomatis, tautan unduhan e-book, modul, atau aset digital langsung aktif di halaman detail pesanan Anda.",
+        "Ya. Setelah pembayaran terverifikasi otomatis oleh sistem, tautan unduhan e-book, modul pembelajaran, atau aset kreatif digital langsung aktif di halaman rincian pesanan Anda.",
     },
     {
-      title: "Bagaimana cara mendaftar menjadi penjual (Edupreneur)?",
+      title: "Bagaimana cara mendaftar sebagai penjual (Edupreneur) di TP Preneurs?",
       description:
-        "Daftar akun lalu ajukan pembukaan toko melalui portal penjual (/seller/store-application) dengan melengkapi profil usaha dan rekening pencairan.",
+        "Daftar akun TP Preneurs lalu ajukan pembukaan toko melalui portal penjual (/seller/store-application) dengan melengkapi profil usaha, verifikasi identitas/kampus (KYC), dan rekening pencairan dana.",
     },
     {
       title: "Bagaimana cara menghubungi layanan bantuan TP Preneurs?",
       description:
-        "Hubungi WhatsApp +62 821-8866-824, email tppreneurs@gmail.com, atau formulir pesan di halaman Hubungi Kami (Senin–Jumat, 09.00–17.00 WITA).",
+        "Hubungi tim layanan resmi kami melalui WhatsApp +62 821-8866-824, email tppreneurs@gmail.com, atau formulir pesan di halaman Hubungi Kami (/contact-us) pada Senin–Jumat, 09.00–17.00 WITA.",
     },
   ],
   en: [
     {
       title: "How do I shop on TP Preneurs?",
       description:
-        "Browse physical goods or digital learning media on our Shop page (/shop), add items to your cart, and complete checkout via our official payment channels.",
+        "Browse physical goods or digital learning media on our Shop page (/shop), add your chosen items to the cart, and complete checkout via our official payment channels.",
     },
     {
       title: "What payment methods are supported?",
       description:
-        "We support Virtual Accounts (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB), QRIS (GoPay, OVO, DANA, ShopeePay), e-wallets, and retail outlets via iPaymu Payment Gateway.",
+        "TP Preneurs supports Virtual Accounts (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB Niaga), QRIS instant payments (GoPay, OVO, DANA, ShopeePay), e-wallets, and retail outlets (Indomaret & Alfamart) through iPaymu Payment Gateway.",
     },
     {
-      title: "How can I track my shipment?",
+      title: "How can I track my shipment status?",
       description:
-        "Monitor live order updates and courier tracking numbers from My Orders (/user/my-orders) or the Track Order page (/order/tracking).",
+        "Monitor live order updates and courier tracking numbers directly from My Orders (/user/my-orders) in your account dashboard or via the Track Order page (/order/tracking).",
     },
     {
-      title: "Can I cancel an order after payment?",
+      title: "Can I cancel my order after payment?",
       description:
-        "Yes, before the seller processes or dispatches the parcel. Approved pre-shipment cancellations receive a 100% full refund.",
+        "Yes, cancellations can be requested before the seller processes or ships the package. Approved pre-shipment cancellations receive a 100% refund in accordance with our Refund Policy (/refund-policy).",
     },
     {
-      title: "How do I request a return or refund?",
+      title: "How do I request a return or refund for damaged or wrong items?",
       description:
-        "Submit a claim within 48 hours of delivery with an uninterrupted unboxing video and Invoice Number. Approved refunds are processed within 3–7 business days.",
+        "Submit a claim within 48 hours (2×24 hours) of courier delivery by providing an uninterrupted unboxing video showing the shipping label and your Invoice Number. Approved refunds are processed within 3–7 business days.",
     },
     {
-      title: "Are digital products available for instant download?",
+      title: "Are digital learning products available for instant download?",
       description:
-        "Yes. Once payment is automatically verified, download links for e-books, modules, or digital assets unlock immediately on your order detail page.",
+        "Yes. Once payment is verified by the system, download links and access to e-books, learning modules, or creative digital assets unlock automatically on your order detail page.",
     },
     {
-      title: "How do I register as an Edupreneur seller?",
+      title: "How do I register as an Edupreneur seller on TP Preneurs?",
       description:
-        "Create an account and submit a store application via the seller portal (/seller/store-application) with your merchant profile and payout bank details.",
+        "Create an account, submit a store onboarding application via the seller portal (/seller/store-application) with your identity/campus credentials and payout bank details, and our team will verify your store.",
     },
     {
-      title: "How do I contact TP Preneurs customer support?",
+      title: "How can I contact TP Preneurs customer support?",
       description:
-        "Reach us via WhatsApp +62 821-8866-824, email tppreneurs@gmail.com, or the Contact Us page (Mon–Fri, 09:00–17:00 WITA).",
+        "Reach our official support desk via WhatsApp at +62 821-8866-824, email tppreneurs@gmail.com, or the Contact Us page (/contact-us) on Monday–Friday, 09:00–17:00 WITA.",
     },
   ],
 };
@@ -134,20 +136,47 @@ const isLegacyKachaFaq = (value) => {
   );
 };
 
+const cleanOfficialCopy = (text) =>
+  String(text ?? "").replace(/support@tppreneurs\.com/gi, "tppreneurs@gmail.com");
+
 const normalizeFaqs = (raw, lang = "en") => {
   const isId = lang === "id";
   const fallbackItems = isId ? TP_DEFAULT_FAQS.id : TP_DEFAULT_FAQS.en;
   const source = raw && typeof raw === "object" ? raw : {};
-  const pageHeader = source.pageHeader && typeof source.pageHeader === "object" ? source.pageHeader : {};
+  const pageHeader =
+    source.pageHeader && typeof source.pageHeader === "object" ? source.pageHeader : {};
   const content = source.content && typeof source.content === "object" ? source.content : {};
-  const sourceItems = Array.isArray(content.items) ? content.items : [];
+  const hasExplicitItems = Array.isArray(content.items);
 
   const defaultTitle = isId ? "Tanya Jawab (FAQ)" : "Frequently Asked Questions";
   const rawTitle = toText(pageHeader.pageTitle, "");
+  const lowerTitle = rawTitle.toLowerCase();
   const pageTitle =
-    !rawTitle || (isId && (rawTitle.toLowerCase() === "faqs" || rawTitle.toLowerCase() === "faq"))
+    !rawTitle ||
+    (isId &&
+      (lowerTitle === "faqs" ||
+        lowerTitle === "faq" ||
+        lowerTitle === "frequently asked questions")) ||
+    (!isId && (lowerTitle === "tanya jawab (faq)" || lowerTitle === "tanya jawab"))
       ? defaultTitle
       : rawTitle;
+
+  const items = hasExplicitItems
+    ? content.items
+        .slice(0, MAX_FAQ_ITEMS)
+        .map((rawItem, index) => {
+          const item = rawItem && typeof rawItem === "object" ? rawItem : {};
+          const rawT = cleanOfficialCopy(toText(item.title ?? item.question, ""));
+          const rawD = cleanOfficialCopy(toText(item.description ?? item.answer, ""));
+          const legacy = isLegacyKachaFaq(rawT) || isLegacyKachaFaq(rawD);
+          if (legacy) {
+            return fallbackItems[index] || null;
+          }
+          if (!rawT && !rawD) return null;
+          return { title: rawT, description: rawD };
+        })
+        .filter(Boolean)
+    : fallbackItems;
 
   return {
     pageHeader: {
@@ -160,30 +189,20 @@ const normalizeFaqs = (raw, lang = "en") => {
     },
     content: {
       enabled: toBool(content.enabled, true),
-      items: Array.from({ length: FAQ_ITEMS_LENGTH }, (_, index) => {
-        const fallback = fallbackItems[index] || { title: "", description: "" };
-        const item =
-          index < sourceItems.length && sourceItems[index] && typeof sourceItems[index] === "object"
-            ? sourceItems[index]
-            : {};
-        const rawT = toText(item.title ?? item.question, "");
-        const rawD = toText(item.description ?? item.answer, "");
-        const legacy = isLegacyKachaFaq(rawT) || isLegacyKachaFaq(rawD);
-        return {
-          title: legacy || !rawT ? fallback.title : rawT,
-          description: legacy || !rawD ? fallback.description : rawD,
-        };
-      }).filter((item) => item.title || item.description),
+      items,
     },
   };
 };
 
 function FaqSkeleton() {
   return (
-    <div className="mx-auto max-w-3xl space-y-4 px-4 py-8">
-      <div className="h-28 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
-      {Array.from({ length: 5 }).map((_, index) => (
-        <div key={index} className="h-14 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/60" />
+    <div className="mx-auto max-w-4xl space-y-4 px-4 py-8 sm:px-6">
+      <div className="h-36 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+      {Array.from({ length: 6 }).map((_, index) => (
+        <div
+          key={index}
+          className="h-16 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/60"
+        />
       ))}
     </div>
   );
@@ -191,7 +210,7 @@ function FaqSkeleton() {
 
 export default function StoreFaqPage() {
   const { lang, isId, setStoreLang } = useStorePolicyLang();
-  const [openIndex, setOpenIndex] = useState(0);
+  const [openIndexes, setOpenIndexes] = useState(() => new Set([0]));
   const [search, setSearch] = useState("");
 
   const faqQuery = useQuery({
@@ -202,7 +221,15 @@ export default function StoreFaqPage() {
 
   const customization =
     faqQuery.data?.data?.customization || faqQuery.data?.customization || faqQuery.data;
-  const faqs = useMemo(() => normalizeFaqs(customization?.faqs, lang), [customization?.faqs, lang]);
+  const faqs = useMemo(
+    () => normalizeFaqs(customization?.faqs, lang),
+    [customization?.faqs, lang]
+  );
+
+  // Reset open accordion cleanly when switching language
+  useEffect(() => {
+    setOpenIndexes(new Set([0]));
+  }, [lang]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -213,14 +240,39 @@ export default function StoreFaqPage() {
     );
   }, [faqs.content.items, search]);
 
+  const allExpanded =
+    filteredItems.length > 0 && filteredItems.every((_, idx) => openIndexes.has(idx));
+
+  const toggleIndex = (idx) => {
+    setOpenIndexes((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) {
+        next.delete(idx);
+      } else {
+        next.add(idx);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleAll = () => {
+    if (allExpanded) {
+      setOpenIndexes(new Set());
+    } else {
+      setOpenIndexes(new Set(filteredItems.map((_, idx) => idx)));
+    }
+  };
+
   if (faqQuery.isLoading) return <FaqSkeleton />;
 
   if (faqQuery.isError) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-10">
+      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         <UiErrorState
           title={isId ? "Gagal Memuat FAQ" : "Failed to Load FAQ"}
-          message={faqQuery.error?.message || (isId ? "Silakan coba lagi." : "Please try again.")}
+          message={
+            faqQuery.error?.message || (isId ? "Silakan coba lagi." : "Please try again.")
+          }
           onRetry={() => faqQuery.refetch()}
         />
       </div>
@@ -229,34 +281,44 @@ export default function StoreFaqPage() {
 
   if (!faqs.pageHeader.enabled && !faqs.content.enabled) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-10">
+      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         <UiEmptyState
           title={isId ? "Halaman Sedang Dinonaktifkan" : "This page is disabled"}
-          description={isId ? "Halaman FAQ sedang tidak tersedia." : "FAQ page is currently disabled."}
+          description={
+            isId ? "Halaman FAQ sedang tidak tersedia." : "FAQ page is currently disabled."
+          }
         />
       </div>
     );
   }
 
+  const totalCount = faqs.content.items.length;
+  const shownCount = filteredItems.length;
+
   return (
-    <div className="min-h-screen bg-slate-50/50 pb-14 dark:bg-slate-950">
-      <div className="mx-auto max-w-3xl space-y-5 px-4 pt-6 sm:px-6">
+    <div className="min-h-screen bg-slate-50/70 pb-16 dark:bg-slate-950">
+      <div className="mx-auto max-w-4xl space-y-6 px-4 pt-6 sm:px-6">
         {/* Top Breadcrumb + Inline Language Switcher */}
         <div className="flex items-center justify-between gap-3">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400"
+          >
             <Link to="/" className="hover:text-[#034c85] dark:hover:text-sky-400">
               {isId ? "Beranda" : "Home"}
             </Link>
-            <ChevronRight className="h-3 w-3" />
+            <ChevronRight className="h-3.5 w-3.5" />
             <span className="font-semibold text-slate-800 dark:text-slate-200">FAQ</span>
           </nav>
 
-          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold dark:border-slate-800 dark:bg-slate-900">
+          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <button
               type="button"
               onClick={() => setStoreLang("id")}
-              className={`rounded-md px-2 py-1 transition ${
-                isId ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+              className={`rounded-md px-2.5 py-1 transition ${
+                isId
+                  ? "bg-[#034c85] text-white"
+                  : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
               }`}
             >
               ID
@@ -264,8 +326,10 @@ export default function StoreFaqPage() {
             <button
               type="button"
               onClick={() => setStoreLang("en")}
-              className={`rounded-md px-2 py-1 transition ${
-                !isId ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+              className={`rounded-md px-2.5 py-1 transition ${
+                !isId
+                  ? "bg-[#034c85] text-white"
+                  : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
               }`}
             >
               EN
@@ -273,10 +337,10 @@ export default function StoreFaqPage() {
           </div>
         </div>
 
-        {/* Clean Compact Hero */}
+        {/* Clean Crisp Hero with High-Contrast Search */}
         {faqs.pageHeader.enabled ? (
           <header
-            className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#034c85] to-[#022d52] px-6 py-7 text-white shadow-sm sm:px-8"
+            className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#034c85] via-[#023b68] to-[#012645] px-6 py-7 text-white shadow-sm sm:px-8 sm:py-8"
             style={
               faqs.pageHeader.backgroundImageDataUrl
                 ? {
@@ -287,54 +351,141 @@ export default function StoreFaqPage() {
                 : undefined
             }
           >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
+            <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+              <div className="max-w-xl space-y-1.5">
                 <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-orange-300">
                   <CircleHelp className="h-3.5 w-3.5 text-[#fe6f05]" />
                   <span>{isId ? "Pusat Bantuan TP Preneurs" : "TP Preneurs Help Center"}</span>
                 </div>
-                <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
+                <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
                   {faqs.pageHeader.pageTitle}
                 </h1>
+                <p className="text-xs leading-relaxed text-slate-200/90 sm:text-sm">
+                  {isId
+                    ? "Jawaban ringkas seputar belanja, pembayaran iPaymu, pengiriman, retur, produk digital, dan pendaftaran penjual."
+                    : "Quick answers on shopping, iPaymu payments, shipping, returns, digital products, and Edupreneur onboarding."}
+                </p>
               </div>
 
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={isId ? "Cari pertanyaan..." : "Search questions..."}
-                  className="w-full rounded-xl border border-white/15 bg-white/10 py-2 pl-9 pr-3 text-xs text-white placeholder-slate-300 backdrop-blur-sm focus:border-[#fe6f05] focus:outline-none"
-                />
+              <div className="w-full md:w-72 md:shrink-0">
+                <div className="tp-faq-search-box">
+                  <Search className="h-4 w-4 shrink-0 text-[#fe6f05]" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setOpenIndexes(new Set([0]));
+                    }}
+                    placeholder={isId ? "Cari pertanyaan..." : "Search questions..."}
+                    aria-label={isId ? "Cari pertanyaan FAQ" : "Search FAQ questions"}
+                    className="tp-faq-search-input"
+                  />
+                  {search ? (
+                    <button
+                      type="button"
+                      onClick={() => setSearch("")}
+                      aria-label={isId ? "Hapus pencarian" : "Clear search"}
+                      className="rounded-md p-0.5 text-slate-400 transition hover:text-slate-700 dark:hover:text-slate-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </div>
           </header>
         ) : null}
 
-        {/* Clean Scannable Accordion List */}
+        {/* Utility Bar + Scannable Accordion List */}
         {faqs.content.enabled ? (
-          <section className="space-y-2.5">
+          <section className="space-y-3">
+            {totalCount > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  {search.trim()
+                    ? isId
+                      ? `Menampilkan ${shownCount} dari ${totalCount} pertanyaan`
+                      : `Showing ${shownCount} of ${totalCount} questions`
+                    : isId
+                    ? `${totalCount} Pertanyaan Umum`
+                    : `${totalCount} Frequently Asked Questions`}
+                </p>
+
+                {shownCount > 1 ? (
+                  <button
+                    type="button"
+                    onClick={handleToggleAll}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-sky-500/40 dark:hover:text-sky-300"
+                  >
+                    <ChevronsUpDown className="h-3.5 w-3.5 text-[#fe6f05]" />
+                    <span>
+                      {allExpanded
+                        ? isId
+                          ? "Tutup Semua"
+                          : "Collapse All"
+                        : isId
+                        ? "Buka Semua"
+                        : "Expand All"}
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
             {filteredItems.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-                {isId ? "Pertanyaan tidak ditemukan." : "No matching questions found."}
+              <div className="rounded-2xl border border-slate-200 bg-white px-6 py-10 text-center dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                  {search.trim()
+                    ? isId
+                      ? `Tidak ada pertanyaan yang cocok dengan "${search}".`
+                      : `No questions matched "${search}".`
+                    : isId
+                    ? "Belum ada pertanyaan FAQ yang tersedia."
+                    : "No FAQ questions are available yet."}
+                </p>
+                {search.trim() ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#034c85] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#023b68]"
+                  >
+                    {isId ? "Reset Pencarian" : "Reset Search"}
+                  </button>
+                ) : null}
               </div>
             ) : (
               filteredItems.map((item, index) => {
-                const isOpen = openIndex === index;
+                const isOpen = openIndexes.has(index);
                 return (
                   <article
-                    key={`faq-item-${index}`}
-                    className="overflow-hidden rounded-xl border border-slate-200/90 bg-white transition hover:border-[#034c85]/35 dark:border-slate-800 dark:bg-slate-900"
+                    key={`faq-item-${lang}-${index}`}
+                    className={`overflow-hidden rounded-2xl border transition ${
+                      isOpen
+                        ? "border-[#034c85]/40 bg-white shadow-sm dark:border-sky-500/40 dark:bg-slate-900"
+                        : "border-slate-200/90 bg-white hover:border-[#034c85]/30 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
+                    }`}
                   >
                     <button
                       type="button"
-                      onClick={() => setOpenIndex((prev) => (prev === index ? -1 : index))}
-                      className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left"
+                      onClick={() => toggleIndex(index)}
+                      aria-expanded={isOpen}
+                      className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left sm:px-5"
                     >
-                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        {item.title}
-                      </span>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold transition ${
+                            isOpen
+                              ? "bg-[#fe6f05] text-white"
+                              : "bg-[#034c85]/10 text-[#034c85] dark:bg-sky-900/45 dark:text-sky-300"
+                          }`}
+                        >
+                          {String(index + 1).padStart(2, "0")}
+                        </span>
+                        <span className="text-sm font-bold leading-snug text-slate-900 dark:text-slate-100 sm:text-[15px]">
+                          {item.title}
+                        </span>
+                      </div>
                       <ChevronDown
                         className={`h-4 w-4 shrink-0 text-[#fe6f05] transition-transform duration-200 ${
                           isOpen ? "rotate-180" : ""
@@ -342,7 +493,7 @@ export default function StoreFaqPage() {
                       />
                     </button>
                     {isOpen ? (
-                      <div className="border-t border-slate-100 px-4 py-3 text-sm leading-relaxed text-slate-600 dark:border-slate-800 dark:text-slate-300">
+                      <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-4 text-sm leading-relaxed whitespace-pre-line text-slate-700 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-300 sm:pl-15 sm:pr-6">
                         {item.description}
                       </div>
                     ) : null}
@@ -354,18 +505,18 @@ export default function StoreFaqPage() {
         ) : null}
 
         {/* Compact Policy & Support Footer Strip */}
-        <footer className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 text-xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
+        <footer className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 text-xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-semibold text-slate-600 dark:text-slate-300">
-            <Link to="/refund-policy" className="hover:text-[#fe6f05]">
+            <Link to={`/refund-policy?lang=${lang}`} className="hover:text-[#fe6f05]">
               {isId ? "Kebijakan Refund" : "Refund Policy"}
             </Link>
-            <Link to="/terms-and-conditions" className="hover:text-[#fe6f05]">
+            <Link to={`/terms-and-conditions?lang=${lang}`} className="hover:text-[#fe6f05]">
               {isId ? "Syarat & Ketentuan" : "Terms & Conditions"}
             </Link>
-            <Link to="/privacy-policy" className="hover:text-[#fe6f05]">
+            <Link to={`/privacy-policy?lang=${lang}`} className="hover:text-[#fe6f05]">
               {isId ? "Kebijakan Privasi" : "Privacy Policy"}
             </Link>
-            <Link to="/contact-us" className="hover:text-[#fe6f05]">
+            <Link to={`/contact-us?lang=${lang}`} className="hover:text-[#fe6f05]">
               {isId ? "Hubungi Kami" : "Contact Us"}
             </Link>
           </div>
@@ -373,16 +524,16 @@ export default function StoreFaqPage() {
           <div className="flex items-center gap-2">
             <a
               href="mailto:tppreneurs@gmail.com"
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <Mail className="h-3.5 w-3.5 text-[#034c85]" />
+              <Mail className="h-3.5 w-3.5 text-[#034c85] dark:text-sky-400" />
               <span>Email</span>
             </a>
             <a
               href="https://wa.me/628218866824"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg bg-[#fe6f05] px-2.5 py-1.5 font-bold text-white hover:bg-[#e05f00]"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#fe6f05] px-3 py-1.5 font-bold text-white hover:bg-[#e05f00]"
             >
               <MessageCircle className="h-3.5 w-3.5" />
               <span>WhatsApp</span>
