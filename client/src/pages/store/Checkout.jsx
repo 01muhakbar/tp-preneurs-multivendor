@@ -2145,7 +2145,7 @@ export default function CheckoutPage() {
       typeof publicStoreSettings?.payments?.duitkuEnabled === "boolean";
     const isDuitkuAvailable = hasDuitkuAvailabilitySignal
       ? availableCodes.includes("DUITKU") || publicStoreSettings?.payments?.duitkuEnabled === true
-      : true;
+      : false;
 
     const isIpaymuAvailable =
       availableCodes.includes("IPAYMU") ||
@@ -2168,7 +2168,7 @@ export default function CheckoutPage() {
       (hasManualTransferAvailabilitySignal
         ? availableCodes.includes("MANUAL_QRIS") ||
           publicStoreSettings?.payments?.manualTransferEnabled === true
-        : true) &&
+        : false) &&
       allStoresManualPaymentReady;
 
     const primaryGateway = String(
@@ -2226,6 +2226,12 @@ export default function CheckoutPage() {
       prev && (prev.includes("saluran pembayaran") || prev.includes("payment channel")) ? "" : prev
     );
   }, []);
+
+  useEffect(() => {
+    if (ipaymuCheckoutMode === "hosted_redirect" && ipaymuPaymentChannel) {
+      setIpaymuPaymentChannel("");
+    }
+  }, [ipaymuCheckoutMode, ipaymuPaymentChannel]);
 
   useEffect(() => {
     if (paymentOptions.length === 0) return;
@@ -3187,11 +3193,15 @@ export default function CheckoutPage() {
                 : "QRIS",
         duitkuPaymentMethod: paymentOptionId === "duitku" ? duitkuPaymentMethod : undefined,
         ipaymuPaymentMethod:
-          paymentOptionId === "ipaymu" && selectedIpaymuChannelObj?.paymentMethod
+          paymentOptionId === "ipaymu" &&
+          ipaymuCheckoutMode !== "hosted_redirect" &&
+          selectedIpaymuChannelObj?.paymentMethod
             ? selectedIpaymuChannelObj.paymentMethod
             : undefined,
         ipaymuPaymentChannel:
-          paymentOptionId === "ipaymu" && ipaymuPaymentChannel
+          paymentOptionId === "ipaymu" &&
+          ipaymuCheckoutMode !== "hosted_redirect" &&
+          ipaymuPaymentChannel
             ? selectedIpaymuChannelObj?.paymentChannel || ipaymuPaymentChannel
             : undefined,
         directChannelId:

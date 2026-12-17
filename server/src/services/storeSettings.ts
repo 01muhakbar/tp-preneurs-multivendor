@@ -3,6 +3,7 @@ import { sequelize } from "../models/index.js";
 import { isMissingUploadAsset } from "../utils/uploadAsset.js";
 import {
   isDirectChannelUsable,
+  resolveDirectPayEnvFallback,
   sanitizeDirectPayChannels,
   toPublicDirectPayChannel,
 } from "./directPay/directPayConfig.service.js";
@@ -785,16 +786,102 @@ export const mergeStoreSettingsForUpdate = (existingRaw: unknown, incomingRaw: u
   });
 };
 
+let settingsTableSchemaUpgraded = false;
+
 export const ensureSettingsTable = async () => {
   await sequelize.query(`
     CREATE TABLE IF NOT EXISTS settings (
       \`key\` VARCHAR(191) NOT NULL,
-      \`value\` TEXT NOT NULL,
+      \`value\` LONGTEXT NOT NULL,
       createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (\`key\`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  if (!settingsTableSchemaUpgraded) {
+    settingsTableSchemaUpgraded = true;
+    try {
+      await sequelize.query(
+        "ALTER TABLE settings MODIFY COLUMN `value` LONGTEXT NOT NULL"
+      );
+    } catch {
+      // Ignore on engines where MODIFY COLUMN is unsupported (e.g. SQLite) or insufficient ALTER privilege
+    }
+  }
+};
+
+export const buildEnvHydratedStoreSettings = (env: NodeJS.ProcessEnv = process.env) => {
+  const duitkuEnvMode = normalizeDuitkuEnvironment(
+    env.DUITKU_ENV || env.DUITKU_ENVIRONMENT,
+    "sandbox"
+  );
+  const ipaymuEnvMode = normalizeDuitkuEnvironment(
+    env.IPAYMU_ENV || env.IPAYMU_ENVIRONMENT,
+    "sandbox"
+  );
+  const dpEnv = resolveDirectPayEnvFallback(env);
+
+  return sanitizeStoreSettings({
+    payments: {
+      gatewayRoutingMode: normalizeGatewayRoutingMode(
+        env.PAYMENT_ROUTING_MODE,
+        DEFAULT_STORE_SETTINGS.payments.gatewayRoutingMode
+      ),
+      primaryGateway: normalizePrimaryGateway(
+        env.PAYMENT_PRIMARY_GATEWAY,
+        dpEnv.enabled && dpEnv.channels.length > 0
+          ? "PLATFORM_DIRECT"
+          : toBool(env.IPAYMU_ENABLED, false)
+            ? "IPAYMU"
+            : DEFAULT_STORE_SETTINGS.payments.primaryGateway
+      ),
+      duitkuEnabled: toBool(env.DUITKU_ENABLED, false),
+      duitkuEnvironment: duitkuEnvMode,
+      duitkuSandboxMerchantCode:
+        toText(env.DUITKU_SANDBOX_MERCHANT_CODE, "") ||
+        (duitkuEnvMode === "sandbox" ? toText(env.DUITKU_MERCHANT_CODE, "") : ""),
+      duitkuSandboxApiKey:
+        toText(env.DUITKU_SANDBOX_API_KEY, "") ||
+        (duitkuEnvMode === "sandbox" ? toText(env.DUITKU_API_KEY, "") : ""),
+      duitkuProductionMerchantCode:
+        toText(env.DUITKU_PRODUCTION_MERCHANT_CODE, "") ||
+        (duitkuEnvMode === "production" ? toText(env.DUITKU_MERCHANT_CODE, "") : ""),
+      duitkuProductionApiKey:
+        toText(env.DUITKU_PRODUCTION_API_KEY, "") ||
+        (duitkuEnvMode === "production" ? toText(env.DUITKU_API_KEY, "") : ""),
+      ipaymuEnabled: toBool(env.IPAYMU_ENABLED, false),
+      ipaymuEnvironment: ipaymuEnvMode,
+      ipaymuCheckoutMode: normalizeIpaymuCheckoutMode(
+        env.IPAYMU_CHECKOUT_MODE,
+        DEFAULT_STORE_SETTINGS.payments.ipaymuCheckoutMode
+      ),
+      ipaymuSandboxVa:
+        toText(env.IPAYMU_SANDBOX_VA, "") ||
+        (ipaymuEnvMode === "sandbox" ? toText(env.IPAYMU_VA, "") : ""),
+      ipaymuSandboxApiKey:
+        toText(env.IPAYMU_SANDBOX_API_KEY, "") ||
+        (ipaymuEnvMode === "sandbox" ? toText(env.IPAYMU_API_KEY, "") : ""),
+      ipaymuProductionVa:
+        toText(env.IPAYMU_PRODUCTION_VA, "") ||
+        (ipaymuEnvMode === "production" ? toText(env.IPAYMU_VA, "") : ""),
+      ipaymuProductionApiKey:
+        toText(env.IPAYMU_PRODUCTION_API_KEY, "") ||
+        (ipaymuEnvMode === "production" ? toText(env.IPAYMU_API_KEY, "") : ""),
+      platformDirect: {
+        enabled: dpEnv.enabled,
+        uniqueCodeEnabled: dpEnv.uniqueCodeEnabled,
+        uniqueCodeMin: dpEnv.uniqueCodeMin,
+        uniqueCodeMax: dpEnv.uniqueCodeMax,
+        expiryMinutes: dpEnv.expiryMinutes,
+        allowManualProofFallback: dpEnv.allowManualProofFallback,
+        bridgeEnabled: dpEnv.bridgeEnabled,
+        bridgeAuthMode: dpEnv.bridgeAuthMode,
+        bridgeApiKey: dpEnv.bridgeApiKey,
+        bridgeWebhookSecret: dpEnv.bridgeWebhookSecret,
+        channels: dpEnv.channels,
+      },
+    },
+  });
 };
 
 const getSettingsRow = async (key: string) => {
@@ -816,13 +903,13 @@ const getSettingsRow = async (key: string) => {
 export const getPersistedStoreSettings = async () => {
   const row = await getSettingsRow(STORE_SETTINGS_KEY);
   if (!row?.value) {
-    return sanitizeStoreSettings({});
+    return buildEnvHydratedStoreSettings(process.env);
   }
 
   try {
     return sanitizeStoreSettings(JSON.parse(row.value));
   } catch {
-    return sanitizeStoreSettings({});
+    return buildEnvHydratedStoreSettings(process.env);
   }
 };
 
@@ -1012,11 +1099,22 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
     settings.payments.ipaymuEnvironment,
     process.env.IPAYMU_ENV || "sandbox"
   );
-  const ipaymuCheckoutMode = normalizeIpaymuCheckoutMode(
-    settings.payments.ipaymuCheckoutMode,
-    "channel_select"
+  const hasDbIpaymuCreds = Boolean(
+    toText(settings.payments.ipaymuSandboxVa, "") ||
+      toText(settings.payments.ipaymuSandboxApiKey, "") ||
+      toText(settings.payments.ipaymuProductionVa, "") ||
+      toText(settings.payments.ipaymuProductionApiKey, "")
   );
-  const ipaymuProcessEnvMode = normalizeDuitkuEnvironment(process.env.IPAYMU_ENV, "sandbox");
+  const ipaymuCheckoutMode = normalizeIpaymuCheckoutMode(
+    !hasDbIpaymuCreds && toText(process.env.IPAYMU_CHECKOUT_MODE, "")
+      ? process.env.IPAYMU_CHECKOUT_MODE
+      : settings.payments.ipaymuCheckoutMode,
+    normalizeIpaymuCheckoutMode(process.env.IPAYMU_CHECKOUT_MODE, "channel_select")
+  );
+  const ipaymuProcessEnvMode = normalizeDuitkuEnvironment(
+    process.env.IPAYMU_ENV || process.env.IPAYMU_ENVIRONMENT,
+    "sandbox"
+  );
   const ipaymuEnvVa = toText(process.env.IPAYMU_VA, "");
   const ipaymuEnvApiKey = toText(process.env.IPAYMU_API_KEY, "");
   const ipaymuSandboxVa =
@@ -1091,7 +1189,9 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
   });
 
   const dpSettings = settings.payments.platformDirect || defaultsPlatformDirectFallback();
-  const dpChannels = sanitizeDirectPayChannels(dpSettings.channels);
+  const dpEnvFallback = resolveDirectPayEnvFallback(process.env);
+  const dpDbChannels = sanitizeDirectPayChannels(dpSettings.channels);
+  const dpChannels = dpDbChannels.length > 0 ? dpDbChannels : dpEnvFallback.channels;
   const dpUsableChannels = dpChannels.filter(isDirectChannelUsable);
   const dpInvalidFields: string[] = [];
   const dpMissingFields: string[] = [];
@@ -1107,9 +1207,9 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
     }
   }
   const dpBridgeSecret =
-    toText(dpSettings.bridgeWebhookSecret, "") || toText(process.env.DIRECT_PAY_BRIDGE_WEBHOOK_SECRET, "");
+    toText(dpSettings.bridgeWebhookSecret, "") || dpEnvFallback.bridgeWebhookSecret;
   const dpBridgeApiKey =
-    toText(dpSettings.bridgeApiKey, "") || toText(process.env.DIRECT_PAY_BRIDGE_API_KEY, "");
+    toText(dpSettings.bridgeApiKey, "") || dpEnvFallback.bridgeApiKey;
   if (dpSettings.bridgeEnabled && !dpBridgeSecret) {
     dpMissingFields.push("platformDirectBridgeSecret");
   }
@@ -1368,6 +1468,13 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
         ...adminSafeRootSettings,
         payments: {
           ...settings.payments,
+          duitkuEnvironment,
+          duitkuSandboxMerchantCode,
+          duitkuProductionMerchantCode,
+          ipaymuEnvironment,
+          ipaymuCheckoutMode,
+          ipaymuSandboxVa,
+          ipaymuProductionVa,
           stripeSecret: "",
           stripeWebhookSecret: "",
           razorPayKeySecret: "",
@@ -1377,6 +1484,7 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
           ipaymuProductionApiKey: "",
           platformDirect: {
             ...dpSettings,
+            channels: dpChannels,
             bridgeApiKey: "",
             bridgeWebhookSecret: "",
           },
@@ -1459,6 +1567,11 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
             productionApiKeyConfigured: Boolean(duitkuProductionApiKey),
             productionApiKeyMask: maskSecret(duitkuProductionApiKey),
             secretConfigured: Boolean(duitkuApiKey),
+            credentialSource: toText(settings.payments.duitkuSandboxApiKey || settings.payments.duitkuProductionApiKey, "")
+              ? "database"
+              : duitkuApiKey
+                ? "env"
+                : "none",
             status: duitkuStatus,
           },
           ipaymu: {
@@ -1478,6 +1591,11 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
             productionApiKeyConfigured: Boolean(ipaymuProductionApiKey),
             productionApiKeyMask: maskSecret(ipaymuProductionApiKey),
             secretConfigured: Boolean(ipaymuApiKey),
+            credentialSource: toText(settings.payments.ipaymuSandboxApiKey || settings.payments.ipaymuProductionApiKey, "")
+              ? "database"
+              : ipaymuApiKey
+                ? "env"
+                : "none",
             status: ipaymuStatus,
           },
           platformDirect: {
@@ -1500,6 +1618,12 @@ export const buildStoreSettingsContracts = (rawSettings: unknown) => {
             bridgeWebhookSecretMask: maskSecret(dpBridgeSecret),
             channelCount: dpChannels.length,
             activeChannelCount: dpUsableChannels.length,
+            credentialSource:
+              dpDbChannels.length > 0 || toText(dpSettings.bridgeWebhookSecret, "")
+                ? "database"
+                : dpEnvFallback.hasEnvConfig
+                  ? "env"
+                  : "none",
             status: platformDirectStatus,
           },
         },

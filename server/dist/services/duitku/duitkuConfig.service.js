@@ -73,8 +73,8 @@ export const resolveDuitkuConfig = (env = process.env, dbSettings) => {
     const dbEnabled = dbSettings?.payments
         ? parseEnabledFlag(dbSettings.payments.duitkuEnabled)
         : null;
-    const routingMode = trim(dbSettings?.payments?.gatewayRoutingMode || "SINGLE_PRIMARY").toUpperCase();
-    const primaryGateway = trim(dbSettings?.payments?.primaryGateway || "DUITKU").toUpperCase();
+    const routingMode = trim(dbSettings?.payments?.gatewayRoutingMode || env.PAYMENT_ROUTING_MODE || "SINGLE_PRIMARY").toUpperCase();
+    const primaryGateway = trim(dbSettings?.payments?.primaryGateway || env.PAYMENT_PRIMARY_GATEWAY || "DUITKU").toUpperCase();
     const rawEnabled = dbEnabled ?? isEnabled(env.DUITKU_ENABLED);
     const envEnvironment = trim(env.DUITKU_ENV);
     const parsedEnvEnvironment = parseEnvironment(envEnvironment);

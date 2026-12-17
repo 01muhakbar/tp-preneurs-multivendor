@@ -89,8 +89,12 @@ export const resolveIpaymuConfig = (
   const dbPayments = dbSettings?.payments || {};
   const dbEnabled = dbSettings?.payments ? parseEnabledFlag(dbPayments.ipaymuEnabled) : null;
   const rawEnabled = dbEnabled ?? isEnabled(env.IPAYMU_ENABLED);
-  const routingMode = trim(dbPayments.gatewayRoutingMode || "SINGLE_PRIMARY").toUpperCase();
-  const primaryGateway = trim(dbPayments.primaryGateway || "DUITKU").toUpperCase();
+  const routingMode = trim(
+    dbPayments.gatewayRoutingMode || env.PAYMENT_ROUTING_MODE || "SINGLE_PRIMARY"
+  ).toUpperCase();
+  const primaryGateway = trim(
+    dbPayments.primaryGateway || env.PAYMENT_PRIMARY_GATEWAY || "DUITKU"
+  ).toUpperCase();
 
   const parsedEnvEnvironment = parseEnvironment(env.IPAYMU_ENV);
   const environment: IpaymuEnvironment = overrides?.environment
@@ -99,7 +103,9 @@ export const resolveIpaymuConfig = (
       ? dbPayments.ipaymuEnvironment
       : parsedEnvEnvironment;
 
-  const checkoutMode = parseCheckoutMode(dbPayments.ipaymuCheckoutMode || "channel_select");
+  const checkoutMode = parseCheckoutMode(
+    dbPayments.ipaymuCheckoutMode || env.IPAYMU_CHECKOUT_MODE || "channel_select"
+  );
   const envVa = trim(env.IPAYMU_VA);
   const envApiKey = trim(env.IPAYMU_API_KEY);
 

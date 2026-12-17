@@ -1504,10 +1504,11 @@ const prepareCartGroups = (cartItems, options = {}) => {
         const paymentProfile = resolvePreferredStorePaymentProfile(store);
         const hasManualQris = Boolean(paymentProfile?.isActive) &&
             String(paymentProfile?.verificationStatus || "").toUpperCase() === "ACTIVE";
-        const paymentAvailable = Boolean(options.isDuitkuEnabled || hasManualQris);
+        const hasPlatformGateway = Boolean(options.activeGatewayCode || options.isDuitkuEnabled);
+        const paymentAvailable = Boolean(hasPlatformGateway || hasManualQris);
         const paymentProfileStatus = paymentProfile
             ? String(paymentProfile.verificationStatus || "PENDING").toUpperCase()
-            : options.isDuitkuEnabled
+            : hasPlatformGateway
                 ? "GATEWAY_ACTIVE"
                 : "MISSING";
         const paymentProfileStatusMeta = buildCheckoutPaymentProfileStatusMeta(paymentProfile);
@@ -1523,7 +1524,8 @@ const prepareCartGroups = (cartItems, options = {}) => {
                 shippingAmount: SHIPPING_PER_STORE_FALLBACK,
                 totalAmount: 0,
                 paymentAvailable,
-                paymentMethod: options.isDuitkuEnabled ? "DUITKU" : (paymentAvailable ? "QRIS" : null),
+                paymentMethod: options.activeGatewayCode ||
+                    (options.isDuitkuEnabled ? "DUITKU" : paymentAvailable ? "QRIS" : null),
                 paymentProfileStatus,
                 paymentProfileStatusMeta,
                 paymentAvailabilityMeta,
@@ -2270,8 +2272,17 @@ const serializeSplitOrder = (order) => {
             shipmentReadModel: shippingSummary,
         });
         const suborderPaymentMethod = String(getAttr(suborder, "paymentMethod") || "QRIS");
-        const suborderPaymentMethodLabel = suborderPaymentMethod === "DUITKU"
-            ? orderPaymentMethodLabel || "Duitku POP"
+        const suborderPaymentMethodUpper = suborderPaymentMethod.toUpperCase();
+        const isSuborderPlatformRail = suborderPaymentMethodUpper === "DUITKU" ||
+            suborderPaymentMethodUpper === "IPAYMU" ||
+            suborderPaymentMethodUpper === "PLATFORM_DIRECT";
+        const suborderRailFallbackLabel = suborderPaymentMethodUpper === "IPAYMU"
+            ? "iPaymu"
+            : suborderPaymentMethodUpper === "PLATFORM_DIRECT"
+                ? "Direct Pay"
+                : "Duitku POP";
+        const suborderPaymentMethodLabel = isSuborderPlatformRail
+            ? orderPaymentMethodLabel || suborderRailFallbackLabel
             : suborderPaymentMethod;
         return {
             suborderId: toNumber(getAttr(suborder, "id")),
@@ -2293,8 +2304,8 @@ const serializeSplitOrder = (order) => {
             totalAmount: toNumber(getAttr(suborder, "totalAmount")),
             paymentMethod: suborderPaymentMethod,
             paymentMethodLabel: suborderPaymentMethodLabel,
-            paymentCode: suborderPaymentMethod === "DUITKU" ? collection.paymentCode : null,
-            collection: suborderPaymentMethod === "DUITKU" ? collection : null,
+            paymentCode: isSuborderPlatformRail ? collection.paymentCode : null,
+            collection: isSuborderPlatformRail ? collection : null,
             paymentStatus: suborderPaymentStatus,
             paymentStatusMeta: buildPaymentStatusMeta(suborderPaymentStatus),
             fulfillmentStatus,
@@ -2366,11 +2377,17 @@ const serializeSplitOrder = (order) => {
                         : null,
                     paymentChannel: String(getAttr(payment, "paymentChannel") || "QRIS"),
                     paymentType: String(getAttr(payment, "paymentType") || "QRIS_STATIC"),
-                    paymentCode: String(getAttr(payment, "paymentChannel") || "").toUpperCase() === "DUITKU"
+                    paymentCode: ["DUITKU", "IPAYMU", "PLATFORM_DIRECT"].includes(String(getAttr(payment, "paymentChannel") || "").toUpperCase())
                         ? collection.paymentCode
                         : null,
-                    paymentMethodLabel: String(getAttr(payment, "paymentChannel") || "").toUpperCase() === "DUITKU"
-                        ? orderPaymentMethodLabel || "Duitku POP"
+                    paymentMethodLabel: ["DUITKU", "IPAYMU", "PLATFORM_DIRECT"].includes(String(getAttr(payment, "paymentChannel") || "").toUpperCase())
+                        ? orderPaymentMethodLabel ||
+                            (String(getAttr(payment, "paymentChannel") || "").toUpperCase() === "IPAYMU"
+                                ? "iPaymu"
+                                : String(getAttr(payment, "paymentChannel") || "").toUpperCase() ===
+                                    "PLATFORM_DIRECT"
+                                    ? "Direct Pay"
+                                    : "Duitku POP")
                         : String(getAttr(payment, "paymentChannel") || "QRIS"),
                     amount: toNumber(getAttr(payment, "amount")),
                     qrImageUrl: getAttr(payment, "qrImageUrl")
@@ -2536,7 +2553,25 @@ router.post("/preview", checkoutPreviewRateLimit, async (req, res) => {
         const duitkuPreviewConfig = resolveDuitkuConfig(process.env, dbSettings);
         const ipaymuPreviewConfig = resolveIpaymuConfig(process.env, dbSettings);
         const directPayPreviewConfig = resolveDirectPayConfig(process.env, dbSettings);
-        const isDuitkuEnabled = Boolean(duitkuPreviewConfig.enabled || ipaymuPreviewConfig.enabled || directPayPreviewConfig.enabled);
+        const primaryPreviewGateway = String(dbSettings?.payments?.primaryGateway ||
+            process.env.PAYMENT_PRIMARY_GATEWAY ||
+            "PLATFORM_DIRECT")
+            .trim()
+            .toUpperCase();
+        const activeGatewayCode = primaryPreviewGateway === "PLATFORM_DIRECT" && directPayPreviewConfig.enabled
+            ? "PLATFORM_DIRECT"
+            : primaryPreviewGateway === "IPAYMU" && ipaymuPreviewConfig.enabled
+                ? "IPAYMU"
+                : primaryPreviewGateway === "DUITKU" && duitkuPreviewConfig.enabled
+                    ? "DUITKU"
+                    : directPayPreviewConfig.enabled
+                        ? "PLATFORM_DIRECT"
+                        : ipaymuPreviewConfig.enabled
+                            ? "IPAYMU"
+                            : duitkuPreviewConfig.enabled
+                                ? "DUITKU"
+                                : null;
+        const isDuitkuEnabled = Boolean(activeGatewayCode);
         const platformGovernance = await resolvePlatformShippingGovernance();
         const destination = parsed.data.destination || {
             city: parsed.data.city || null,
@@ -2545,7 +2580,7 @@ router.post("/preview", checkoutPreviewRateLimit, async (req, res) => {
             lat: parsed.data.lat ?? parsed.data.latitude ?? null,
             lng: parsed.data.lng ?? parsed.data.longitude ?? null,
         };
-        const prepared = prepareCartGroups(await attachStoreSnapshotsToProducts(cartItems), { isDuitkuEnabled, destination, platformGovernance });
+        const prepared = prepareCartGroups(await attachStoreSnapshotsToProducts(cartItems), { isDuitkuEnabled, activeGatewayCode, destination, platformGovernance });
         return res.json({
             success: true,
             data: serializeCheckoutPreview(prepared),
@@ -2656,16 +2691,29 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
                         code: "IPAYMU_DISABLED",
                     });
                 }
-                const rawChannel = String(parsed.data.ipaymuPaymentChannel || "").trim();
-                const rawMethod = String(parsed.data.ipaymuPaymentMethod || "").trim();
-                if (rawChannel.includes(":")) {
-                    const parsedCompound = parseIpaymuCompoundChannelCode(rawChannel);
-                    ipaymuPaymentMethod = parsedCompound.paymentMethod;
-                    ipaymuPaymentChannel = parsedCompound.paymentChannel;
+                if (ipaymuConfig.checkoutMode === "hosted_redirect") {
+                    ipaymuPaymentMethod = null;
+                    ipaymuPaymentChannel = null;
                 }
                 else {
-                    ipaymuPaymentMethod = normalizeIpaymuMethod(rawMethod);
-                    ipaymuPaymentChannel = normalizeIpaymuChannel(rawChannel);
+                    const rawChannel = String(parsed.data.ipaymuPaymentChannel || "").trim();
+                    const rawMethod = String(parsed.data.ipaymuPaymentMethod || "").trim();
+                    if (rawChannel.includes(":")) {
+                        const parsedCompound = parseIpaymuCompoundChannelCode(rawChannel);
+                        ipaymuPaymentMethod = parsedCompound.paymentMethod;
+                        ipaymuPaymentChannel = parsedCompound.paymentChannel;
+                    }
+                    else {
+                        ipaymuPaymentMethod = normalizeIpaymuMethod(rawMethod);
+                        ipaymuPaymentChannel = normalizeIpaymuChannel(rawChannel);
+                    }
+                    if (!ipaymuPaymentMethod && !ipaymuPaymentChannel) {
+                        return res.status(400).json({
+                            success: false,
+                            message: "Please select an iPaymu payment channel before placing the order.",
+                            code: "IPAYMU_CHANNEL_REQUIRED",
+                        });
+                    }
                 }
             }
             if (isPlatformDirectRequested) {
@@ -2857,6 +2905,13 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
                     Boolean(duitkuConfig?.enabled) ||
                     Boolean(ipaymuConfig?.enabled) ||
                     Boolean(directPayConfig?.enabled),
+                activeGatewayCode: isPlatformDirectRequested
+                    ? "PLATFORM_DIRECT"
+                    : isIpaymuRequested
+                        ? "IPAYMU"
+                        : isDuitkuRequested
+                            ? "DUITKU"
+                            : null,
                 destination: {
                     city: shippingDetails?.city || null,
                     province: shippingDetails?.province || null,

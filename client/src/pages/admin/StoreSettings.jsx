@@ -770,7 +770,10 @@ function ErrorState({ title, message, retryLabel, onRetry }) {
 }
 
 export default function StoreSettingsPage() {
-  const { t } = useTranslation("admin");
+  const { t, i18n } = useTranslation("admin");
+  const isIndonesian = String(i18n?.resolvedLanguage || i18n?.language || "en")
+    .toLowerCase()
+    .startsWith("id");
   const queryClient = useQueryClient();
   const [form, setForm] = useState(DEFAULT_FORM);
   const [serverForm, setServerForm] = useState(DEFAULT_FORM);
@@ -902,7 +905,7 @@ export default function StoreSettingsPage() {
   });
 
   const handleUploadQrisImage = async (channelId, file) => {
-    if (!file || !form.platformDirectEnabled) return;
+    if (!file) return;
     setQrisPreviewByChannel((prev) => ({
       ...prev,
       [channelId]: {
@@ -1226,6 +1229,27 @@ export default function StoreSettingsPage() {
     diagnostics?.payments?.platformDirect?.bridgeApiKeyConfigured === true;
   const directBridgeSecretConfigured =
     diagnostics?.payments?.platformDirect?.bridgeWebhookSecretConfigured === true;
+  const duitkuCredentialSource = text(diagnostics?.payments?.duitku?.credentialSource, "none");
+  const ipaymuCredentialSource = text(diagnostics?.payments?.ipaymu?.credentialSource, "none");
+  const directCredentialSource = text(
+    diagnostics?.payments?.platformDirect?.credentialSource,
+    "none"
+  );
+  const formatCredentialSourceNote = (source) => {
+    if (source === "database") {
+      return isIndonesian
+        ? "Tersimpan permanen di Database MySQL (aman saat deploy/restart)."
+        : "Persisted in MySQL Database (survives deploy/restart).";
+    }
+    if (source === "env") {
+      return isIndonesian
+        ? "Dimuat dari Environment Variable (.env) server — klik Simpan untuk menyalin permanen ke Database MySQL."
+        : "Loaded from server Environment Variables (.env) — click Save to persist into MySQL Database.";
+    }
+    return isIndonesian
+      ? "Belum ada kredensial tersimpan. Isi form lalu klik Simpan (atau atur di .env server agar tetap aman saat deploy)."
+      : "No saved credentials yet. Fill the form and click Save (or mirror in server .env for deploy safety).";
+  };
 
   const googleSecretConfigured = hasConfiguredSecret(diagnostics, ["socialLogin", "google"]);
   const githubSecretConfigured = hasConfiguredSecret(diagnostics, ["socialLogin", "github"]);
@@ -1598,6 +1622,37 @@ export default function StoreSettingsPage() {
     ipaymuCheckoutReady,
   ].filter(Boolean).length;
 
+  const selectedPrimaryNotReadyWarning = useMemo(() => {
+    if (form.gatewayRoutingMode !== "SINGLE_PRIMARY") return "";
+    const statusByGateway = {
+      PLATFORM_DIRECT: {
+        status: platformDirectStatus,
+        label: t("storeSettings.paymentsSection.routing.primaryDirect"),
+      },
+      DUITKU: {
+        status: duitkuStatus,
+        label: t("storeSettings.paymentsSection.routing.primaryDuitku"),
+      },
+      IPAYMU: {
+        status: ipaymuStatus,
+        label: t("storeSettings.paymentsSection.routing.primaryIpaymu"),
+      },
+    };
+    const selected = statusByGateway[form.primaryGateway] || statusByGateway.PLATFORM_DIRECT;
+    if (!selected || selected.status.code === "READY") return "";
+    return isIndonesian
+      ? `Metode Utama (${selected.label}) saat ini berstatus ${selected.status.label}. Mode Eksklusif 1 Metode Utama tidak akan menampilkan metode otomatis di halaman /checkout sampai metode ini Diaktifkan dan kredensialnya lengkap.`
+      : `Selected Primary Method (${selected.label}) is currently ${selected.status.label}. Exclusive 1 Primary Mode will hide automatic payment rails on /checkout until this method is Enabled with complete credentials.`;
+  }, [
+    duitkuStatus,
+    form.gatewayRoutingMode,
+    form.primaryGateway,
+    ipaymuStatus,
+    isIndonesian,
+    platformDirectStatus,
+    t,
+  ]);
+
   const paymentStatuses = [
     platformDirectStatus,
     duitkuStatus,
@@ -1886,6 +1941,9 @@ export default function StoreSettingsPage() {
                     </button>
                   </div>
                 </div>
+                {selectedPrimaryNotReadyWarning ? (
+                  <RuntimeNote tone="warning">{selectedPrimaryNotReadyWarning}</RuntimeNote>
+                ) : null}
               </Panel>
 
               <Panel
@@ -1899,7 +1957,12 @@ export default function StoreSettingsPage() {
                   noLabel={noLabel}
                   onChange={(value) => {
                     setField("duitkuEnabled", value);
-                    if (value && form.gatewayRoutingMode === "SINGLE_PRIMARY" && !form.ipaymuEnabled) {
+                    if (
+                      value &&
+                      form.gatewayRoutingMode === "SINGLE_PRIMARY" &&
+                      !form.ipaymuEnabled &&
+                      !form.platformDirectEnabled
+                    ) {
                       setField("primaryGateway", "DUITKU");
                     }
                   }}
@@ -1912,7 +1975,6 @@ export default function StoreSettingsPage() {
                   <select
                     className="store-settings-select"
                     value={form.duitkuEnvironment}
-                    disabled={!form.duitkuEnabled}
                     onChange={(event) => setField("duitkuEnvironment", event.target.value)}
                   >
                     <option value="sandbox">
@@ -1930,7 +1992,6 @@ export default function StoreSettingsPage() {
                       label={t("storeSettings.providers.duitku.sandboxMerchantLabel")}
                       value={form.duitkuSandboxMerchantCode}
                       placeholder={t("storeSettings.providers.duitku.sandboxMerchantPlaceholder")}
-                      disabled={!form.duitkuEnabled}
                       onChange={(value) => setField("duitkuSandboxMerchantCode", value)}
                     />
                     <SecretField
@@ -1941,7 +2002,6 @@ export default function StoreSettingsPage() {
                           ? t("storeSettings.providers.duitku.savedKeyPlaceholder")
                           : t("storeSettings.providers.duitku.sandboxApiKeyPlaceholder")
                       }
-                      disabled={!form.duitkuEnabled}
                       visible={visibleSecrets.duitkuSandbox}
                       onToggle={() => toggleSecret("duitkuSandbox")}
                       onChange={(value) => setField("duitkuSandboxApiKey", value)}
@@ -1963,7 +2023,6 @@ export default function StoreSettingsPage() {
                       placeholder={t(
                         "storeSettings.providers.duitku.productionMerchantPlaceholder"
                       )}
-                      disabled={!form.duitkuEnabled}
                       onChange={(value) => setField("duitkuProductionMerchantCode", value)}
                     />
                     <SecretField
@@ -1974,7 +2033,6 @@ export default function StoreSettingsPage() {
                           ? t("storeSettings.providers.duitku.savedKeyPlaceholder")
                           : t("storeSettings.providers.duitku.productionApiKeyPlaceholder")
                       }
-                      disabled={!form.duitkuEnabled}
                       visible={visibleSecrets.duitkuProduction}
                       onToggle={() => toggleSecret("duitkuProduction")}
                       onChange={(value) => setField("duitkuProductionApiKey", value)}
@@ -1998,10 +2056,16 @@ export default function StoreSettingsPage() {
                   onCopied={() => toast.success(t("storeSettings.toasts.copied"))}
                   onCopyFailed={() => toast.error(t("storeSettings.toasts.copyFailed"))}
                 />
-                <RuntimeNote tone={duitkuStandby ? "info" : "success"}>
-                  {duitkuStandby
-                    ? t("storeSettings.runtimeNotes.standbyCheckout")
-                    : t("storeSettings.runtimeNotes.liveCheckout")}
+                <RuntimeNote
+                  tone={
+                    !form.duitkuEnabled ? "info" : duitkuStandby ? "info" : "success"
+                  }
+                >
+                  {!form.duitkuEnabled
+                    ? formatCredentialSourceNote(duitkuCredentialSource)
+                    : duitkuStandby
+                      ? `${t("storeSettings.runtimeNotes.standbyCheckout")} (${formatCredentialSourceNote(duitkuCredentialSource)})`
+                      : `${t("storeSettings.runtimeNotes.liveCheckout")} (${formatCredentialSourceNote(duitkuCredentialSource)})`}
                 </RuntimeNote>
               </Panel>
 
@@ -2016,7 +2080,12 @@ export default function StoreSettingsPage() {
                   noLabel={noLabel}
                   onChange={(value) => {
                     setField("ipaymuEnabled", value);
-                    if (value && form.gatewayRoutingMode === "SINGLE_PRIMARY" && !form.duitkuEnabled) {
+                    if (
+                      value &&
+                      form.gatewayRoutingMode === "SINGLE_PRIMARY" &&
+                      !form.duitkuEnabled &&
+                      !form.platformDirectEnabled
+                    ) {
                       setField("primaryGateway", "IPAYMU");
                     }
                   }}
@@ -2029,7 +2098,6 @@ export default function StoreSettingsPage() {
                   <select
                     className="store-settings-select"
                     value={form.ipaymuEnvironment}
-                    disabled={!form.ipaymuEnabled}
                     onChange={(event) => setField("ipaymuEnvironment", event.target.value)}
                   >
                     <option value="sandbox">
@@ -2048,7 +2116,6 @@ export default function StoreSettingsPage() {
                   <select
                     className="store-settings-select"
                     value={form.ipaymuCheckoutMode}
-                    disabled={!form.ipaymuEnabled}
                     onChange={(event) => setField("ipaymuCheckoutMode", event.target.value)}
                   >
                     <option value="channel_select">
@@ -2066,7 +2133,6 @@ export default function StoreSettingsPage() {
                       label={t("storeSettings.providers.ipaymu.sandboxVaLabel")}
                       value={form.ipaymuSandboxVa}
                       placeholder={t("storeSettings.providers.ipaymu.sandboxVaPlaceholder")}
-                      disabled={!form.ipaymuEnabled}
                       onChange={(value) => setField("ipaymuSandboxVa", value)}
                     />
                     <SecretField
@@ -2077,7 +2143,6 @@ export default function StoreSettingsPage() {
                           ? t("storeSettings.providers.ipaymu.savedKeyPlaceholder")
                           : t("storeSettings.providers.ipaymu.sandboxApiKeyPlaceholder")
                       }
-                      disabled={!form.ipaymuEnabled}
                       visible={visibleSecrets.ipaymuSandbox}
                       onToggle={() => toggleSecret("ipaymuSandbox")}
                       onChange={(value) => setField("ipaymuSandboxApiKey", value)}
@@ -2097,7 +2162,6 @@ export default function StoreSettingsPage() {
                       label={t("storeSettings.providers.ipaymu.productionVaLabel")}
                       value={form.ipaymuProductionVa}
                       placeholder={t("storeSettings.providers.ipaymu.productionVaPlaceholder")}
-                      disabled={!form.ipaymuEnabled}
                       onChange={(value) => setField("ipaymuProductionVa", value)}
                     />
                     <SecretField
@@ -2108,7 +2172,6 @@ export default function StoreSettingsPage() {
                           ? t("storeSettings.providers.ipaymu.savedKeyPlaceholder")
                           : t("storeSettings.providers.ipaymu.productionApiKeyPlaceholder")
                       }
-                      disabled={!form.ipaymuEnabled}
                       visible={visibleSecrets.ipaymuProduction}
                       onToggle={() => toggleSecret("ipaymuProduction")}
                       onChange={(value) => setField("ipaymuProductionApiKey", value)}
@@ -2128,7 +2191,7 @@ export default function StoreSettingsPage() {
                   <button
                     type="button"
                     className="store-settings-secondary store-settings-test-btn"
-                    disabled={!form.ipaymuEnabled || testIpaymuMutation.isPending}
+                    disabled={testIpaymuMutation.isPending}
                     onClick={() => testIpaymuMutation.mutate()}
                   >
                     <Wifi size={15} aria-hidden="true" />
@@ -2148,10 +2211,16 @@ export default function StoreSettingsPage() {
                   onCopied={() => toast.success(t("storeSettings.toasts.copied"))}
                   onCopyFailed={() => toast.error(t("storeSettings.toasts.copyFailed"))}
                 />
-                <RuntimeNote tone={ipaymuStandby ? "info" : "success"}>
-                  {ipaymuStandby
-                    ? t("storeSettings.runtimeNotes.standbyCheckout")
-                    : t("storeSettings.runtimeNotes.liveCheckout")}
+                <RuntimeNote
+                  tone={
+                    !form.ipaymuEnabled ? "info" : ipaymuStandby ? "info" : "success"
+                  }
+                >
+                  {!form.ipaymuEnabled
+                    ? formatCredentialSourceNote(ipaymuCredentialSource)
+                    : ipaymuStandby
+                      ? `${t("storeSettings.runtimeNotes.standbyCheckout")} (${formatCredentialSourceNote(ipaymuCredentialSource)})`
+                      : `${t("storeSettings.runtimeNotes.liveCheckout")} (${formatCredentialSourceNote(ipaymuCredentialSource)})`}
                 </RuntimeNote>
                 {form.ipaymuEnvironment === "production" ? (
                   <RuntimeNote tone="warning">
@@ -2191,7 +2260,6 @@ export default function StoreSettingsPage() {
                       value={form.platformDirectUniqueCodeEnabled}
                       yesLabel={yesLabel}
                       noLabel={noLabel}
-                      disabled={!form.platformDirectEnabled}
                       onChange={(value) => setField("platformDirectUniqueCodeEnabled", value)}
                     />
                     <small className="store-settings-field__hint">
@@ -2203,7 +2271,7 @@ export default function StoreSettingsPage() {
                     <TextField
                       label={t("storeSettings.providers.platformDirect.uniqueMinLabel")}
                       value={String(form.platformDirectUniqueCodeMin)}
-                      disabled={!form.platformDirectEnabled || !form.platformDirectUniqueCodeEnabled}
+                      disabled={!form.platformDirectUniqueCodeEnabled}
                       onChange={(v) =>
                         setField("platformDirectUniqueCodeMin", Number(v.replace(/\D/g, "")) || 1)
                       }
@@ -2211,7 +2279,7 @@ export default function StoreSettingsPage() {
                     <TextField
                       label={t("storeSettings.providers.platformDirect.uniqueMaxLabel")}
                       value={String(form.platformDirectUniqueCodeMax)}
-                      disabled={!form.platformDirectEnabled || !form.platformDirectUniqueCodeEnabled}
+                      disabled={!form.platformDirectUniqueCodeEnabled}
                       onChange={(v) =>
                         setField("platformDirectUniqueCodeMax", Number(v.replace(/\D/g, "")) || 999)
                       }
@@ -2222,7 +2290,6 @@ export default function StoreSettingsPage() {
                     <TextField
                       label={t("storeSettings.providers.platformDirect.expiryLabel")}
                       value={String(form.platformDirectExpiryMinutes)}
-                      disabled={!form.platformDirectEnabled}
                       onChange={(v) =>
                         setField("platformDirectExpiryMinutes", Number(v.replace(/\D/g, "")) || 60)
                       }
@@ -2235,7 +2302,6 @@ export default function StoreSettingsPage() {
                         value={form.platformDirectAllowManualProofFallback}
                         yesLabel={yesLabel}
                         noLabel={noLabel}
-                        disabled={!form.platformDirectEnabled}
                         onChange={(value) =>
                           setField("platformDirectAllowManualProofFallback", value)
                         }
@@ -2252,7 +2318,6 @@ export default function StoreSettingsPage() {
                       <button
                         type="button"
                         className="store-settings-secondary store-settings-test-btn"
-                        disabled={!form.platformDirectEnabled}
                         onClick={() => addDirectChannel("QRIS")}
                       >
                         <QrCode size={14} aria-hidden="true" />
@@ -2261,7 +2326,6 @@ export default function StoreSettingsPage() {
                       <button
                         type="button"
                         className="store-settings-secondary store-settings-test-btn"
-                        disabled={!form.platformDirectEnabled}
                         onClick={() => addDirectChannel("BANK")}
                       >
                         <Plus size={14} aria-hidden="true" />
@@ -2270,7 +2334,6 @@ export default function StoreSettingsPage() {
                       <button
                         type="button"
                         className="store-settings-secondary store-settings-test-btn"
-                        disabled={!form.platformDirectEnabled}
                         onClick={() => addDirectChannel("EWALLET")}
                       >
                         <Plus size={14} aria-hidden="true" />
@@ -2296,13 +2359,11 @@ export default function StoreSettingsPage() {
                                 value={ch.enabled}
                                 yesLabel={yesLabel}
                                 noLabel={noLabel}
-                                disabled={!form.platformDirectEnabled}
                                 onChange={(val) => updateDirectChannel(ch.id, { enabled: val })}
                               />
                               <button
                                 type="button"
                                 className="store-settings-icon-danger"
-                                disabled={!form.platformDirectEnabled}
                                 onClick={() => removeDirectChannel(ch.id)}
                                 aria-label="Remove channel"
                               >
@@ -2315,13 +2376,11 @@ export default function StoreSettingsPage() {
                             <TextField
                               label={t("storeSettings.providers.platformDirect.channelLabel")}
                               value={ch.label}
-                              disabled={!form.platformDirectEnabled}
                               onChange={(val) => updateDirectChannel(ch.id, { label: val })}
                             />
                             <TextField
                               label={t("storeSettings.providers.platformDirect.channelCode")}
                               value={ch.code}
-                              disabled={!form.platformDirectEnabled}
                               onChange={(val) =>
                                 updateDirectChannel(ch.id, { code: val.toLowerCase() })
                               }
@@ -2335,12 +2394,10 @@ export default function StoreSettingsPage() {
                                 <label
                                   className={`store-settings-qris-dropzone${
                                     draggingQrisChannelId === ch.id ? " is-dragging" : ""
-                                  }${!form.platformDirectEnabled ? " is-disabled" : ""}`}
+                                  }`}
                                   onDragOver={(e) => {
                                     e.preventDefault();
-                                    if (form.platformDirectEnabled) {
-                                      setDraggingQrisChannelId(ch.id);
-                                    }
+                                    setDraggingQrisChannelId(ch.id);
                                   }}
                                   onDragLeave={() => {
                                     setDraggingQrisChannelId((cur) => (cur === ch.id ? null : cur));
@@ -2357,10 +2414,7 @@ export default function StoreSettingsPage() {
                                   <input
                                     type="file"
                                     accept="image/png,image/jpeg,image/jpg,image/webp"
-                                    disabled={
-                                      !form.platformDirectEnabled ||
-                                      Boolean(qrisPreviewByChannel[ch.id]?.scanning)
-                                    }
+                                    disabled={Boolean(qrisPreviewByChannel[ch.id]?.scanning)}
                                     onChange={(e) => {
                                       const picked = e.target.files?.[0];
                                       e.target.value = "";
@@ -2440,7 +2494,6 @@ export default function StoreSettingsPage() {
                                 label={t("storeSettings.providers.platformDirect.merchantName")}
                                 value={ch.merchantName}
                                 placeholder="TP PRENEURS"
-                                disabled={!form.platformDirectEnabled}
                                 onChange={(val) =>
                                   updateDirectChannel(ch.id, { merchantName: val })
                                 }
@@ -2458,7 +2511,6 @@ export default function StoreSettingsPage() {
                                   placeholder={t(
                                     "storeSettings.providers.platformDirect.qrisPayloadPlaceholder"
                                   )}
-                                  disabled={!form.platformDirectEnabled}
                                   onChange={(e) =>
                                     updateDirectChannel(ch.id, {
                                       qrisStaticPayload: e.target.value,
@@ -2474,7 +2526,6 @@ export default function StoreSettingsPage() {
                                   type="button"
                                   className="store-settings-secondary store-settings-test-btn"
                                   disabled={
-                                    !form.platformDirectEnabled ||
                                     !ch.qrisStaticPayload ||
                                     validateQrisMutation.isPending
                                   }
@@ -2498,7 +2549,6 @@ export default function StoreSettingsPage() {
                                 label={t("storeSettings.providers.platformDirect.accountNumber")}
                                 value={ch.accountNumber}
                                 placeholder={ch.type === "EWALLET" ? "08xxxxxxxxxx" : "1234567890"}
-                                disabled={!form.platformDirectEnabled}
                                 onChange={(val) =>
                                   updateDirectChannel(ch.id, { accountNumber: val })
                                 }
@@ -2507,7 +2557,6 @@ export default function StoreSettingsPage() {
                                 label={t("storeSettings.providers.platformDirect.accountName")}
                                 value={ch.accountName}
                                 placeholder="PT / Nama Pemilik Rekening"
-                                disabled={!form.platformDirectEnabled}
                                 onChange={(val) =>
                                   updateDirectChannel(ch.id, { accountName: val })
                                 }
@@ -2519,7 +2568,6 @@ export default function StoreSettingsPage() {
                             <TextField
                               label={t("storeSettings.providers.platformDirect.instructionLabel")}
                               value={ch.instructionText}
-                              disabled={!form.platformDirectEnabled}
                               onChange={(val) =>
                                 updateDirectChannel(ch.id, { instructionText: val })
                               }
@@ -2528,7 +2576,6 @@ export default function StoreSettingsPage() {
                               label={t("storeSettings.providers.platformDirect.matchKeywordsLabel")}
                               value={ch.matchKeywords}
                               placeholder="BCA, QRIS, DANA"
-                              disabled={!form.platformDirectEnabled}
                               onChange={(val) =>
                                 updateDirectChannel(ch.id, { matchKeywords: val })
                               }
@@ -2554,7 +2601,6 @@ export default function StoreSettingsPage() {
                     value={form.platformDirectBridgeEnabled}
                     yesLabel={yesLabel}
                     noLabel={noLabel}
-                    disabled={!form.platformDirectEnabled}
                     onChange={(val) => setField("platformDirectBridgeEnabled", val)}
                   />
 
@@ -2567,7 +2613,6 @@ export default function StoreSettingsPage() {
                         className={
                           form.platformDirectBridgeAuthMode === "HMAC_STRICT" ? "is-active" : ""
                         }
-                        disabled={!form.platformDirectEnabled}
                         onClick={() => setField("platformDirectBridgeAuthMode", "HMAC_STRICT")}
                       >
                         {t("storeSettings.providers.platformDirect.bridgeAuthHmac")}
@@ -2577,7 +2622,6 @@ export default function StoreSettingsPage() {
                         className={
                           form.platformDirectBridgeAuthMode === "KEY_AND_TOKEN" ? "is-active" : ""
                         }
-                        disabled={!form.platformDirectEnabled}
                         onClick={() => setField("platformDirectBridgeAuthMode", "KEY_AND_TOKEN")}
                       >
                         {t("storeSettings.providers.platformDirect.bridgeAuthToken")}
@@ -2606,7 +2650,6 @@ export default function StoreSettingsPage() {
                         ? t("storeSettings.providers.ipaymu.savedKeyPlaceholder")
                         : "tpb_live_..."
                     }
-                    disabled={!form.platformDirectEnabled}
                     visible={visibleSecrets.directBridgeKey}
                     onToggle={() => toggleSecret("directBridgeKey")}
                     onChange={(val) => setField("platformDirectBridgeApiKey", val)}
@@ -2625,7 +2668,6 @@ export default function StoreSettingsPage() {
                         ? t("storeSettings.providers.ipaymu.savedKeyPlaceholder")
                         : "tpbsec_..."
                     }
-                    disabled={!form.platformDirectEnabled}
                     visible={visibleSecrets.directBridgeSecret}
                     onToggle={() => toggleSecret("directBridgeSecret")}
                     onChange={(val) => setField("platformDirectBridgeWebhookSecret", val)}
@@ -2647,7 +2689,6 @@ export default function StoreSettingsPage() {
                         type="text"
                         className="store-settings-input"
                         value={bridgeSimText}
-                        disabled={!form.platformDirectEnabled}
                         onChange={(e) => setBridgeSimText(e.target.value)}
                         placeholder="Pembayaran QRIS masuk sebesar Rp 28.147 berhasil diterima di Akbar Cahaya"
                       />
@@ -2655,7 +2696,6 @@ export default function StoreSettingsPage() {
                     <div className="store-settings-bridge-sim__chips">
                       <button
                         type="button"
-                        disabled={!form.platformDirectEnabled}
                         onClick={() =>
                           setBridgeSimText(
                             "Pembayaran QRIS masuk sebesar Rp 28.147 berhasil diterima di Akbar Cahaya"
@@ -2666,7 +2706,6 @@ export default function StoreSettingsPage() {
                       </button>
                       <button
                         type="button"
-                        disabled={!form.platformDirectEnabled}
                         onClick={() =>
                           setBridgeSimText("Transfer berhasil ke Budi sebesar Rp 28.147")
                         }
@@ -2675,7 +2714,6 @@ export default function StoreSettingsPage() {
                       </button>
                       <button
                         type="button"
-                        disabled={!form.platformDirectEnabled}
                         onClick={() =>
                           setBridgeSimText("Promo cashback hingga Rp 28.147 pakai DANA hari ini!")
                         }
@@ -2715,7 +2753,7 @@ export default function StoreSettingsPage() {
                     <button
                       type="button"
                       className="store-settings-secondary store-settings-test-btn"
-                      disabled={!form.platformDirectEnabled || generateBridgeKeysMutation.isPending}
+                      disabled={generateBridgeKeysMutation.isPending}
                       onClick={() => generateBridgeKeysMutation.mutate()}
                     >
                       <KeyRound size={14} aria-hidden="true" />
@@ -2725,9 +2763,7 @@ export default function StoreSettingsPage() {
                       <button
                         type="button"
                         className="store-settings-secondary store-settings-test-btn"
-                        disabled={
-                          !form.platformDirectEnabled || copyingBridgeAction === "apiKey"
-                        }
+                        disabled={copyingBridgeAction === "apiKey"}
                         onClick={() => handleCopyBridgeCredential("apiKey")}
                       >
                         <Copy size={14} aria-hidden="true" />
@@ -2740,9 +2776,7 @@ export default function StoreSettingsPage() {
                       <button
                         type="button"
                         className="store-settings-secondary store-settings-test-btn"
-                        disabled={
-                          !form.platformDirectEnabled || copyingBridgeAction === "secret"
-                        }
+                        disabled={copyingBridgeAction === "secret"}
                         onClick={() => handleCopyBridgeCredential("secret")}
                       >
                         <Copy size={14} aria-hidden="true" />
@@ -2754,13 +2788,16 @@ export default function StoreSettingsPage() {
                     <button
                       type="button"
                       className="store-settings-secondary store-settings-test-btn"
-                      disabled={!form.platformDirectEnabled || testBridgeMutation.isPending}
+                      disabled={testBridgeMutation.isPending}
                       onClick={() => testBridgeMutation.mutate()}
                     >
                       <Wifi size={14} aria-hidden="true" />
                       <span>{t("storeSettings.providers.platformDirect.testBridge")}</span>
                     </button>
                   </div>
+                  <RuntimeNote tone={directCredentialSource === "none" ? "warning" : "info"}>
+                    {formatCredentialSourceNote(directCredentialSource)}
+                  </RuntimeNote>
 
                   {/* 3-Tab Auto-Settlement Setup Wizard */}
                   {form.platformDirectBridgeEnabled ? (

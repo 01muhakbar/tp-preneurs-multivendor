@@ -1,9 +1,9 @@
 import express from "express";
-import { Op } from "sequelize";
+import { Op, QueryTypes } from "sequelize";
 import requireAuth from "../middleware/requireAuth.js";
 import requireAdmin from "../middleware/requireAdmin.js";
-import { DirectBridgeEvent, DirectPaymentSession, Order, } from "../models/index.js";
-import { getPersistedStoreSettings } from "../services/storeSettings.js";
+import { DirectBridgeEvent, DirectPaymentSession, Order, sequelize, } from "../models/index.js";
+import { ensureSettingsTable, getPersistedStoreSettings, } from "../services/storeSettings.js";
 import { isDirectChannelUsable, resolveDirectPayConfig, toPublicDirectPayChannel, } from "../services/directPay/directPayConfig.service.js";
 import { classifyIncomingPaymentNotification, parseIndonesianRupiahAmount, sha256LowerHex, verifyDirectBridgeSignature, verifyDirectBridgeToken, } from "../services/directPay/directBridgeSigner.service.js";
 import { expireStaleDirectSessions } from "../services/directPay/directPaySession.service.js";
@@ -11,11 +11,58 @@ import { applyDirectPaymentSettlement } from "../services/payments/financialTran
 const router = express.Router();
 const BRIDGE_BODY_LIMIT = 64 * 1024;
 const HEARTBEAT_ONLINE_WINDOW_MS = 10 * 60 * 1000;
+const BRIDGE_HEARTBEAT_SETTINGS_KEY = "directBridgeHeartbeat";
 let latestBridgeHeartbeat = {
     lastSeenAt: null,
     deviceId: null,
     source: null,
     authMethod: null,
+};
+const persistBridgeHeartbeatToDb = async (snapshot) => {
+    try {
+        await ensureSettingsTable();
+        await sequelize.query(`
+        INSERT INTO settings (\`key\`, \`value\`, createdAt, updatedAt)
+        VALUES (:key, :value, NOW(), NOW())
+        ON DUPLICATE KEY UPDATE
+          \`value\` = VALUES(\`value\`),
+          updatedAt = VALUES(updatedAt)
+      `, {
+            replacements: {
+                key: BRIDGE_HEARTBEAT_SETTINGS_KEY,
+                value: JSON.stringify(snapshot),
+            },
+        });
+    }
+    catch {
+        // Non-fatal: keep in-memory heartbeat even if DB write fails transiently
+    }
+};
+const loadPersistedBridgeHeartbeatFromDb = async () => {
+    if (latestBridgeHeartbeat.lastSeenAt)
+        return latestBridgeHeartbeat;
+    try {
+        const rows = await sequelize.query(`SELECT \`value\` FROM settings WHERE \`key\` = :key LIMIT 1`, {
+            type: QueryTypes.SELECT,
+            replacements: { key: BRIDGE_HEARTBEAT_SETTINGS_KEY },
+        });
+        const raw = rows?.[0]?.value;
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object" && parsed.lastSeenAt) {
+                latestBridgeHeartbeat = {
+                    lastSeenAt: String(parsed.lastSeenAt),
+                    deviceId: parsed.deviceId ? String(parsed.deviceId) : null,
+                    source: parsed.source ? String(parsed.source) : null,
+                    authMethod: parsed.authMethod ? String(parsed.authMethod) : null,
+                };
+            }
+        }
+    }
+    catch {
+        // Ignore read errors
+    }
+    return latestBridgeHeartbeat;
 };
 const recordBridgeHeartbeat = (input) => {
     latestBridgeHeartbeat = {
@@ -24,6 +71,7 @@ const recordBridgeHeartbeat = (input) => {
         source: input.source || latestBridgeHeartbeat.source || "webhook",
         authMethod: input.authMethod || latestBridgeHeartbeat.authMethod || "HMAC",
     };
+    void persistBridgeHeartbeatToDb(latestBridgeHeartbeat);
 };
 const getBridgeHeartbeatStatus = () => {
     const lastMs = latestBridgeHeartbeat.lastSeenAt
@@ -605,6 +653,7 @@ router.get("/admin/bridge-events", requireAdmin, async (_req, res) => {
                 limit: 30,
             }),
         ]);
+        await loadPersistedBridgeHeartbeatFromDb();
         return res.json({
             success: true,
             data: {
