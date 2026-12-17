@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ShieldCheck, ChevronRight, Clock, HelpCircle, Mail, MessageCircle, CircleHelp, RotateCcw, FileText, PhoneCall } from "lucide-react";
+import { ShieldCheck, ChevronRight, Clock, Mail, MessageCircle } from "lucide-react";
 import { getStoreCustomization } from "../../api/public/storeCustomizationPublic.ts";
 import { UiEmptyState, UiErrorState } from "../../components/primitives/state/index.js";
 import { autoDetectAndParseHtml } from "../../utils/autoDetectAndParseHtml.js";
@@ -9,67 +9,61 @@ import { useStorePolicyLang } from "../../utils/storePolicyLang.js";
 
 const DEFAULT_LANG = "en";
 
-// Official TP Preneurs Legal Templates
+// Official Real TP Preneurs Privacy Policy Templates (Bilingual ID & EN)
 const TP_TEMPLATES_PRIVACY = {
   en: [
     "<h2>TP Preneurs Privacy Policy</h2>",
-    "<p>Welcome to TP Preneurs (<strong>tppreneurs.com</strong>). We are fully committed to respecting, protecting, and lawfully processing the personal data of our campus innovators, student edupreneurs, merchants, and buyers in compliance with Law of the Republic of Indonesia No. 27 of 2022 on Personal Data Protection (UU PDP) and relevant e-commerce standards.</p>",
+    "<p>Welcome to <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). We are committed to respecting, protecting, and lawfully processing the personal data of our buyers, student edupreneurs, and verified sellers in compliance with Law of the Republic of Indonesia No. 27 of 2022 on Personal Data Protection (UU PDP).</p>",
     "<h3>1. Information We Collect</h3>",
-    "<p>To enable multi-vendor campus marketplace transactions, educational tools, and support services, we collect:</p>",
+    "<p>To operate our multi-vendor campus marketplace and digital learning ecosystem, we collect:</p>",
     "<ul>",
-    "<li><strong>Account Credentials:</strong> Full name, active email address, phone/WhatsApp number, profile avatar, and securely hashed passwords.</li>",
-    "<li><strong>Vendor Verification Data (Seller KYC):</strong> National identity (KTP/Student Card), academic institution affiliation, payout bank account details, and merchant store profile.</li>",
-    "<li><strong>Transaction & Logistics Data:</strong> Delivery destination address, purchased items, order receipts, shipping preferences, and payment confirmation metadata.</li>",
-    "<li><strong>Device & Interaction Logs:</strong> IP address, browser type, operating system, unique device identifiers, and site interaction cookies.</li>",
+    "<li><strong>Account Credentials:</strong> Full name, active email address (verified via OTP), phone/WhatsApp number, profile photo, and securely hashed password.</li>",
+    "<li><strong>Seller Verification Data (KYC):</strong> Identity card (KTP/Student ID), campus or business affiliation, store profile, and payout bank account details.</li>",
+    "<li><strong>Order, Shipping & Payment Metadata:</strong> Shipping address, purchased items, courier tracking numbers, and payment verification status from licensed payment gateways such as <strong>iPaymu</strong>. TP Preneurs does not store your banking PINs or card secrets.</li>",
+    "<li><strong>Technical & Session Data:</strong> IP address, browser/device information, secure session cookies, and language preferences (Indonesian/English).</li>",
     "</ul>",
-    "<h3>2. Purpose & Lawful Processing</h3>",
-    "<p>Your personal information is processed exclusively for legitimate purposes, including:</p>",
+    "<h3>2. How We Use Your Data</h3>",
     "<ol>",
-    "<li>Processing, fulfilling, and tracking multi-vendor orders for physical goods and verified digital products.</li>",
-    "<li>Verifying buyer authenticity and validating academic innovation showcases submitted by student merchants.</li>",
-    "<li>Delivering order notifications, invoices, shipping tracking status, and account security notices.</li>",
-    "<li>Providing customer care, dispute mediation, and resolving order inquiries.</li>",
-    "<li>Preventing fraudulent checkouts, payment abuse, and unauthorized workspace access.</li>",
-    "<li>Complying with applicable Indonesian consumer protection, tax, and electronic commerce laws.</li>",
+    "<li>To process, fulfill, and track multi-vendor orders for physical goods and digital learning products.</li>",
+    "<li>To verify user authenticity, complete Seller KYC audits, and prevent fraudulent transactions.</li>",
+    "<li>To deliver order invoices, shipment status updates, customer support, and return/refund dispute mediation.</li>",
+    "<li>To comply with Indonesian e-commerce, tax, and consumer protection laws.</li>",
     "</ol>",
-    "<h3>3. Data Disclosure & Third Parties</h3>",
-    "<p>TP Preneurs <strong>never sells, rents, or trades your personal data</strong> to third parties for independent marketing. Information is shared strictly on a need-to-know operational basis with designated vendors for order packaging, integrated logistics carriers for package dispatch, and licensed payment gateways for transaction clearance.</p>",
+    "<h3>3. Limited Disclosure to Third Parties</h3>",
+    "<p>TP Preneurs <strong>never sells, rents, or trades your personal data</strong>. Operational information is shared strictly on a need-to-know basis with the relevant <strong>Seller/Vendor</strong> for order fulfillment, <strong>Logistics Couriers</strong> for package delivery, and licensed <strong>Payment Gateways (including iPaymu)</strong> for transaction clearance.</p>",
     "<h3>4. Data Security & Retention</h3>",
-    "<p>We deploy modern SSL/TLS encryption, granular role-based access controls, and robust infrastructure monitoring to prevent unauthorized access, alteration, or disclosure. Personal data is maintained as long as your account remains active or as required by regulatory audit requirements.</p>",
-    "<h3>5. Your Rights as a Data Subject</h3>",
-    "<p>Under Indonesian Personal Data Protection legislation, you hold the right to access, verify, request corrections to your records, or request complete account erasure and data deletion by contacting our official support desk at support@tppreneurs.com.</p>",
-    "<h3>6. Contact & Support</h3>",
-    "<p>For privacy inquiries or rights enforcement, contact our support team at <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> or via WhatsApp at <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+    "<p>We apply HTTPS/SSL-TLS encryption, secure password hashing, HttpOnly authentication cookies, and role-based access control to protect your records. Data is retained while your account remains active or as required by Indonesian transaction and regulatory audit obligations.</p>",
+    "<h3>5. Your Rights Under UU PDP No. 27/2022</h3>",
+    "<p>You have the right to access and update your profile or shipping address via <strong>My Account</strong>, withdraw consent, or request account closure and personal data deletion by contacting our official support desk.</p>",
+    "<h3>6. Data Controller Contact</h3>",
+    "<p>For privacy inquiries or data protection requests, contact TP Preneurs at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Mon–Fri, 09:00–17:00 WITA), or Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
   ].join(""),
   id: [
     "<h2>Kebijakan Privasi TP Preneurs</h2>",
-    "<p>Selamat datang di TP Preneurs (<strong>tppreneurs.com</strong>). Kami berkomitmen penuh untuk menghormati, melindungi, dan memperlakukan data pribadi seluruh civitas akademika, mitra wirausaha kampus (edupreneur), penjual (seller), serta pembeli (buyer) dengan standar keamanan tertinggi sesuai Undang-Undang Republik Indonesia Nomor 27 Tahun 2022 tentang Perlindungan Data Pribadi (UU PDP).</p>",
+    "<p>Selamat datang di <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). Kami berkomitmen penuh menghormati, melindungi, dan memproses data pribadi seluruh pembeli, mahasiswa edupreneur, dan penjual terverifikasi sesuai Undang-Undang Republik Indonesia Nomor 27 Tahun 2022 tentang Perlindungan Data Pribadi (UU PDP).</p>",
     "<h3>1. Informasi yang Kami Kumpulkan</h3>",
-    "<p>Untuk mendukung kelancaran ekosistem perdagangan elektronik multi-vendor dan media pembelajaran, kami mengumpulkan data yang mencakup:</p>",
+    "<p>Untuk menjalankan ekosistem marketplace multi-vendor kampus dan media pembelajaran digital, kami mengumpulkan:</p>",
     "<ul>",
-    "<li><strong>Identitas Akun:</strong> Nama lengkap, alamat email aktif, nomor telepon/WhatsApp, foto profil, dan kata sandi yang terenkripsi.</li>",
-    "<li><strong>Data Verifikasi Mitra Penjual (KYC Seller):</strong> Kartu Identitas (KTP/Kartu Mahasiswa/NIM), bukti afiliasi institusi kampus, rekening bank pencairan dana, dan profil toko.</li>",
-    "<li><strong>Informasi Transaksi & Pengiriman:</strong> Alamat pengiriman, rincian produk yang dipesan, riwayat checkout, preferensi ekspedisi, dan metadata pembayaran.</li>",
-    "<li><strong>Data Perangkat & Log Akses:</strong> Alamat IP, jenis peramban (browser), sistem operasi, pengidentifikasi perangkat unik, dan data cookie.</li>",
+    "<li><strong>Identitas Akun:</strong> Nama lengkap, alamat email aktif (terverifikasi OTP), nomor telepon/WhatsApp, foto profil, dan kata sandi terenkripsi.</li>",
+    "<li><strong>Data Verifikasi Mitra Penjual (KYC):</strong> Kartu identitas (KTP/KTM), afiliasi kampus atau usaha, profil toko, serta rekening bank pencairan dana.</li>",
+    "<li><strong>Data Pesanan, Pengiriman & Pembayaran:</strong> Alamat pengiriman, rincian produk yang dipesan, nomor resi ekspedisi, serta metadata status pembayaran dari payment gateway resmi seperti <strong>iPaymu</strong>. TP Preneurs tidak pernah menyimpan PIN m-banking maupun data rahasia kartu Anda.</li>",
+    "<li><strong>Data Teknis & Sesi:</strong> Alamat IP, informasi perangkat/browser, cookie sesi aman, dan preferensi bahasa (Indonesia/English).</li>",
     "</ul>",
     "<h3>2. Tujuan Penggunaan Data Pribadi</h3>",
-    "<p>Data pribadi yang dikumpulkan digunakan semata-mata untuk tujuan yang sah, antara lain:</p>",
     "<ol>",
-    "<li>Memproses, mengonfirmasi, dan memfasilitasi pesanan produk fisik maupun akses modul digital antar-multi-vendor.</li>",
-    "<li>Memverifikasi keabsahan identitas pembeli serta kelaikan etalase karya inovasi yang dijual oleh merchant kampus.</li>",
-    "<li>Mengirimkan notifikasi pembaruan status transaksi, tanda terima pembayaran (invoice), dan informasi pengiriman pesanan.</li>",
-    "<li>Menyediakan layanan bantuan pelanggan (customer service) dan penyelesaian kendala pesanan.</li>",
-    "<li>Mendeteksi, mencegah kecurangan transaksi (fraud), dan melindungi keamanan akun dari akses tanpa hak.</li>",
-    "<li>Memenuhi seluruh kewajiban hukum dan regulasi perdagangan elektronik yang berlaku di Indonesia.</li>",
+    "<li>Memproses, memenuhi, dan melacak pesanan multi-vendor untuk produk fisik maupun produk pembelajaran digital.</li>",
+    "<li>Memverifikasi keabsahan pengguna, melakukan audit KYC penjual, serta mencegah penipuan atau penyalahgunaan transaksi.</li>",
+    "<li>Mengirimkan invoice pembayaran, pembaruan status pengiriman, layanan bantuan, dan mediasi sengketa retur/refund.</li>",
+    "<li>Memenuhi kewajiban hukum perdagangan elektronik, perpajakan, dan perlindungan konsumen di Indonesia.</li>",
     "</ol>",
-    "<h3>3. Pengungkapan Informasi kepada Pihak Ketiga</h3>",
-    "<p>TP Preneurs <strong>tidak pernah menjual, menyewakan, atau memperdagangkan data pribadi pengguna</strong> kepada pihak mana pun. Pengungkapan data hanya dilakukan secara terbatas untuk kebutuhan operasional: kepada Penjual terkait untuk pemenuhan pesanan, mitra logistik resmi untuk pengantaran paket, dan payment gateway resmi untuk verifikasi pembayaran.</p>",
+    "<h3>3. Pengungkapan Terbatas kepada Pihak Ketiga</h3>",
+    "<p>TP Preneurs <strong>tidak pernah menjual, menyewakan, atau memperdagangkan data pribadi pengguna</strong>. Informasi hanya dibagikan seperlunya kepada <strong>Penjual/Vendor terkait</strong> untuk pemenuhan pesanan, <strong>Jasa Ekspedisi</strong> untuk pengantaran paket, serta <strong>Payment Gateway Resmi (termasuk iPaymu)</strong> untuk verifikasi pembayaran.</p>",
     "<h3>4. Keamanan & Retensi Data</h3>",
-    "<p>Kami menerapkan standar enkripsi Secure Sockets Layer (SSL/TLS), sistem autentikasi aman, serta protokol proteksi server untuk melindungi data dari kebocoran, kehilangan, atau manipulasi. Data disimpan selama akun aktif atau sesuai ketentuan regulasi transaksi komersial.</p>",
-    "<h3>5. Hak-Hak Pemilik Data Pribadi</h3>",
-    "<p>Sesuai UU PDP No. 27/2022, Anda memiliki hak penuh untuk mengakses, memperbaiki data yang tidak akurat, menarik persetujuan, atau mengajukan permohonan penutupan akun dan penghapusan data pribadi (right to erasure) dengan menghubungi tim bantuan resmi kami.</p>",
-    "<h3>6. Kontak Pengendali Data & Bantuan</h3>",
-    "<p>Untuk pertanyaan, konsultasi, atau permohonan terkait data pribadi, hubungi tim kami melalui email <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> atau WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+    "<p>Kami menerapkan enkripsi HTTPS/SSL-TLS, hashing kata sandi aman, cookie autentikasi HttpOnly, dan kontrol akses berbasis peran untuk melindungi data Anda. Data disimpan selama akun aktif atau sesuai masa retensi audit transaksi berdasarkan peraturan yang berlaku.</p>",
+    "<h3>5. Hak Pemilik Data Sesuai UU PDP No. 27/2022</h3>",
+    "<p>Anda berhak mengakses dan memperbarui data profil maupun alamat melalui menu <strong>Akun Saya</strong>, menarik persetujuan, atau mengajukan penutupan akun serta penghapusan data pribadi dengan menghubungi tim dukungan resmi kami.</p>",
+    "<h3>6. Kontak Pengendali Data</h3>",
+    "<p>Untuk pertanyaan atau permohonan terkait privasi data, hubungi TP Preneurs melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Senin–Jumat, 09.00–17.00 WITA), atau alamat Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
   ].join(""),
 };
 
@@ -94,6 +88,14 @@ const normalizePolicy = (raw, lang = DEFAULT_LANG) => {
   const source = raw && typeof raw === "object" ? raw : {};
   const defaultTitle = isId ? "Kebijakan Privasi" : "Privacy Policy";
   const defaultHtml = isId ? TP_TEMPLATES_PRIVACY.id : TP_TEMPLATES_PRIVACY.en;
+  const rawTitle = toText(source.pageTitle, "");
+  const lowerTitle = rawTitle.toLowerCase();
+  const pageTitle =
+    !rawTitle ||
+    (isId && (lowerTitle === "privacy policy" || lowerTitle === "privacy")) ||
+    (!isId && lowerTitle === "kebijakan privasi")
+      ? defaultTitle
+      : rawTitle;
 
   return {
     enabled: toBool(source.enabled, true),
@@ -101,7 +103,7 @@ const normalizePolicy = (raw, lang = DEFAULT_LANG) => {
       source.pageHeaderBackgroundDataUrl ?? source.backgroundImageDataUrl ?? source.backgroundImage,
       ""
     ),
-    pageTitle: toText(source.pageTitle, defaultTitle),
+    pageTitle,
     pageTextHtml: toText(
       source.pageTextHtml ?? source.pageText ?? source.contentHtml ?? source.content ?? "",
       defaultHtml
@@ -111,14 +113,13 @@ const normalizePolicy = (raw, lang = DEFAULT_LANG) => {
 
 function PolicyPageSkeleton() {
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-      <div className="h-6 w-36 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
-      <div className="h-44 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800 sm:h-52" />
-      <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+    <div className="mx-auto max-w-4xl space-y-5 px-4 py-8 sm:px-6">
+      <div className="h-5 w-32 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
+      <div className="h-36 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+      <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
         <div className="h-6 w-48 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
         <div className="h-4 w-5/6 animate-pulse rounded bg-slate-100 dark:bg-slate-800/60" />
         <div className="h-4 w-3/4 animate-pulse rounded bg-slate-100 dark:bg-slate-800/60" />
-        <div className="h-32 animate-pulse rounded bg-slate-100 dark:bg-slate-800/60" />
       </div>
     </div>
   );
@@ -133,7 +134,6 @@ export default function StorePrivacyPolicyPage() {
     staleTime: 30_000,
   });
 
-  // Safely extract from either data envelope format
   const customization =
     policyQuery.data?.data?.customization ||
     policyQuery.data?.customization ||
@@ -150,7 +150,7 @@ export default function StorePrivacyPolicyPage() {
       policyQuery.error?.message ||
       (isId ? "Gagal memuat kebijakan privasi." : "Failed to load privacy policy.");
     return (
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         <UiErrorState
           title={isId ? "Gagal Memuat Kebijakan Privasi" : "Failed to load Privacy Policy"}
           message={errorMessage}
@@ -162,7 +162,7 @@ export default function StorePrivacyPolicyPage() {
 
   if (!page.enabled) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
         <UiEmptyState
           title={isId ? "Halaman Sedang Dinonaktifkan" : "This page is disabled."}
           description={
@@ -178,11 +178,11 @@ export default function StorePrivacyPolicyPage() {
   const hasBackground = Boolean(page.pageHeaderBackgroundDataUrl);
 
   return (
-    <div className="min-h-screen bg-slate-50/50 pb-16 dark:bg-slate-950">
-      <div className="mx-auto max-w-5xl space-y-6 px-4 pt-6 sm:px-6 lg:px-8">
-        {/* Breadcrumb Navigation + Inline Language Switcher */}
+    <div className="min-h-screen bg-slate-50/50 pb-14 dark:bg-slate-950">
+      <div className="mx-auto max-w-4xl space-y-5 px-4 pt-6 sm:px-6">
+        {/* Breadcrumb + Inline Language Switcher */}
         <div className="flex items-center justify-between gap-3">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
             <Link to="/" className="transition hover:text-[#034c85] dark:hover:text-sky-400">
               {isId ? "Beranda" : "Home"}
             </Link>
@@ -196,7 +196,7 @@ export default function StorePrivacyPolicyPage() {
             <button
               type="button"
               onClick={() => setStoreLang("id")}
-              className={`rounded-md px-2 py-1 transition ${
+              className={`rounded-md px-2.5 py-1 transition ${
                 isId ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
               }`}
             >
@@ -205,7 +205,7 @@ export default function StorePrivacyPolicyPage() {
             <button
               type="button"
               onClick={() => setStoreLang("en")}
-              className={`rounded-md px-2 py-1 transition ${
+              className={`rounded-md px-2.5 py-1 transition ${
                 !isId ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
               }`}
             >
@@ -214,112 +214,71 @@ export default function StorePrivacyPolicyPage() {
           </div>
         </div>
 
-        {/* Hero Header Banner */}
+        {/* Clean Compact Hero Header */}
         <header
-          className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-[#034c85] via-[#02335a] to-slate-950 px-6 py-10 text-white shadow-lg sm:px-10 sm:py-14 dark:border-slate-800"
+          className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#034c85] to-[#022d52] px-6 py-7 text-white shadow-sm sm:px-8 sm:py-9"
           style={
             hasBackground
               ? {
-                  backgroundImage: `linear-gradient(rgba(3, 76, 133, 0.88), rgba(2, 51, 90, 0.94)), url(${page.pageHeaderBackgroundDataUrl})`,
+                  backgroundImage: `linear-gradient(rgba(3, 76, 133, 0.88), rgba(2, 45, 82, 0.94)), url(${page.pageHeaderBackgroundDataUrl})`,
                   backgroundSize: "cover",
                   backgroundPosition: "center",
                 }
               : undefined
           }
         >
-          {/* Subtle Accent Glow */}
-          <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#fe6f05]/15 blur-3xl" />
-
-          <div className="relative z-10 max-w-3xl space-y-3">
-            <div className="inline-flex items-center gap-2 rounded-full border border-orange-400/30 bg-orange-500/10 px-3 py-1 text-xs font-bold text-orange-300 backdrop-blur-sm">
+          <div className="relative z-10 max-w-2xl space-y-2">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-orange-300">
               <ShieldCheck className="h-3.5 w-3.5 text-[#fe6f05]" />
-              <span>TP PRENEURS PRIVACY</span>
+              <span>{isId ? "Perlindungan Data TP Preneurs" : "TP Preneurs Data Protection"}</span>
             </div>
 
-            <h1 className="text-2xl font-black tracking-tight sm:text-4xl text-white">
+            <h1 className="text-2xl font-black tracking-tight sm:text-3xl text-white">
               {page.pageTitle}
             </h1>
 
-            <p className="text-xs sm:text-sm text-slate-200/90 leading-relaxed max-w-2xl">
+            <p className="text-xs sm:text-sm text-slate-200/90 leading-relaxed">
               {isId
-                ? "Standar perlindungan data pribadi dan kerahasiaan informasi civitas akademika, penjual, serta pembeli sesuai UU No. 27 Tahun 2022 (UU PDP)."
-                : "Official legal framework protecting personal data and confidentiality across the TP Preneurs campus multi-vendor ecosystem (UU PDP No. 27/2022)."}
+                ? "Standar pengelolaan, keamanan, dan hak perlindungan data pribadi pembeli & penjual sesuai UU PDP No. 27 Tahun 2022."
+                : "How TP Preneurs collects, secures, and protects personal data for buyers & sellers under Law No. 27/2022 (UU PDP)."}
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 pt-2 text-xs text-slate-300">
-              <div className="inline-flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 text-[#fe6f05]" />
-                <span>{isId ? "Status: Berlaku Efektif & Mengikat" : "Status: Effective & Binding"}</span>
-              </div>
+            <div className="inline-flex items-center gap-1.5 pt-1 text-[11px] font-medium text-slate-300">
+              <Clock className="h-3.5 w-3.5 text-[#fe6f05]" />
+              <span>{isId ? "Berlaku efektif untuk seluruh pengguna tppreneurs.com" : "Effective for all tppreneurs.com users"}</span>
             </div>
           </div>
         </header>
 
-        {/* Legal Text Content Card */}
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-10">
+        {/* Clean Readable Legal Document Card */}
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-9">
           <div
             className="tp-policy-prose max-w-none"
             dangerouslySetInnerHTML={{ __html: safeHtml }}
           />
         </section>
 
-        {/* Related Policy Quick Links */}
-        <nav
-          aria-label={isId ? "Halaman Kebijakan Terkait" : "Related Policy Pages"}
-          className="grid grid-cols-2 gap-3 sm:grid-cols-4"
-        >
-          <Link
-            to="/faq"
-            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <CircleHelp className="h-4 w-4 text-[#fe6f05]" />
-            <span>{isId ? "Tanya Jawab (FAQ)" : "FAQs"}</span>
-          </Link>
-          <Link
-            to="/refund-policy"
-            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <RotateCcw className="h-4 w-4 text-[#fe6f05]" />
-            <span>{isId ? "Kebijakan Refund" : "Refund Policy"}</span>
-          </Link>
-          <Link
-            to="/terms-and-conditions"
-            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <FileText className="h-4 w-4 text-[#fe6f05]" />
-            <span>{isId ? "Syarat & Ketentuan" : "Terms & Conditions"}</span>
-          </Link>
-          <Link
-            to="/contact-us"
-            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <PhoneCall className="h-4 w-4 text-[#fe6f05]" />
-            <span>{isId ? "Hubungi Kami" : "Contact Us"}</span>
-          </Link>
-        </nav>
-
-        {/* Customer Support Direct Contact Card */}
-        <aside className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-slate-100/70 p-5 dark:border-slate-800 dark:bg-slate-900/60">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#034c85] text-white shadow-sm">
-              <HelpCircle className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
-                {isId ? "Butuh Bantuan atau Klarifikasi Data Pribadi?" : "Need Privacy Help or Data Inquiries?"}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isId
-                  ? "Tim kepatuhan dan layanan bantuan kami siap melayani Anda setiap hari kerja."
-                  : "Our compliance and support desk is ready to assist you during business days."}
-              </p>
-            </div>
+        {/* Compact Policy Links & Support Strip */}
+        <footer className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 text-xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-semibold text-slate-600 dark:text-slate-300">
+            <Link to="/faq" className="hover:text-[#fe6f05]">
+              FAQ
+            </Link>
+            <Link to="/refund-policy" className="hover:text-[#fe6f05]">
+              {isId ? "Kebijakan Refund" : "Refund Policy"}
+            </Link>
+            <Link to="/terms-and-conditions" className="hover:text-[#fe6f05]">
+              {isId ? "Syarat & Ketentuan" : "Terms & Conditions"}
+            </Link>
+            <Link to="/contact-us" className="hover:text-[#fe6f05]">
+              {isId ? "Hubungi Kami" : "Contact Us"}
+            </Link>
           </div>
 
-          <div className="flex w-full sm:w-auto items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <a
               href="mailto:tppreneurs@gmail.com"
-              className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
             >
               <Mail className="h-3.5 w-3.5 text-[#034c85]" />
               <span>Email</span>
@@ -328,13 +287,13 @@ export default function StorePrivacyPolicyPage() {
               href="https://wa.me/628218866824"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-[#fe6f05] px-3.5 py-2 text-xs font-bold text-white shadow transition hover:bg-[#e05f00]"
+              className="inline-flex items-center gap-1 rounded-lg bg-[#fe6f05] px-2.5 py-1.5 font-bold text-white hover:bg-[#e05f00]"
             >
               <MessageCircle className="h-3.5 w-3.5" />
               <span>WhatsApp</span>
             </a>
           </div>
-        </aside>
+        </footer>
       </div>
     </div>
   );

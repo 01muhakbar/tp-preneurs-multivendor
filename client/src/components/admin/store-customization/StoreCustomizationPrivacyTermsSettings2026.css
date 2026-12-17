@@ -1060,12 +1060,20 @@
   font-size: 0.94rem;
   font-weight: 700;
   color: #0f172a;
-  margin-top: 1.15rem;
-  margin-bottom: 0.4rem;
+  margin-top: 1.25rem;
+  margin-bottom: 0.45rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid #f1f5f9;
 }
 
 .dark .pt26-storefront-body h3 {
-  color: #f1f5f9;
+  color: #f8fafc;
+  border-top-color: rgba(51, 65, 85, 0.55);
+}
+
+.pt26-storefront-body li::marker {
+  color: var(--pt26-orange);
+  font-weight: 700;
 }
 
 .pt26-storefront-body p {

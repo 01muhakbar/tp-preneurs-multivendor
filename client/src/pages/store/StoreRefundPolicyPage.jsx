@@ -5,13 +5,8 @@ import {
   RotateCcw,
   ChevronRight,
   Clock,
-  HelpCircle,
   Mail,
   MessageCircle,
-  ShieldCheck,
-  FileText,
-  CircleHelp,
-  PhoneCall,
 } from "lucide-react";
 import { getStoreCustomization } from "../../api/public/storeCustomizationPublic.ts";
 import { UiEmptyState, UiErrorState } from "../../components/primitives/state/index.js";
@@ -109,6 +104,14 @@ const normalizeRefundPolicy = (raw, lang = DEFAULT_LANG) => {
   const source = raw && typeof raw === "object" ? raw : {};
   const defaultTitle = isId ? "Kebijakan Refund" : "Refund Policy";
   const defaultHtml = isId ? TP_TEMPLATES_REFUND.id : TP_TEMPLATES_REFUND.en;
+  const rawTitle = toText(source.pageTitle, "");
+  const lowerTitle = rawTitle.toLowerCase();
+  const pageTitle =
+    !rawTitle ||
+    (isId && (lowerTitle === "refund policy" || lowerTitle === "return & refund policy")) ||
+    (!isId && (lowerTitle === "kebijakan refund" || lowerTitle === "kebijakan pengembalian"))
+      ? defaultTitle
+      : rawTitle;
 
   return {
     enabled: toBool(source.enabled, true),
@@ -116,7 +119,7 @@ const normalizeRefundPolicy = (raw, lang = DEFAULT_LANG) => {
       source.pageHeaderBackgroundDataUrl ?? source.backgroundImageDataUrl ?? source.backgroundImage,
       ""
     ),
-    pageTitle: toText(source.pageTitle, defaultTitle),
+    pageTitle,
     pageTextHtml: toText(
       source.pageTextHtml ?? source.pageText ?? source.contentHtml ?? source.content ?? "",
       defaultHtml
@@ -192,11 +195,11 @@ export default function StoreRefundPolicyPage() {
   const hasBackground = Boolean(page.pageHeaderBackgroundDataUrl);
 
   return (
-    <div className="min-h-screen bg-slate-50/50 pb-16 dark:bg-slate-950">
-      <div className="mx-auto max-w-5xl space-y-6 px-4 pt-6 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-slate-50/50 pb-14 dark:bg-slate-950">
+      <div className="mx-auto max-w-4xl space-y-5 px-4 pt-6 sm:px-6">
         {/* Breadcrumb Navigation + Inline Language Switcher */}
         <div className="flex items-center justify-between gap-3">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
             <Link to="/" className="transition hover:text-[#034c85] dark:hover:text-sky-400">
               {isId ? "Beranda" : "Home"}
             </Link>
@@ -210,7 +213,7 @@ export default function StoreRefundPolicyPage() {
             <button
               type="button"
               onClick={() => setStoreLang("id")}
-              className={`rounded-md px-2 py-1 transition ${
+              className={`rounded-md px-2.5 py-1 transition ${
                 isId ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
               }`}
             >
@@ -219,7 +222,7 @@ export default function StoreRefundPolicyPage() {
             <button
               type="button"
               onClick={() => setStoreLang("en")}
-              className={`rounded-md px-2 py-1 transition ${
+              className={`rounded-md px-2.5 py-1 transition ${
                 !isId ? "bg-[#034c85] text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
               }`}
             >
@@ -228,111 +231,71 @@ export default function StoreRefundPolicyPage() {
           </div>
         </div>
 
-        {/* Hero Header Banner */}
+        {/* Clean Compact Hero Header */}
         <header
-          className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-[#034c85] via-[#02335a] to-slate-950 px-6 py-10 text-white shadow-lg sm:px-10 sm:py-14 dark:border-slate-800"
+          className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#034c85] to-[#022d52] px-6 py-7 text-white shadow-sm sm:px-8 sm:py-9"
           style={
             hasBackground
               ? {
-                  backgroundImage: `linear-gradient(rgba(3, 76, 133, 0.88), rgba(2, 51, 90, 0.94)), url(${page.pageHeaderBackgroundDataUrl})`,
+                  backgroundImage: `linear-gradient(rgba(3, 76, 133, 0.88), rgba(2, 45, 82, 0.94)), url(${page.pageHeaderBackgroundDataUrl})`,
                   backgroundSize: "cover",
                   backgroundPosition: "center",
                 }
               : undefined
           }
         >
-          <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-[#fe6f05]/15 blur-3xl" />
-
-          <div className="relative z-10 max-w-3xl space-y-3">
-            <div className="inline-flex items-center gap-2 rounded-full border border-orange-400/30 bg-orange-500/10 px-3 py-1 text-xs font-bold text-orange-300 backdrop-blur-sm">
+          <div className="relative z-10 max-w-2xl space-y-2">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-orange-300">
               <RotateCcw className="h-3.5 w-3.5 text-[#fe6f05]" />
-              <span>TP PRENEURS REFUND POLICY</span>
+              <span>{isId ? "Kebijakan Refund TP Preneurs" : "TP Preneurs Refund Policy"}</span>
             </div>
 
-            <h1 className="text-2xl font-black tracking-tight sm:text-4xl text-white">
+            <h1 className="text-2xl font-black tracking-tight sm:text-3xl text-white">
               {page.pageTitle}
             </h1>
 
-            <p className="text-xs sm:text-sm text-slate-200/90 leading-relaxed max-w-2xl">
+            <p className="text-xs sm:text-sm text-slate-200/90 leading-relaxed">
               {isId
-                ? "Ketentuan transparan mengenai pembatalan pesanan, pengajuan retur barang, verifikasi bukti unboxing, serta prosedur dan estimasi pengembalian dana (refund) di TP Preneurs."
-                : "Transparent guidelines for order cancellations, return claims, unboxing verification, and refund disbursement timelines across TP Preneurs."}
+                ? "Ketentuan pembatalan pesanan, pengajuan retur barang fisik 2×24 jam dengan video unboxing, serta estimasi pengembalian dana 3–7 hari kerja."
+                : "Guidelines for order cancellations, 48-hour return claims with unboxing video, and 3–7 business day refund disbursement."}
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 pt-2 text-xs text-slate-300">
-              <div className="inline-flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 text-[#fe6f05]" />
-                <span>{isId ? "Status: Kebijakan Resmi Berlaku" : "Status: Official Active Policy"}</span>
-              </div>
+            <div className="inline-flex items-center gap-1.5 pt-1 text-[11px] font-medium text-slate-300">
+              <Clock className="h-3.5 w-3.5 text-[#fe6f05]" />
+              <span>{isId ? "Berlaku efektif untuk seluruh transaksi tppreneurs.com" : "Effective for all tppreneurs.com orders"}</span>
             </div>
           </div>
         </header>
 
-        {/* Legal Text Content Card */}
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-10">
+        {/* Clean Readable Legal Document Card */}
+        <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-9">
           <div
             className="tp-policy-prose max-w-none"
             dangerouslySetInnerHTML={{ __html: safeHtml }}
           />
         </section>
 
-        {/* Related Policy Quick Links */}
-        <nav
-          aria-label={isId ? "Halaman Kebijakan Terkait" : "Related Policy Pages"}
-          className="grid grid-cols-2 gap-3 sm:grid-cols-4"
-        >
-          <Link
-            to="/faq"
-            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <CircleHelp className="h-4 w-4 text-[#fe6f05]" />
-            <span>{isId ? "Tanya Jawab (FAQ)" : "FAQs"}</span>
-          </Link>
-          <Link
-            to="/terms-and-conditions"
-            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <FileText className="h-4 w-4 text-[#fe6f05]" />
-            <span>{isId ? "Syarat & Ketentuan" : "Terms & Conditions"}</span>
-          </Link>
-          <Link
-            to="/privacy-policy"
-            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <ShieldCheck className="h-4 w-4 text-[#fe6f05]" />
-            <span>{isId ? "Kebijakan Privasi" : "Privacy Policy"}</span>
-          </Link>
-          <Link
-            to="/contact-us"
-            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
-          >
-            <PhoneCall className="h-4 w-4 text-[#fe6f05]" />
-            <span>{isId ? "Hubungi Kami" : "Contact Us"}</span>
-          </Link>
-        </nav>
-
-        {/* Customer Support Direct Contact Card */}
-        <aside className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-slate-100/70 p-5 dark:border-slate-800 dark:bg-slate-900/60">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#034c85] text-white shadow-sm">
-              <HelpCircle className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
-                {isId ? "Perlu Pengajuan Retur atau Status Refund?" : "Need Help With a Return or Refund?"}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isId
-                  ? "Siapkan Nomor Invoice dan video unboxing Anda, tim layanan kami siap membantu."
-                  : "Prepare your Invoice Number and unboxing video — our support team is ready to assist."}
-              </p>
-            </div>
+        {/* Compact Policy Links & Support Strip */}
+        <footer className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 text-xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-semibold text-slate-600 dark:text-slate-300">
+            <Link to="/faq" className="hover:text-[#fe6f05]">
+              FAQ
+            </Link>
+            <Link to="/terms-and-conditions" className="hover:text-[#fe6f05]">
+              {isId ? "Syarat & Ketentuan" : "Terms & Conditions"}
+            </Link>
+            <Link to="/privacy-policy" className="hover:text-[#fe6f05]">
+              {isId ? "Kebijakan Privasi" : "Privacy Policy"}
+            </Link>
+            <Link to="/contact-us" className="hover:text-[#fe6f05]">
+              {isId ? "Hubungi Kami" : "Contact Us"}
+            </Link>
           </div>
 
-          <div className="flex w-full sm:w-auto items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <a
               href="mailto:tppreneurs@gmail.com"
-              className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
             >
               <Mail className="h-3.5 w-3.5 text-[#034c85]" />
               <span>Email</span>
@@ -341,13 +304,13 @@ export default function StoreRefundPolicyPage() {
               href="https://wa.me/628218866824"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-lg bg-[#fe6f05] px-3.5 py-2 text-xs font-bold text-white shadow transition hover:bg-[#e05f00]"
+              className="inline-flex items-center gap-1 rounded-lg bg-[#fe6f05] px-2.5 py-1.5 font-bold text-white hover:bg-[#e05f00]"
             >
               <MessageCircle className="h-3.5 w-3.5" />
               <span>WhatsApp</span>
             </a>
           </div>
-        </aside>
+        </footer>
       </div>
     </div>
   );

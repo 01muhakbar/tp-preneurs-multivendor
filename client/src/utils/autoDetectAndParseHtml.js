@@ -59,9 +59,81 @@ export function decodeHtmlEntities(str) {
 }
 
 /**
+ * Normalizes messy contentEditable HTML:
+ * - Strips clashing inline style/class attributes from block/inline text tags
+ * - Removes empty headings/paragraphs/divs (eliminating double borders and giant gaps)
+ * - Auto-demotes long multi-sentence body paragraphs accidentally wrapped in <h1>/<h2>/<h3> back into <p>
+ */
+export function normalizeRichPolicyHtml(rawHtml) {
+  let html = String(rawHtml ?? "").trim();
+  if (!html) return "";
+
+  html = html.replace(
+    /<(h[1-6]|p|div|span|ul|ol|li|strong|b|em|i|u)\b[^>]*>/gi,
+    (_match, tag) => `<${String(tag).toLowerCase()}>`
+  );
+
+  html = html
+    .replace(/<h[1-6]>(?:\s|&nbsp;|<br\s*\/?>)*<\/h[1-6]>/gi, "")
+    .replace(/<p>(?:\s|&nbsp;|<br\s*\/?>)*<\/p>/gi, "")
+    .replace(/<div>(?:\s|&nbsp;|<br\s*\/?>)*<\/div>/gi, "")
+    .replace(/(<br\s*\/?>\s*){2,}/gi, "<br/>");
+
+  html = html.replace(/<(h[1-4])>([\s\S]*?)<\/\1>/gi, (fullMatch, _tag, innerHtml) => {
+    const plain = String(innerHtml)
+      .replace(/<[^>]*>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!plain) return "";
+    const sentenceCount = plain
+      .split(/[.!?]+/)
+      .filter((part) => part.trim().length > 4).length;
+    if (plain.length > 90 || sentenceCount >= 2 || /:\s*$/.test(plain)) {
+      return `<p>${innerHtml}</p>`;
+    }
+    return fullMatch;
+  });
+
+  // Unwrap whole-paragraph <strong>/<b> tags
+  html = html.replace(
+    /<p>\s*<(strong|b)>([\s\S]*?)<\/\1>\s*<\/p>/gi,
+    (fullMatch, _tag, innerHtml) => {
+      const plain = String(innerHtml).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      if (plain.length > 55) return `<p>${innerHtml}</p>`;
+      return fullMatch;
+    }
+  );
+
+  // Clean whole-list-item <li><strong>Label: description</strong></li> -> <li><strong>Label:</strong> description</li>
+  html = html.replace(
+    /<li>\s*<(strong|b)>([\s\S]*?)<\/\1>\s*<\/li>/gi,
+    (fullMatch, _tag, innerHtml) => {
+      const plain = String(innerHtml).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      if (plain.length <= 55) return fullMatch;
+      const colonIdx = String(innerHtml).indexOf(":");
+      if (colonIdx > 0 && colonIdx < 60 && !String(innerHtml).slice(0, colonIdx).includes("<")) {
+        const label = String(innerHtml).slice(0, colonIdx + 1);
+        const rest = String(innerHtml).slice(colonIdx + 1).trim();
+        return `<li><strong>${label}</strong> ${rest}</li>`;
+      }
+      return `<li>${innerHtml}</li>`;
+    }
+  );
+
+  // Strip stray <strong>/<b> wrapping across block boundaries
+  html = html.replace(/<(strong|b)>(?=\s*<(?:p|h[1-6]|ul|ol|li|div)\b)/gi, "");
+  html = html.replace(/(<\/(?:p|h[1-6]|ul|ol|li|div)>)\s*<\/(?:strong|b)>/gi, "$1");
+
+  html = html.replace(/support@tppreneurs\.com/gi, "tppreneurs@gmail.com");
+
+  return html.trim();
+}
+
+/**
  * Auto-detects and parses HTML content:
  * 1. Automatically decodes entity-encoded tags (&lt;h2&gt; -> <h2>).
- * 2. If valid HTML is detected, sanitizes and returns clean HTML.
+ * 2. If valid HTML is detected, sanitizes, normalizes broken headings/gaps, and returns clean HTML.
  * 3. If raw plain text without tags is passed, formats into clean <p> blocks.
  */
 export function autoDetectAndParseHtml(raw) {
@@ -74,9 +146,9 @@ export function autoDetectAndParseHtml(raw) {
     text = decodeHtmlEntities(text);
   }
 
-  // 2. If content has HTML markup, sanitize and return
+  // 2. If content has HTML markup, sanitize + normalize and return
   if (hasHtmlMarkup(text)) {
-    return sanitizeRichTextHtml(text);
+    return normalizeRichPolicyHtml(sanitizeRichTextHtml(text));
   }
 
   // 3. Fallback for plain text: wrap paragraphs in <p> tags
@@ -89,10 +161,10 @@ export function autoDetectAndParseHtml(raw) {
     const formatted = paragraphs
       .map((p) => `<p>${p.replace(/\n/g, "<br/>")}</p>`)
       .join("");
-    return sanitizeRichTextHtml(formatted);
+    return normalizeRichPolicyHtml(sanitizeRichTextHtml(formatted));
   }
 
-  return sanitizeRichTextHtml(text);
+  return normalizeRichPolicyHtml(sanitizeRichTextHtml(text));
 }
 
 /**

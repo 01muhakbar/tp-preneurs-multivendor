@@ -55,115 +55,153 @@ const TP_TEMPLATES = {
   privacy: {
     en: [
       "<h2>TP Preneurs Privacy Policy</h2>",
-      "<p>Welcome to <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). We are committed to protecting and lawfully processing the personal data of our buyers, student edupreneurs, and verified merchants in compliance with Indonesian Law No. 27 of 2022 on Personal Data Protection (UU PDP).</p>",
+      "<p>Welcome to <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). We are committed to respecting, protecting, and lawfully processing the personal data of our buyers, student edupreneurs, and verified sellers in compliance with Law of the Republic of Indonesia No. 27 of 2022 on Personal Data Protection (UU PDP).</p>",
       "<h3>1. Information We Collect</h3>",
+      "<p>To operate our multi-vendor campus marketplace and digital learning ecosystem, we collect:</p>",
       "<ul>",
-      "<li><strong>Account Credentials:</strong> Full name, email address, phone/WhatsApp number, and encrypted password.</li>",
-      "<li><strong>Seller Verification (KYC):</strong> National/Student ID, campus affiliation, store profile, and payout bank details.</li>",
-      "<li><strong>Orders & Shipping:</strong> Delivery address, purchased items, courier tracking, and payment status metadata.</li>",
-      "<li><strong>Technical Logs:</strong> IP address, device/browser information, and essential session cookies.</li>",
+      "<li><strong>Account Credentials:</strong> Full name, active email address (verified via OTP), phone/WhatsApp number, profile photo, and securely hashed password.</li>",
+      "<li><strong>Seller Verification Data (KYC):</strong> Identity card (KTP/Student ID), campus or business affiliation, store profile, and payout bank account details.</li>",
+      "<li><strong>Order, Shipping & Payment Metadata:</strong> Shipping address, purchased items, courier tracking numbers, and payment verification status from licensed payment gateways such as <strong>iPaymu</strong>. TP Preneurs does not store your banking PINs or card secrets.</li>",
+      "<li><strong>Technical & Session Data:</strong> IP address, browser/device information, secure session cookies, and language preferences (Indonesian/English).</li>",
       "</ul>",
       "<h3>2. How We Use Your Data</h3>",
       "<ol>",
-      "<li>To process, fulfill, and track physical and digital orders across multi-vendor stores.</li>",
-      "<li>To verify user and merchant authenticity and prevent payment fraud.</li>",
-      "<li>To send invoices, shipping updates, and provide customer support or dispute mediation.</li>",
-      "<li>To comply with applicable Indonesian e-commerce and consumer protection regulations.</li>",
+      "<li>To process, fulfill, and track multi-vendor orders for physical goods and digital learning products.</li>",
+      "<li>To verify user authenticity, complete Seller KYC audits, and prevent fraudulent transactions.</li>",
+      "<li>To deliver order invoices, shipment status updates, customer support, and return/refund dispute mediation.</li>",
+      "<li>To comply with Indonesian e-commerce, tax, and consumer protection laws.</li>",
       "</ol>",
-      "<h3>3. Data Sharing & Security</h3>",
-      "<p>TP Preneurs <strong>never sells or rents your personal data</strong>. Operational data is shared strictly with the relevant seller, logistics courier, and licensed payment gateway (including iPaymu) to complete your transaction under SSL/TLS encryption.</p>",
-      "<h3>4. Your Rights & Contact</h3>",
-      "<p>You may request access, correction, or deletion of your personal data by emailing <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> or via WhatsApp at <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+      "<h3>3. Limited Disclosure to Third Parties</h3>",
+      "<p>TP Preneurs <strong>never sells, rents, or trades your personal data</strong>. Operational information is shared strictly on a need-to-know basis with the relevant <strong>Seller/Vendor</strong> for order fulfillment, <strong>Logistics Couriers</strong> for package delivery, and licensed <strong>Payment Gateways (including iPaymu)</strong> for transaction clearance.</p>",
+      "<h3>4. Data Security & Retention</h3>",
+      "<p>We apply HTTPS/SSL-TLS encryption, secure password hashing, HttpOnly authentication cookies, and role-based access control to protect your records. Data is retained while your account remains active or as required by Indonesian transaction and regulatory audit obligations.</p>",
+      "<h3>5. Your Rights Under UU PDP No. 27/2022</h3>",
+      "<p>You have the right to access and update your profile or shipping address via <strong>My Account</strong>, withdraw consent, or request account closure and personal data deletion by contacting our official support desk.</p>",
+      "<h3>6. Data Controller Contact</h3>",
+      "<p>For privacy inquiries or data protection requests, contact TP Preneurs at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Mon–Fri, 09:00–17:00 WITA), or Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
     ].join(""),
     id: [
       "<h2>Kebijakan Privasi TP Preneurs</h2>",
-      "<p>Selamat datang di <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). Kami berkomitmen melindungi dan memproses data pribadi pembeli, mahasiswa edupreneur, dan penjual terverifikasi sesuai Undang-Undang Nomor 27 Tahun 2022 tentang Perlindungan Data Pribadi (UU PDP).</p>",
+      "<p>Selamat datang di <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). Kami berkomitmen penuh menghormati, melindungi, dan memproses data pribadi seluruh pembeli, mahasiswa edupreneur, dan penjual terverifikasi sesuai Undang-Undang Republik Indonesia Nomor 27 Tahun 2022 tentang Perlindungan Data Pribadi (UU PDP).</p>",
       "<h3>1. Informasi yang Kami Kumpulkan</h3>",
+      "<p>Untuk menjalankan ekosistem marketplace multi-vendor kampus dan media pembelajaran digital, kami mengumpulkan:</p>",
       "<ul>",
-      "<li><strong>Identitas Akun:</strong> Nama lengkap, alamat email, nomor telepon/WhatsApp, dan kata sandi terenkripsi.</li>",
-      "<li><strong>Verifikasi Penjual (KYC):</strong> Identitas diri (KTP/KTM), afiliasi kampus, profil toko, dan rekening pencairan dana.</li>",
-      "<li><strong>Transaksi & Pengiriman:</strong> Alamat pengiriman, daftar pesanan, resi ekspedisi, dan metadata status pembayaran.</li>",
-      "<li><strong>Log Teknis:</strong> Alamat IP, informasi perangkat/browser, dan cookie sesi untuk keamanan akun.</li>",
+      "<li><strong>Identitas Akun:</strong> Nama lengkap, alamat email aktif (terverifikasi OTP), nomor telepon/WhatsApp, foto profil, dan kata sandi terenkripsi.</li>",
+      "<li><strong>Data Verifikasi Mitra Penjual (KYC):</strong> Kartu identitas (KTP/KTM), afiliasi kampus atau usaha, profil toko, serta rekening bank pencairan dana.</li>",
+      "<li><strong>Data Pesanan, Pengiriman & Pembayaran:</strong> Alamat pengiriman, rincian produk yang dipesan, nomor resi ekspedisi, serta metadata status pembayaran dari payment gateway resmi seperti <strong>iPaymu</strong>. TP Preneurs tidak pernah menyimpan PIN m-banking maupun data rahasia kartu Anda.</li>",
+      "<li><strong>Data Teknis & Sesi:</strong> Alamat IP, informasi perangkat/browser, cookie sesi aman, dan preferensi bahasa (Indonesia/English).</li>",
       "</ul>",
-      "<h3>2. Tujuan Penggunaan Data</h3>",
+      "<h3>2. Tujuan Penggunaan Data Pribadi</h3>",
       "<ol>",
-      "<li>Memproses, mengonfirmasi, dan melacak pesanan produk fisik maupun digital di berbagai toko penjual.</li>",
-      "<li>Memverifikasi keabsahan pengguna dan penjual serta mencegah penyalahgunaan transaksi.</li>",
-      "<li>Mengirimkan invoice, pembaruan pengiriman, layanan bantuan, dan mediasi sengketa.</li>",
-      "<li>Memenuhi kewajiban regulasi perdagangan elektronik dan perlindungan konsumen di Indonesia.</li>",
+      "<li>Memproses, memenuhi, dan melacak pesanan multi-vendor untuk produk fisik maupun produk pembelajaran digital.</li>",
+      "<li>Memverifikasi keabsahan pengguna, melakukan audit KYC penjual, serta mencegah penipuan atau penyalahgunaan transaksi.</li>",
+      "<li>Mengirimkan invoice pembayaran, pembaruan status pengiriman, layanan bantuan, dan mediasi sengketa retur/refund.</li>",
+      "<li>Memenuhi kewajiban hukum perdagangan elektronik, perpajakan, dan perlindungan konsumen di Indonesia.</li>",
       "</ol>",
-      "<h3>3. Berbagi Data & Keamanan</h3>",
-      "<p>TP Preneurs <strong>tidak pernah menjual atau menyewakan data pribadi Anda</strong>. Data hanya dibagikan secara terbatas kepada penjual terkait, jasa ekspedisi, dan payment gateway resmi (termasuk iPaymu) guna menyelesaikan pesanan dengan proteksi enkripsi SSL/TLS.</p>",
-      "<h3>4. Hak Pengguna & Kontak</h3>",
-      "<p>Anda berhak mengakses, memperbaiki, atau meminta penghapusan data pribadi dengan menghubungi <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> atau WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+      "<h3>3. Pengungkapan Terbatas kepada Pihak Ketiga</h3>",
+      "<p>TP Preneurs <strong>tidak pernah menjual, menyewakan, atau memperdagangkan data pribadi pengguna</strong>. Informasi hanya dibagikan seperlunya kepada <strong>Penjual/Vendor terkait</strong> untuk pemenuhan pesanan, <strong>Jasa Ekspedisi</strong> untuk pengantaran paket, serta <strong>Payment Gateway Resmi (termasuk iPaymu)</strong> untuk verifikasi pembayaran.</p>",
+      "<h3>4. Keamanan & Retensi Data</h3>",
+      "<p>Kami menerapkan enkripsi HTTPS/SSL-TLS, hashing kata sandi aman, cookie autentikasi HttpOnly, dan kontrol akses berbasis peran untuk melindungi data Anda. Data disimpan selama akun aktif atau sesuai masa retensi audit transaksi berdasarkan peraturan yang berlaku.</p>",
+      "<h3>5. Hak Pemilik Data Sesuai UU PDP No. 27/2022</h3>",
+      "<p>Anda berhak mengakses dan memperbarui data profil maupun alamat melalui menu <strong>Akun Saya</strong>, menarik persetujuan, atau mengajukan penutupan akun serta penghapusan data pribadi dengan menghubungi tim dukungan resmi kami.</p>",
+      "<h3>6. Kontak Pengendali Data</h3>",
+      "<p>Untuk pertanyaan atau permohonan terkait privasi data, hubungi TP Preneurs melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Senin–Jumat, 09.00–17.00 WITA), atau alamat Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
     ].join(""),
   },
   terms: {
     en: [
       "<h2>TP Preneurs Terms & Conditions</h2>",
-      "<p>Welcome to <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). By creating an account, browsing, or transacting on TP Preneurs, you agree to the following platform terms.</p>",
+      "<p>Welcome to <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). Please read these Terms and Conditions carefully. By creating an account, browsing, or transacting on TP Preneurs, you agree to be bound by the terms below.</p>",
       "<h3>1. Platform Role & Definitions</h3>",
       "<ul>",
-      "<li><strong>TP Preneurs:</strong> A multi-vendor marketplace developed by Educational Technology innovators to market digital learning media, student creations, and campus MSME products.</li>",
-      "<li><strong>User:</strong> Any registered Buyer or verified Vendor/Seller accessing the platform.</li>",
-      "<li><strong>Products:</strong> Verified physical goods and digital learning materials (e-books, modules, interactive media).</li>",
+      "<li><strong>TP Preneurs:</strong> A multi-vendor digital marketplace developed by Educational Technology innovators to market digital learning media, student creations, and verified campus MSME products.</li>",
+      "<li><strong>User:</strong> Any registered Buyer or verified Seller/Vendor accessing the TP Preneurs platform.</li>",
+      "<li><strong>Seller/Vendor:</strong> Verified students, lecturers, business incubators, or campus partners who passed store onboarding and KYC verification to operate storefronts.</li>",
+      "<li><strong>Product:</strong> Physical merchandise (books, learning kits, crafts, campus products) or digital products (e-books, learning modules, interactive media, licensed creative assets).</li>",
       "</ul>",
-      "<h3>2. Account Security</h3>",
+      "<h3>2. Account Registration & Security</h3>",
       "<ol>",
-      "<li>Users must provide accurate, valid registration information.</li>",
-      "<li>You are responsible for keeping your password confidential and for all activity under your account.</li>",
-      "<li>TP Preneurs may suspend accounts involved in fraud, counterfeit listings, or policy violations.</li>",
+      "<li>Buyers register via the official registration page with accurate, active email and contact information.</li>",
+      "<li>Sellers must complete the store onboarding application and KYC verification before publishing products.</li>",
+      "<li>You are fully responsible for safeguarding your account password and for all activities performed under your account.</li>",
+      "<li>TP Preneurs reserves the right to restrict or suspend accounts involved in false data, fraud, or policy violations.</li>",
       "</ol>",
       "<h3>3. Orders, Pricing & Official Payments</h3>",
       "<ol>",
-      "<li>All product prices and shipping costs are displayed transparently in Indonesian Rupiah (IDR) prior to checkout.</li>",
-      "<li>Payments must be completed through official checkout channels, including <strong>iPaymu Payment Gateway</strong> (Virtual Account, QRIS, E-Wallet, Retail Outlets). TP Preneurs is not liable for off-platform transfers.</li>",
-      "<li>Orders are forwarded to vendors automatically upon payment verification.</li>",
+      "<li>All product prices and per-store shipping fees are displayed transparently in Indonesian Rupiah (IDR) prior to checkout confirmation.</li>",
+      "<li>Buyers are responsible for reviewing product descriptions, variants, quantities, and delivery details before completing payment.</li>",
+      "<li>Payments must be completed through official checkout channels on TP Preneurs, including <strong>iPaymu Payment Gateway</strong> (Virtual Account BCA, BNI, BRI, Mandiri, BSI, Permata, CIMB Niaga; QRIS for GoPay, OVO, DANA, ShopeePay; and Indomaret/Alfamart retail outlets) or official verified channels. TP Preneurs is not liable for transactions conducted outside the platform.</li>",
+      "<li>Orders are automatically forwarded to each vendor upon payment verification. Unpaid orders expire automatically after the invoice deadline.</li>",
       "</ol>",
-      "<h3>4. Shipping & Digital Access</h3>",
+      "<h3>4. Shipping & Digital Product Fulfillment</h3>",
       "<ol>",
-      "<li><strong>Physical Products:</strong> Vendors ship orders via selected couriers and update valid tracking numbers in the system.</li>",
-      "<li><strong>Digital Products:</strong> Download links or access unlock automatically under <strong>My Orders</strong> once payment is confirmed.</li>",
+      "<li><strong>Physical Products:</strong> Vendors must pack items securely, ship via the selected courier, and input valid tracking numbers so buyers can track shipments in real time via <strong>My Orders</strong> or <strong>Track Order</strong>.</li>",
+      "<li><strong>Digital Products:</strong> Download links or access to digital learning modules unlock automatically in the buyer's order detail page once payment is confirmed.</li>",
       "</ol>",
-      "<h3>5. Intellectual Property</h3>",
-      "<p>Vendors guarantee that all products, modules, and images are original or properly licensed. Counterfeit or copyright-infringing products are strictly prohibited.</p>",
-      "<h3>6. Cancellation, Return & Refund</h3>",
-      "<p>Order cancellations before shipment and return/refund claims for damaged or incorrect items (within 48 hours of delivery with uninterrupted unboxing video) are governed by our <a href=\"/refund-policy\">Refund Policy</a>.</p>",
-      "<h3>7. Governing Law & Contact</h3>",
-      "<p>These Terms are governed by the laws of the Republic of Indonesia. For inquiries, contact <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> or WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+      "<h3>5. Intellectual Property & Product Originality</h3>",
+      "<ol>",
+      "<li>Sellers warrant that all listed products, learning modules, designs, and product photos are original works or backed by valid commercial licenses.</li>",
+      "<li>Counterfeit goods, pirated media, illegal items, or content infringing third-party intellectual property are strictly prohibited.</li>",
+      "<li>All TP Preneurs brand assets, logos, interfaces, and platform code remain the exclusive intellectual property of TP Preneurs.</li>",
+      "</ol>",
+      "<h3>6. Cancellation, Return & Refund Policy</h3>",
+      "<ol>",
+      "<li>Buyers may cancel orders before the seller processes or ships the parcel. Approved pre-shipment cancellations for paid orders receive a <strong>100% refund</strong>.</li>",
+      "<li>Return or refund claims for damaged, defective, or incorrect physical items must be submitted within <strong>48 hours (2×24 hours)</strong> of delivery with an <strong>uninterrupted unboxing video</strong> clearly showing the shipping label before opening.</li>",
+      "<li>Approved refunds are disbursed within <strong>3–7 business days</strong> to the buyer's original payment method or verified bank/e-wallet account. Full details are set out in our <a href=\"/refund-policy\">Refund Policy</a>.</li>",
+      "<li>Digital products are non-refundable once accessed or downloaded, except for verified file corruption or duplicate charges.</li>",
+      "</ol>",
+      "<h3>7. Prohibited Conduct, Privacy & Governing Law</h3>",
+      "<p>Users are prohibited from conducting fictitious transactions, fake reviews, or system abuse. Personal data processing is governed by our <a href=\"/privacy-policy\">Privacy Policy</a> under Indonesian Law No. 27 of 2022 (UU PDP). These Terms are governed by the laws of the Republic of Indonesia.</p>",
+      "<h3>8. Official Contact & Support</h3>",
+      "<p>For assistance regarding orders, terms, or partnerships, contact TP Preneurs at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Mon–Fri, 09:00–17:00 WITA), or Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
     ].join(""),
     id: [
       "<h2>Syarat & Ketentuan Layanan TP Preneurs</h2>",
-      "<p>Selamat datang di <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). Dengan mendaftar, mengakses, atau bertransaksi di TP Preneurs, Anda menyetujui ketentuan layanan berikut.</p>",
+      "<p>Selamat datang di <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>). Harap membaca Syarat & Ketentuan ini dengan saksama. Dengan mendaftar, mengakses, atau bertransaksi di platform TP Preneurs, Anda menyatakan telah membaca, memahami, dan menyetujui seluruh ketentuan berikut.</p>",
       "<h3>1. Peran Platform & Definisi</h3>",
       "<ul>",
-      "<li><strong>TP Preneurs:</strong> Marketplace multi-vendor yang dikembangkan oleh inovator Teknologi Pendidikan untuk memasarkan media pembelajaran digital, karya inovasi mahasiswa, dan produk UMKM kampus.</li>",
-      "<li><strong>Pengguna:</strong> Seluruh Pembeli (Buyer) maupun Penjual (Seller/Vendor) terverifikasi yang menggunakan layanan.</li>",
-      "<li><strong>Produk:</strong> Barang fisik terdaftar dan produk digital (e-book, modul ajar, media interaktif).</li>",
+      "<li><strong>TP Preneurs:</strong> Platform marketplace multi-vendor yang dikembangkan oleh civitas akademika Teknologi Pendidikan untuk memasarkan media pembelajaran digital, karya inovasi mahasiswa, serta produk kreatif UMKM kampus terverifikasi.</li>",
+      "<li><strong>Pengguna:</strong> Seluruh pihak terdaftar yang mengakses TP Preneurs, baik sebagai Pembeli (Buyer) maupun Penjual (Seller/Vendor).</li>",
+      "<li><strong>Penjual/Vendor:</strong> Mahasiswa, dosen, inkubator bisnis, atau mitra kampus yang telah lulus proses pendaftaran toko dan verifikasi KYC untuk membuka etalase.</li>",
+      "<li><strong>Produk:</strong> Barang fisik (buku cetak, alat peraga/media belajar, kerajinan, merchandise, produk UMKM kampus) atau produk digital (e-book, modul pembelajaran, media interaktif, aset kreatif terlisensi).</li>",
       "</ul>",
-      "<h3>2. Keamanan Akun</h3>",
+      "<h3>2. Pendaftaran Akun & Keamanan</h3>",
       "<ol>",
-      "<li>Pengguna wajib memberikan data pendaftaran yang benar dan akurat.</li>",
-      "<li>Pengguna bertanggung jawab penuh atas kerahasiaan kata sandi dan seluruh aktivitas pada akunnya.</li>",
-      "<li>TP Preneurs berhak menonaktifkan akun yang terindikasi melakukan kecurangan, transaksi fiktif, atau pelanggaran aturan.</li>",
+      "<li>Pembeli mendaftar melalui halaman registrasi resmi dengan alamat email aktif dan data kontak yang benar.</li>",
+      "<li>Penjual wajib melengkapi pengajuan pembukaan toko dan verifikasi KYC sebelum menayangkan produk.</li>",
+      "<li>Pengguna bertanggung jawab penuh atas kerahasiaan kata sandi serta seluruh aktivitas yang terjadi pada akunnya.</li>",
+      "<li>TP Preneurs berhak membatasi atau membekukan akun yang terindikasi memberikan data palsu, melakukan penipuan, atau melanggar ketentuan platform.</li>",
       "</ol>",
       "<h3>3. Pemesanan, Harga & Pembayaran Resmi</h3>",
       "<ol>",
-      "<li>Seluruh harga produk dan ongkos kirim ditampilkan transparan dalam Rupiah (IDR) sebelum konfirmasi checkout.</li>",
-      "<li>Pembayaran wajib dilakukan melalui kanal resmi di halaman checkout, termasuk <strong>Payment Gateway iPaymu</strong> (Virtual Account, QRIS, E-Wallet, Gerai Retail). TP Preneurs tidak bertanggung jawab atas transaksi di luar sistem.</li>",
-      "<li>Pesanan otomatis diteruskan ke penjual setelah pembayaran terverifikasi sistem.</li>",
+      "<li>Seluruh harga produk dan ongkos kirim per toko ditampilkan transparan dalam mata uang Rupiah (IDR) sebelum konfirmasi checkout.</li>",
+      "<li>Pembeli wajib memeriksa deskripsi produk, varian, jumlah, dan alamat pengiriman sebelum menyelesaikan pembayaran.</li>",
+      "<li>Pembayaran wajib diselesaikan melalui kanal resmi di halaman checkout TP Preneurs, termasuk <strong>Payment Gateway iPaymu</strong> (Virtual Account BCA, BNI, BRI, Mandiri, BSI, Permata, CIMB Niaga; QRIS untuk GoPay, OVO, DANA, ShopeePay; serta Gerai Retail Indomaret & Alfamart) atau kanal resmi terverifikasi. TP Preneurs tidak bertanggung jawab atas transaksi di luar sistem resmi.</li>",
+      "<li>Pesanan diteruskan otomatis ke penjual setelah pembayaran terverifikasi sistem. Pesanan yang melewati batas waktu pembayaran akan dibatalkan otomatis.</li>",
       "</ol>",
-      "<h3>4. Pengiriman & Akses Produk Digital</h3>",
+      "<h3>4. Pengiriman & Pemenuhan Produk Digital</h3>",
       "<ol>",
-      "<li><strong>Produk Fisik:</strong> Penjual wajib mengemas barang dengan aman dan menginput nomor resi pengiriman yang sah.</li>",
-      "<li><strong>Produk Digital:</strong> Tautan unduh atau akses materi terbuka otomatis di menu <strong>Pesanan Saya</strong> setelah pembayaran terkonfirmasi.</li>",
+      "<li><strong>Produk Fisik:</strong> Penjual wajib mengemas produk secara aman, mengirim melalui ekspedisi yang dipilih, dan menginput nomor resi sah agar pembeli dapat melacak pengiriman secara real-time di menu <strong>Pesanan Saya</strong> atau <strong>Lacak Pesanan</strong>.</li>",
+      "<li><strong>Produk Digital:</strong> Tautan unduh atau akses modul pembelajaran digital aktif secara otomatis di halaman rincian pesanan pembeli setelah pembayaran terkonfirmasi.</li>",
       "</ol>",
-      "<h3>5. Hak Kekayaan Intelektual (HAKI)</h3>",
-      "<p>Penjual menjamin seluruh produk, modul, dan media yang dijual merupakan karya orisinal atau memiliki lisensi resmi. Dilarang menjual barang bajakan atau melanggar hak cipta.</p>",
-      "<h3>6. Pembatalan, Retur & Pengembalian Dana</h3>",
-      "<p>Pembatalan sebelum pengiriman serta klaim retur/refund untuk barang rusak atau tidak sesuai (maksimal 2×24 jam sejak diterima dengan video unboxing utuh) diatur lengkap pada <a href=\"/refund-policy\">Kebijakan Refund</a>.</p>",
-      "<h3>7. Hukum yang Berlaku & Kontak</h3>",
-      "<p>Ketentuan ini tunduk pada hukum Negara Republik Indonesia. Hubungi kami melalui <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> atau WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+      "<h3>5. Hak Kekayaan Intelektual (HAKI) & Orisinalitas</h3>",
+      "<ol>",
+      "<li>Penjual menjamin seluruh produk, modul ajar, desain, dan foto yang ditayangkan merupakan karya orisinal atau memiliki lisensi komersial yang sah.</li>",
+      "<li>Dilarang keras menjual barang bajakan, produk ilegal, atau materi yang melanggar hak cipta, merek, maupun paten pihak ketiga.</li>",
+      "<li>Seluruh logo, merek dagang, desain antarmuka, dan kode platform TP Preneurs merupakan kekayaan intelektual milik TP Preneurs.</li>",
+      "</ol>",
+      "<h3>6. Pembatalan, Retur & Pengembalian Dana (Refund)</h3>",
+      "<ol>",
+      "<li>Pembeli dapat membatalkan pesanan selama penjual belum memproses atau mengirim paket. Pembatalan terbayar sebelum pengiriman berhak atas <strong>pengembalian dana penuh (100%)</strong>.</li>",
+      "<li>Klaim retur atau refund untuk produk fisik yang rusak, cacat, atau tidak sesuai diajukan maksimal <strong>2×24 jam (48 jam)</strong> sejak paket diterima kurir dengan melampirkan <strong>video unboxing utuh tanpa jeda</strong> yang memperlihatkan label resi sebelum paket dibuka.</li>",
+      "<li>Refund yang disetujui diproses dalam <strong>3–7 hari kerja</strong> ke metode pembayaran asal atau rekening bank/e-wallet terverifikasi atas nama pembeli. Ketentuan selengkapnya tercantum pada <a href=\"/refund-policy\">Kebijakan Refund</a>.</li>",
+      "<li>Produk digital tidak dapat dibatalkan atau direfund setelah diakses/diunduh, kecuali terdapat kerusakan file terverifikasi atau pembayaran ganda.</li>",
+      "</ol>",
+      "<h3>7. Larangan Penggunaan, Privasi & Hukum yang Berlaku</h3>",
+      "<p>Pengguna dilarang melakukan transaksi fiktif, ulasan palsu, atau penyalahgunaan sistem. Perlindungan data pribadi mengacu pada <a href=\"/privacy-policy\">Kebijakan Privasi</a> sesuai UU PDP No. 27 Tahun 2022. Syarat & Ketentuan ini tunduk pada hukum Negara Republik Indonesia.</p>",
+      "<h3>8. Kontak Resmi & Bantuan</h3>",
+      "<p>Untuk bantuan terkait pesanan, syarat layanan, atau kemitraan, hubungi TP Preneurs melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a>, WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a> (Senin–Jumat, 09.00–17.00 WITA), atau alamat Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222.</p>",
     ].join(""),
   },
   refund: {
@@ -585,6 +623,15 @@ function ModernPolicyEditor({ value, onChange, onApplyTemplate, isUiId, contentL
         <button
           type="button"
           disabled={editorMode !== "visual"}
+          onClick={() => applyCmd("formatBlock", "<p>")}
+          className="pt26-tool-btn disabled:opacity-40 text-xs font-extrabold"
+          title={isUiId ? "Paragraf Normal (<p>)" : "Normal Paragraph (<p>)"}
+        >
+          P
+        </button>
+        <button
+          type="button"
+          disabled={editorMode !== "visual"}
           onClick={() => applyCmd("formatBlock", "<h2>")}
           className="pt26-tool-btn disabled:opacity-40"
           title="Heading 2"
@@ -735,6 +782,19 @@ function ModernPolicyEditor({ value, onChange, onApplyTemplate, isUiId, contentL
           suppressContentEditableWarning
           onInput={() => editorRef.current && emitChange(editorRef.current.innerHTML)}
           onPaste={handlePaste}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              const sel = window.getSelection?.();
+              const anchor = sel?.anchorNode;
+              const block = anchor?.nodeType === 3 ? anchor.parentElement : anchor;
+              if (block && block.closest?.("h1,h2,h3")) {
+                setTimeout(() => {
+                  document.execCommand("formatBlock", false, "<p>");
+                  if (editorRef.current) emitChange(editorRef.current.innerHTML);
+                }, 0);
+              }
+            }
+          }}
           className="pt26-editor-content focus:outline-none"
         />
       ) : (
@@ -831,7 +891,30 @@ export default function StoreCustomizationPrivacyTermsSettings2026({
       : "Refund Policy";
 
   const isBlockEnabled = Boolean(activePolicyData?.enabled);
-  const pageTitle = toText(activePolicyData?.pageTitle, defaultRichTitle);
+  const rawPageTitle = toText(activePolicyData?.pageTitle, "");
+  const pageTitle = (() => {
+    const lower = rawPageTitle.toLowerCase();
+    if (!rawPageTitle) return defaultRichTitle;
+    if (subDoc === "terms") {
+      if (isContentId && (lower === "terms & conditions" || lower === "terms and conditions")) {
+        return "Syarat & Ketentuan";
+      }
+      if (!isContentId && (lower === "syarat & ketentuan" || lower === "syarat dan ketentuan")) {
+        return "Terms & Conditions";
+      }
+    }
+    if (subDoc === "privacy") {
+      if (isContentId && lower === "privacy policy") return "Kebijakan Privasi";
+      if (!isContentId && lower === "kebijakan privasi") return "Privacy Policy";
+    }
+    if (subDoc === "refund") {
+      if (isContentId && lower === "refund policy") return "Kebijakan Refund";
+      if (!isContentId && (lower === "kebijakan refund" || lower === "kebijakan pengembalian")) {
+        return "Refund Policy";
+      }
+    }
+    return rawPageTitle;
+  })();
   const headerBg = toText(activePolicyData?.pageHeaderBackgroundDataUrl, "");
   const pageHtml = toText(activePolicyData?.pageTextHtml, "");
   const safePreviewHtml = useMemo(() => autoDetectAndParseHtml(pageHtml), [pageHtml]);

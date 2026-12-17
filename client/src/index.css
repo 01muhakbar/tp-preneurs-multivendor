@@ -477,7 +477,7 @@ button:disabled,
 /* Shared readable typography for TP Preneurs legal & policy documents */
 .tp-policy-prose {
   font-size: 0.9375rem;
-  line-height: 1.75;
+  line-height: 1.78;
   color: #334155;
 }
 
@@ -485,10 +485,14 @@ button:disabled,
   color: #cbd5e1;
 }
 
+.tp-policy-prose > :first-child {
+  margin-top: 0;
+}
+
 .tp-policy-prose h2 {
-  font-size: 1.375rem;
+  font-size: 1.25rem;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
   color: #034c85;
   margin-top: 0;
   margin-bottom: 0.875rem;
@@ -502,39 +506,54 @@ button:disabled,
 }
 
 .tp-policy-prose h3 {
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   font-weight: 700;
   color: #0f172a;
-  margin-top: 1.5rem;
-  margin-bottom: 0.5rem;
+  margin-top: 1.6rem;
+  margin-bottom: 0.55rem;
+  padding-top: 1.15rem;
+  border-top: 1px solid #f1f5f9;
 }
 
 .dark .tp-policy-prose h3 {
-  color: #f1f5f9;
+  color: #f8fafc;
+  border-top-color: rgba(51, 65, 85, 0.55);
+}
+
+.tp-policy-prose h2 + h3,
+.tp-policy-prose > h3:first-child {
+  margin-top: 0.75rem;
+  padding-top: 0;
+  border-top: none;
 }
 
 .tp-policy-prose p {
   margin-top: 0;
-  margin-bottom: 0.875rem;
+  margin-bottom: 0.85rem;
 }
 
 .tp-policy-prose ul {
   list-style-type: disc;
   padding-left: 1.375rem;
-  margin-top: 0.25rem;
+  margin-top: 0.3rem;
   margin-bottom: 1rem;
 }
 
 .tp-policy-prose ol {
   list-style-type: decimal;
   padding-left: 1.375rem;
-  margin-top: 0.25rem;
+  margin-top: 0.3rem;
   margin-bottom: 1rem;
 }
 
 .tp-policy-prose li {
   margin-bottom: 0.45rem;
-  padding-left: 0.2rem;
+  padding-left: 0.25rem;
+}
+
+.tp-policy-prose li::marker {
+  color: #fe6f05;
+  font-weight: 700;
 }
 
 .tp-policy-prose strong,
