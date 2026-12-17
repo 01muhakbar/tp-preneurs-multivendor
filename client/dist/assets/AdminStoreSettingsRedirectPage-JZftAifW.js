@@ -1,0 +1,1 @@
+import{a as e,j as s,a9 as o}from"./index-BRwHszgQ.js";function n(){const t=e(),a={pathname:"/admin/store/store-settings",search:t.search,hash:t.hash};return s.jsx(o,{to:a,replace:!0})}export{n as default};

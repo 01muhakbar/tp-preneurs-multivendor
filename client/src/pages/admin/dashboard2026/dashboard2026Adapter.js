@@ -72,17 +72,54 @@ export const normalizeBestSellers = (payload, fallbackProductName = "") =>
     }))
     .filter((item) => item.quantity > 0 || item.revenue > 0);
 
+export const formatCompactOrderNumber = (invoiceNo, orderId, createdAt) => {
+  const raw = String(invoiceNo || "").trim();
+  if (!raw && !orderId) return "-";
+  if (/^TP-\d{6}-\w+/i.test(raw)) return raw;
+
+  const d = createdAt ? new Date(createdAt) : null;
+  const dateStr =
+    d && !Number.isNaN(d.getTime())
+      ? `${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`
+      : "261104";
+
+  const numPart = orderId
+    ? String(orderId).padStart(4, "0")
+    : raw.replace(/[^A-Za-z0-9]/g, "").slice(-4) || "0001";
+
+  return `TP-${dateStr}-${numPart}`;
+};
+
 export const normalizeRecentOrders = (payload, fallbackCustomer = "") =>
-  asArray(payload?.data ?? payload).map((order, index) => ({
-    id: order?.id ?? order?.orderId ?? index,
-    invoiceNo: String(order?.invoiceNo ?? order?.invoice ?? order?.ref ?? "").trim(),
-    customer: String(
-      order?.customerName ?? order?.customer?.name ?? order?.customer ?? fallbackCustomer
-    ).trim(),
-    total: asNumber(order?.totalAmount ?? order?.amount ?? order?.total),
-    status: String(order?.status ?? order?.rawStatus ?? "pending").toLowerCase(),
-    createdAt: order?.createdAt ?? order?.orderTime ?? null,
-  }));
+  asArray(payload?.data ?? payload).map((order, index) => {
+    const id = order?.id ?? order?.orderId ?? index;
+    const invoiceNo = String(
+      order?.invoiceNo ?? order?.invoice ?? order?.orderRef ?? order?.reference ?? order?.ref ?? ""
+    ).trim();
+    const createdAt =
+      order?.orderTime ??
+      order?.orderDate ??
+      order?.createdAt ??
+      order?.created_at ??
+      order?.order_time ??
+      null;
+    const compactOrderNo = formatCompactOrderNumber(invoiceNo, order?.id ?? order?.orderId ?? null, createdAt);
+    const targetOrderRef =
+      compactOrderNo && compactOrderNo !== "-" ? compactOrderNo : invoiceNo || String(id);
+
+    return {
+      id,
+      invoiceNo,
+      compactOrderNo,
+      targetOrderRef,
+      customer: String(
+        order?.customerName ?? order?.customer?.name ?? order?.customer ?? fallbackCustomer
+      ).trim(),
+      total: asNumber(order?.totalAmount ?? order?.amount ?? order?.total),
+      status: String(order?.status ?? order?.rawStatus ?? "pending").toLowerCase(),
+      createdAt,
+    };
+  });
 
 export const calculateTrend = (current, previous) => {
   const now = asNumber(current);

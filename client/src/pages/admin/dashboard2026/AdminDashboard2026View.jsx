@@ -38,7 +38,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { buildSparklinePath, calculateTrend } from "./dashboard2026Adapter.js";
+import {
+  buildSparklinePath,
+  calculateTrend,
+  formatCompactOrderNumber,
+} from "./dashboard2026Adapter.js";
 import "./admin-dashboard-2026.css";
 
 const RANGE_OPTIONS = [
@@ -57,12 +61,6 @@ const formatCompact = (value, lang) =>
 const formatCount = (value, locale) => Number(value || 0).toLocaleString(locale);
 
 const formatPercent = (value) => `${Math.abs(Number(value || 0)).toFixed(1)}%`;
-
-const formatInvoiceShort = (invoiceNo) => {
-  const raw = String(invoiceNo || "").trim();
-  if (raw.length <= 18) return `#${raw}`;
-  return `#${raw.slice(0, 8)}…${raw.slice(-7)}`;
-};
 
 function Trend({ value, label }) {
   const numeric = Number(value || 0);
@@ -686,15 +684,25 @@ export default function AdminDashboard2026View({
                   {recentOrders.map((order) => {
                     const status = normalizeStatus(order.status);
                     const statusKey = status.charAt(0).toUpperCase() + status.slice(1);
+                    const compactOrderNo =
+                      order.compactOrderNo ||
+                      formatCompactOrderNumber(order.invoiceNo, order.id, order.createdAt);
+                    const targetOrderRef =
+                      order.targetOrderRef ||
+                      (compactOrderNo && compactOrderNo !== "-"
+                        ? compactOrderNo
+                        : order.invoiceNo || String(order.id));
                     return (
                       <tr key={order.id}>
                         <td>
-                          {order.invoiceNo ? (
+                          {targetOrderRef ? (
                             <Link
-                              to={`/admin/orders/${encodeURIComponent(order.invoiceNo)}`}
-                              title={`#${order.invoiceNo}`}
+                              to={`/admin/orders/${encodeURIComponent(targetOrderRef)}`}
+                              title={order.invoiceNo || compactOrderNo}
                             >
-                              {formatInvoiceShort(order.invoiceNo)}
+                              {compactOrderNo && compactOrderNo !== "-"
+                                ? compactOrderNo
+                                : `#${order.id}`}
                             </Link>
                           ) : (
                             `#${order.id}`
