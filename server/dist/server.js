@@ -8,6 +8,7 @@ import path from "node:path";
 import { isMultistoreShipmentMvpEnabled, isMultistoreShipmentMutationEnabled, } from "./services/featureFlags.service.js";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { ensureIpaymuDemoAccount } from "./services/ipaymu/ensureIpaymuDemoAccount.service.js";
 const BASE_PORT = Number(process.env.PORT) || 3001;
 const trimEnv = (key) => String(process.env[key] || "").trim();
 const parseEnvList = (...values) => values
@@ -163,6 +164,15 @@ const startServer = async () => {
         }
         else {
             console.log("Skipping database sync (set DB_SYNC=true to enable).");
+        }
+        try {
+            const demoRes = await ensureIpaymuDemoAccount();
+            if (!demoRes.skipped) {
+                console.log(`[server] iPaymu demo buyer account ready (${demoRes.email}, action=${demoRes.action}, userId=${demoRes.userId})`);
+            }
+        }
+        catch (demoErr) {
+            console.warn("[server] Failed to ensure iPaymu demo buyer account:", demoErr);
         }
     }
     catch (error) {
