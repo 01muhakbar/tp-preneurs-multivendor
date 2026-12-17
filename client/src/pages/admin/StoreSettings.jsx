@@ -51,6 +51,7 @@ import {
   updateAdminStoreSettings,
   validateAdminDirectQris,
 } from "../../lib/adminApi.js";
+import { clearCachedStoreSettings } from "../../lib/branding.js";
 import "./StoreSettings.css";
 
 const STRIPE_PUBLISHABLE_KEY_REGEX = /^pk_(test|live)_[A-Za-z0-9]+$/;
@@ -1187,9 +1188,12 @@ export default function StoreSettingsPage() {
       setForm(normalized);
       setServerForm(normalized);
       setVisibleSecrets({});
+      clearCachedStoreSettings();
       toast.success(t("storeSettings.toasts.updated"));
       queryClient.invalidateQueries({ queryKey: ["admin-store-settings"] });
       queryClient.invalidateQueries({ queryKey: ["store-settings", "public"], exact: false });
+      queryClient.invalidateQueries({ queryKey: ["ipaymu-payment-channels"], exact: false });
+      queryClient.invalidateQueries({ queryKey: ["direct-pay-channels"], exact: false });
     },
     onError: (error) => {
       toast.error(

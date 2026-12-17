@@ -24,10 +24,18 @@ import {
 
 const DEFAULT_PUBLIC_STORE_SETTINGS = {
   payments: {
+    gatewayRoutingMode: "SINGLE_PRIMARY",
+    primaryGateway: "DUITKU",
     cashOnDeliveryEnabled: false,
+    manualTransferEnabled: false,
     stripeEnabled: false,
     razorPayEnabled: false,
     duitkuEnabled: false,
+    ipaymuEnabled: false,
+    ipaymuCheckoutMode: "channel_select",
+    platformDirectEnabled: false,
+    platformDirectUniqueCodeEnabled: true,
+    platformDirectChannels: [],
     stripeKey: "",
     razorPayKeyId: "",
     methods: [],
@@ -86,9 +94,21 @@ const normalizePublicStoreSettings = (raw) => {
 
   return {
     payments: {
+      gatewayRoutingMode: toText(
+        payments.gatewayRoutingMode,
+        DEFAULT_PUBLIC_STORE_SETTINGS.payments.gatewayRoutingMode
+      ).toUpperCase(),
+      primaryGateway: toText(
+        payments.primaryGateway,
+        DEFAULT_PUBLIC_STORE_SETTINGS.payments.primaryGateway
+      ).toUpperCase(),
       cashOnDeliveryEnabled: toBool(
         payments.cashOnDeliveryEnabled,
         DEFAULT_PUBLIC_STORE_SETTINGS.payments.cashOnDeliveryEnabled
+      ),
+      manualTransferEnabled: toBool(
+        payments.manualTransferEnabled,
+        DEFAULT_PUBLIC_STORE_SETTINGS.payments.manualTransferEnabled
       ),
       stripeEnabled: toBool(
         payments.stripeEnabled,
@@ -102,6 +122,34 @@ const normalizePublicStoreSettings = (raw) => {
         payments.duitkuEnabled,
         DEFAULT_PUBLIC_STORE_SETTINGS.payments.duitkuEnabled
       ),
+      ipaymuEnabled: toBool(
+        payments.ipaymuEnabled,
+        DEFAULT_PUBLIC_STORE_SETTINGS.payments.ipaymuEnabled
+      ),
+      ipaymuCheckoutMode:
+        toText(payments.ipaymuCheckoutMode, "channel_select").toLowerCase() === "hosted_redirect"
+          ? "hosted_redirect"
+          : "channel_select",
+      platformDirectEnabled: toBool(
+        payments.platformDirectEnabled,
+        DEFAULT_PUBLIC_STORE_SETTINGS.payments.platformDirectEnabled
+      ),
+      platformDirectUniqueCodeEnabled: toBool(
+        payments.platformDirectUniqueCodeEnabled,
+        DEFAULT_PUBLIC_STORE_SETTINGS.payments.platformDirectUniqueCodeEnabled
+      ),
+      platformDirectChannels: Array.isArray(payments.platformDirectChannels)
+        ? payments.platformDirectChannels
+            .filter((channel) => isPlainObject(channel))
+            .map((channel) => ({
+              ...channel,
+              id: toText(channel.id, ""),
+              type: toText(channel.type, "").toUpperCase(),
+              code: toText(channel.code, ""),
+              label: toText(channel.label, ""),
+            }))
+            .filter((channel) => channel.id && channel.label)
+        : [],
       stripeKey: toText(payments.stripeKey, ""),
       razorPayKeyId: toText(payments.razorPayKeyId, ""),
       methods: Array.isArray(payments.methods)
@@ -207,9 +255,11 @@ export default function StoreLayout() {
   const storeSettingsQuery = useQuery({
     queryKey: ["store-settings", "public"],
     queryFn: getStoreSettings,
-    staleTime: 60_000,
+    staleTime: 10_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     retry: 1,
-    initialData: () => getCachedStoreSettings(),
+    placeholderData: () => getCachedStoreSettings(),
   });
   const { i18n } = useTranslation();
   const isIndo = i18n.language === "id" || i18n.language === "id-ID" || i18n.language?.startsWith("id") || (typeof window !== "undefined" && localStorage.getItem("store_language") === "Indonesia");
@@ -233,14 +283,14 @@ export default function StoreLayout() {
   });
 
   useEffect(() => {
-    if (storeSettingsQuery.data) {
+    if (storeSettingsQuery.data && !storeSettingsQuery.isPlaceholderData) {
       setCachedStoreSettings(storeSettingsQuery.data);
       const liveBranding = storeSettingsQuery.data?.data?.storeSettings?.branding;
       if (liveBranding) {
         setCachedStoreBranding(liveBranding);
       }
     }
-  }, [storeSettingsQuery.data]);
+  }, [storeSettingsQuery.data, storeSettingsQuery.isPlaceholderData]);
 
   useEffect(() => {
     if (homeCustomizationQuery.data && typeof window !== "undefined") {

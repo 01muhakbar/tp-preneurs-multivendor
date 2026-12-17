@@ -1384,6 +1384,12 @@ export default function CheckoutPage() {
   const { user, isLoading: isAuthLoading } = useAuth() || {};
   const queryClient = useQueryClient();
 
+  useEffect(() => {
+    queryClient.invalidateQueries({ queryKey: ["store-settings", "public"] });
+    queryClient.invalidateQueries({ queryKey: ["ipaymu-payment-channels"] });
+    queryClient.invalidateQueries({ queryKey: ["direct-pay-channels"] });
+  }, [queryClient]);
+
   const resolveHasAuthHint = () => {
     try {
       return (

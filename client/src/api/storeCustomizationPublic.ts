@@ -70,7 +70,9 @@ export const getStoreMicrositeRichAboutBySlug = async (
 };
 
 export const getStoreSettings = async () => {
-  const { data } = await api.get<StoreSettingsResponse>("/store/settings");
+  const { data } = await api.get<StoreSettingsResponse>("/store/settings", {
+    headers: { "Cache-Control": "no-cache" },
+  });
   return data;
 };
 

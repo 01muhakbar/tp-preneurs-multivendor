@@ -367,10 +367,27 @@ export type StoreMicrositeRichAboutResponse = {
 
 export type PublicStoreSettings = {
   payments: {
+    gatewayRoutingMode?: string;
+    primaryGateway?: string;
     cashOnDeliveryEnabled: boolean;
+    manualTransferEnabled?: boolean;
     stripeEnabled: boolean;
     razorPayEnabled: boolean;
     duitkuEnabled?: boolean;
+    ipaymuEnabled?: boolean;
+    ipaymuCheckoutMode?: "channel_select" | "hosted_redirect" | string;
+    platformDirectEnabled?: boolean;
+    platformDirectUniqueCodeEnabled?: boolean;
+    platformDirectChannels?: Array<{
+      id: string;
+      type: string;
+      code: string;
+      label: string;
+      merchantName?: string;
+      accountName?: string;
+      accountNumberMasked?: string;
+      instructionText?: string;
+    }>;
     stripeKey: string;
     razorPayKeyId?: string;
     methods?: Array<{

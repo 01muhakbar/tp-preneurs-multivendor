@@ -72,6 +72,15 @@ export const setCachedStoreSettings = (settings) => {
   }
 };
 
+export const clearCachedStoreSettings = () => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORE_SETTINGS_CACHE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+};
+
 export const DEFAULT_BRANDING_LOGOS = {
   client: CANONICAL_CLIENT_LOGO_URL,
   admin: createSquareFallbackLogo("Admin Workspace logo"),

@@ -6,6 +6,11 @@ router.get("/", async (_req, res, next) => {
         await ensureSettingsTable();
         const persisted = await getPersistedStoreSettings();
         const contract = buildStoreSettingsContracts(persisted);
+        res.set({
+            "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+            Pragma: "no-cache",
+            Expires: "0",
+        });
         return res.json({
             success: true,
             data: {
