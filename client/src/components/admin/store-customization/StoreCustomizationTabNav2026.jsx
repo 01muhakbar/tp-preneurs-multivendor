@@ -21,7 +21,7 @@ export const STORE_CUSTOMIZATION_TAB_ITEMS = [
   { key: "shop", label: "Shop Page", labelId: "Halaman Toko", icon: Store },
   { key: "productSlugPage", label: "Product Slug Page", labelId: "Halaman Detail Produk", icon: Package },
   { key: "aboutUs", label: "About Us", labelId: "Tentang Kami", icon: BadgeCheck },
-  { key: "privacyPolicyTerms", label: "Privacy & T&C", labelId: "Privasi & Syarat Ketentuan", icon: ShieldCheck },
+  { key: "privacyPolicyTerms", label: "Policies & Legal", labelId: "Kebijakan, Refund & S&K", icon: ShieldCheck },
   { key: "faqs", label: "FAQs", labelId: "Tanya Jawab (FAQ)", icon: CircleHelp },
   { key: "offers", label: "Offers", labelId: "Penawaran Khusus", icon: Gift },
   { key: "contactUs", label: "Contact", labelId: "Kontak Bantuan", icon: ShoppingBag },
@@ -43,7 +43,7 @@ const isTabActive = (tabKey, currentActive) => {
   if (tabKey === "shop" && (clean === "shop-settings" || clean === "shop-setting" || clean === "store")) return true;
   if (tabKey === "productSlugPage" && (clean === "single-setting" || clean === "single" || clean === "single-settings" || clean === "product-slug")) return true;
   if (tabKey === "aboutUs" && (clean === "about-us-setting" || clean === "about-us" || clean === "about" || clean === "aboutus")) return true;
-  if (tabKey === "privacyPolicyTerms" && (clean === "privacy-setting" || clean === "privacy" || clean === "privacy-policy" || clean === "terms")) return true;
+  if (tabKey === "privacyPolicyTerms" && (clean === "privacy-setting" || clean === "privacy" || clean === "privacy-policy" || clean === "terms" || clean === "refund" || clean === "refund-policy" || clean === "kebijakan-refund")) return true;
   if (tabKey === "faqs" && (clean === "faq-setting" || clean === "faq" || clean === "faqs-setting" || clean === "faq-settings")) return true;
   if (tabKey === "offers" && (clean === "offers-setting" || clean === "offer" || clean === "offers-settings" || clean === "promotions")) return true;
   if (tabKey === "contactUs" && (clean === "contact-us-setting" || clean === "contact-us" || clean === "contact" || clean === "contactus")) return true;

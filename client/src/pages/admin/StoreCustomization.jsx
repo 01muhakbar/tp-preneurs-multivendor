@@ -129,6 +129,11 @@ const TAB_ALIASES_MAP = {
   "terms": "privacyPolicyTerms",
   "terms-and-conditions": "privacyPolicyTerms",
   "privacy-terms": "privacyPolicyTerms",
+  "refund": "privacyPolicyTerms",
+  "refund-policy": "privacyPolicyTerms",
+  "refundpolicy": "privacyPolicyTerms",
+  "refund-setting": "privacyPolicyTerms",
+  "kebijakan-refund": "privacyPolicyTerms",
   // faqs
   "faqs": "faqs",
   "faq": "faqs",
@@ -425,10 +430,12 @@ const getAboutUsMemberImageFieldKey = (memberIndex) => `teamMemberImage-${member
 const POLICY_IMAGE_FIELD_KEYS = {
   privacyPolicyBackground: "privacyPolicyBackground",
   termsAndConditionsBackground: "termsAndConditionsBackground",
+  refundPolicyBackground: "refundPolicyBackground",
 };
 const POLICY_FIELD_KEY_BY_IMAGE_FIELD = {
   [POLICY_IMAGE_FIELD_KEYS.privacyPolicyBackground]: "privacyPolicy",
   [POLICY_IMAGE_FIELD_KEYS.termsAndConditionsBackground]: "termsAndConditions",
+  [POLICY_IMAGE_FIELD_KEYS.refundPolicyBackground]: "refundPolicy",
 };
 const FAQS_IMAGE_FIELD_KEYS = {
   pageHeaderBackground: "pageHeaderBackground",
@@ -441,49 +448,91 @@ const CONTACT_US_IMAGE_FIELD_KEYS = {
   pageHeaderBackground: "pageHeaderBackground",
   middleLeftColumnImage: "middleLeftColumnImage",
 };
-const DEFAULT_FAQS_ITEMS = [
+const DEFAULT_FAQS_ITEMS_EN = [
   {
-    title: "How does the KachaBazar work?",
+    title: "How do I purchase products on TP Preneurs?",
     description:
-      "KachaBazar lets customers browse daily essentials, add products to cart, and complete orders with a straightforward checkout flow.",
+      "Browse our catalog, select the educational tools, digital modules, or creative campus products you need, add them to your cart, and complete checkout using our official payment channels.",
   },
   {
-    title: "Can I cancel my subscription anytime?",
+    title: "What payment methods are supported?",
     description:
-      "Yes. You can cancel or update your subscription preferences at any time from your account settings.",
+      "TP Preneurs supports Virtual Accounts (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB), QRIS instant payments (GoPay, OVO, ShopeePay, DANA), e-wallets, and retail outlets through our integrated payment gateway.",
   },
   {
-    title: "Whice payment method you should accept?",
+    title: "How can I track my shipment status?",
     description:
-      "We currently support the configured payment methods available in your region and account setup.",
+      "You can monitor live order milestones and courier tracking numbers directly from the My Orders menu in your customer account dashboard or via the Track Order page.",
   },
   {
-    title: "Can I cancel my subscription anytime?",
+    title: "Can I cancel my order after payment?",
     description:
-      "Yes. Subscription changes take effect according to your active billing cycle and selected plan.",
+      "Order cancellations can be requested before the seller processes or ships the package. Approved cancellations before dispatch are eligible for a full refund in accordance with our Refund Policy.",
   },
   {
-    title: "What is KachaBazar EC2 auto scaling?",
+    title: "How do I register as an Edupreneur seller on TP Preneurs?",
     description:
-      "It is a scaling strategy that helps application resources handle traffic spikes while keeping performance stable.",
+      "Register an account, submit a store onboarding application with your identity/campus credentials and payout details, and our verification team will review your merchant store.",
   },
   {
-    title: "What are the benefits of using KachaBazar affiliate?",
+    title: "Are digital learning resources available for instant download?",
     description:
-      "Affiliate usage can help expand reach, improve campaign tracking, and increase customer acquisition efficiency.",
+      "Yes. Once your payment is verified by the system, download links and access to digital modules or e-books unlock automatically on your order detail page.",
   },
   {
-    title: "What is a affiliates product configuration?",
+    title: "What is the return or refund policy for damaged or incorrect goods?",
     description:
-      "It is a setup that maps products, commissions, and campaign rules for partner-driven referrals.",
+      "You may submit a replacement or refund claim within 48 hours of delivery by providing an uninterrupted unboxing video and order invoice. Approved refunds are processed within 3–7 business days.",
   },
   {
-    title:
-      "What is fleet management and how is it different from dynamic scaling?",
+    title: "How can I contact TP Preneurs customer support?",
     description:
-      "Fleet management focuses on maintaining and scheduling infrastructure capacity, while dynamic scaling adjusts resources automatically based on load.",
+      "Reach out through our official WhatsApp (+62 821-8866-824), email us at tppreneurs@gmail.com, or submit a message on our Contact Us page.",
   },
 ];
+const DEFAULT_FAQS_ITEMS_ID = [
+  {
+    title: "Bagaimana cara berbelanja produk di TP Preneurs?",
+    description:
+      "Anda dapat menjelajahi katalog produk, memilih produk fisik atau media pembelajaran yang diinginkan, menambahkannya ke keranjang belanja, lalu menyelesaikan checkout dengan metode pembayaran resmi yang tersedia.",
+  },
+  {
+    title: "Metode pembayaran apa saja yang didukung?",
+    description:
+      "TP Preneurs mendukung pembayaran melalui Transfer Bank Virtual Account (BCA, Mandiri, BNI, BRI, BSI, Permata, CIMB), QRIS (ShopeePay, GoPay, OVO, DANA), e-wallet, dan gerai retail melalui payment gateway resmi yang terintegrasi.",
+  },
+  {
+    title: "Bagaimana cara melacak pengiriman pesanan saya?",
+    description:
+      "Anda dapat memantau status pesanan dan nomor resi pengiriman kurir secara langsung melalui menu Pesanan Saya di dasbor akun pelanggan atau halaman Lacak Pesanan.",
+  },
+  {
+    title: "Apakah saya bisa membatalkan pesanan yang sudah dibayar?",
+    description:
+      "Pembatalan dapat diajukan sebelum pesanan diproses atau dikirim oleh penjual (merchant). Pembatalan yang disetujui sebelum pengiriman berhak atas pengembalian dana sesuai Kebijakan Refund kami.",
+  },
+  {
+    title: "Bagaimana cara mendaftar sebagai penjual (Edupreneur) di TP Preneurs?",
+    description:
+      "Daftar akun di TP Preneurs, lengkapi formulir pengajuan toko beserta data verifikasi identitas/kampus dan rekening pencairan, lalu tunggu proses persetujuan tim admin.",
+  },
+  {
+    title: "Apakah produk digital (e-book, modul, video tutorial) dapat langsung diunduh?",
+    description:
+      "Ya. Setelah pembayaran terverifikasi oleh sistem, tautan unduhan produk digital akan otomatis aktif dan dapat diakses di halaman rincian pesanan akun Anda.",
+  },
+  {
+    title: "Bagaimana jika produk fisik yang diterima rusak atau tidak sesuai?",
+    description:
+      "Anda dapat mengajukan klaim penggantian atau pengembalian dana (refund) maksimal 2x24 jam sejak paket diterima dengan melampirkan bukti video unboxing utuh tanpa jeda. Dana refund yang disetujui diproses dalam 3–7 hari kerja.",
+  },
+  {
+    title: "Bagaimana cara menghubungi pusat bantuan pelanggan TP Preneurs?",
+    description:
+      "Anda dapat menghubungi tim layanan pelanggan kami melalui WhatsApp resmi (+62 821-8866-824), email tppreneurs@gmail.com, atau formulir pesan pada halaman Kontak Kami.",
+  },
+];
+const DEFAULT_FAQS_ITEMS = DEFAULT_FAQS_ITEMS_EN;
 const DEFAULT_PRIVACY_POLICY_HTML_EN = [
   "<h2>TP Preneurs Privacy Policy</h2>",
   "<p>Welcome to TP Preneurs (<strong>tppreneurs.com</strong>). We are committed to protecting the privacy of our academic community, student edupreneurs, and buyers in compliance with Law of the Republic of Indonesia No. 27 of 2022 on Personal Data Protection (UU PDP).</p>",
@@ -551,6 +600,72 @@ const DEFAULT_TERMS_AND_CONDITIONS_HTML_ID = [
 ].join("");
 
 const DEFAULT_TERMS_AND_CONDITIONS_HTML = DEFAULT_TERMS_AND_CONDITIONS_HTML_EN;
+
+const DEFAULT_REFUND_POLICY_HTML_EN = [
+  "<h2>TP Preneurs Refund & Return Policy</h2>",
+  "<p>At <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>), we strive to ensure every transaction across our campus multi-vendor marketplace is safe, transparent, and satisfactory. This Refund & Return Policy outlines the eligibility, procedures, and timelines for order cancellations, product returns, and fund refunds.</p>",
+  "<h3>1. Order Cancellation Before Shipment</h3>",
+  "<ol>",
+  "<li>Buyers may request an order cancellation before the seller processes, packs, or hands over the parcel to the logistics carrier.</li>",
+  "<li>If payment has already been verified through our official payment gateway (such as iPaymu Virtual Account, QRIS, E-Wallet, or Retail Outlet), approved cancellations before dispatch are eligible for a <strong>100% refund</strong> of the paid order total.</li>",
+  "</ol>",
+  "<h3>2. Return & Refund Eligibility for Physical Products</h3>",
+  "<p>Buyers may submit a return or refund claim within <strong>2x24 hours (48 hours)</strong> after the shipment status is marked as delivered by the courier if any of the following occurs:</p>",
+  "<ul>",
+  "<li>The product received is damaged, defective, or broken upon arrival.</li>",
+  "<li>The product delivered does not match the ordered item, variant, size, or quantity.</li>",
+  "<li>The package is lost in transit or never delivered within the courier's maximum SLA window.</li>",
+  "</ul>",
+  "<h3>3. Mandatory Evidence & Verification</h3>",
+  "<ol>",
+  "<li>Claims for damaged, incomplete, or incorrect physical items must include an <strong>uninterrupted unboxing video</strong> clearly showing the shipping label before the package is opened, along with clear product photos.</li>",
+  "<li>Claims are submitted via the <strong>My Orders</strong> dashboard or by contacting TP Preneurs Customer Support with the Invoice Number and supporting proof.</li>",
+  "<li>Our dispute resolution team reviews submitted evidence together with the seller within <strong>1–3 business days</strong>.</li>",
+  "</ol>",
+  "<h3>4. Digital Products & Learning Modules</h3>",
+  "<p>Digital products (e-books, learning modules, templates, licensed creative assets) are generally <strong>non-refundable</strong> once download access or license keys have been unlocked, except in verified cases of corrupted/inaccessible files or duplicate payment charges.</p>",
+  "<h3>5. Refund Method & Processing Timeline</h3>",
+  "<ol>",
+  "<li>Once a refund claim is approved (and returned goods are received by the seller, if applicable), refunds are processed within <strong>3–7 business days</strong>.</li>",
+  "<li>Refunds are disbursed back to the buyer's original payment method or verified bank account/e-wallet under the buyer's name.</li>",
+  "<li>Return shipping costs for seller error or defective items are borne by the seller/platform; non-defect returns (if mutually agreed) are borne by the buyer.</li>",
+  "</ol>",
+  "<h3>6. Contact for Refund Assistance</h3>",
+  "<p>Need help with an order cancellation, return, or refund? Contact our support desk at <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> / <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> or WhatsApp <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+].join("");
+
+const DEFAULT_REFUND_POLICY_HTML_ID = [
+  "<h2>Kebijakan Pengembalian Dana (Refund) & Retur TP Preneurs</h2>",
+  "<p>Di <strong>TP Preneurs</strong> (<strong>tppreneurs.com</strong>), kami berkomitmen menjaga kenyamanan, transparansi, dan keamanan setiap transaksi di marketplace multi-vendor kampus kami. Kebijakan Pengembalian Dana (Refund) & Retur ini mengatur syarat, tata cara pengajuan, serta estimasi waktu pemrosesan pembatalan, retur produk, dan pengembalian dana.</p>",
+  "<h3>1. Pembatalan Pesanan Sebelum Pengiriman</h3>",
+  "<ol>",
+  "<li>Pembeli dapat mengajukan pembatalan pesanan selama penjual belum memproses, mengemas, atau menyerahkan paket ke jasa ekspedisi.</li>",
+  "<li>Apabila pembayaran telah terverifikasi melalui saluran pembayaran resmi (termasuk payment gateway iPaymu melalui Virtual Account, QRIS, E-Wallet, atau Gerai Retail), pembatalan yang disetujui sebelum pengiriman berhak atas <strong>pengembalian dana penuh (100%)</strong>.</li>",
+  "</ol>",
+  "<h3>2. Syarat Retur & Pengembalian Dana Produk Fisik</h3>",
+  "<p>Pembeli dapat mengajukan klaim retur atau refund maksimal <strong>2x24 jam (48 jam)</strong> sejak paket dinyatakan diterima oleh kurir apabila memenuhi salah satu kondisi berikut:</p>",
+  "<ul>",
+  "<li>Produk diterima dalam kondisi rusak, cacat produksi, atau pecah saat pengiriman.</li>",
+  "<li>Produk yang diterima tidak sesuai dengan deskripsi, varian, ukuran, atau jumlah pesanan.</li>",
+  "<li>Paket dinyatakan hilang oleh pihak ekspedisi atau melewati batas waktu pengiriman maksimal tanpa kejelasan.</li>",
+  "</ul>",
+  "<h3>3. Bukti Wajib & Prosedur Pengajuan</h3>",
+  "<ol>",
+  "<li>Pengajuan klaim produk fisik wajib melampirkan <strong>rekaman video unboxing utuh tanpa jeda</strong> mulai dari label resi terlihat jelas sebelum paket dibuka hingga kondisi barang diperlihatkan, disertai foto pendukung.</li>",
+  "<li>Pengajuan dilakukan melalui menu <strong>Pesanan Saya</strong> di akun pembeli atau menghubungi Layanan Bantuan TP Preneurs dengan menyertakan Nomor Invoice dan bukti pendukung.</li>",
+  "<li>Tim mediasi sengketa TP Preneurs akan memverifikasi laporan bersama penjual dalam waktu <strong>1–3 hari kerja</strong>.</li>",
+  "</ol>",
+  "<h3>4. Ketentuan Produk Digital & Modul Pembelajaran</h3>",
+  "<p>Produk digital (e-book, modul belajar, template, aset kreatif terlisensi) pada dasarnya <strong>tidak dapat dibatalkan atau direfund</strong> setelah tautan unduh atau akses lisensi terbuka, kecuali terdapat kerusakan file yang tidak dapat diperbaiki oleh penjual atau terjadi pembayaran ganda (double charge) yang terverifikasi.</p>",
+  "<h3>5. Metode & Estimasi Waktu Pengembalian Dana</h3>",
+  "<ol>",
+  "<li>Setelah klaim refund disetujui (dan barang retur diterima kembali oleh penjual jika diperlukan), pengembalian dana diproses dalam waktu <strong>3–7 hari kerja</strong>.</li>",
+  "<li>Dana dikembalikan ke metode pembayaran awal pembeli atau melalui transfer ke rekening bank/e-wallet terverifikasi atas nama pembeli.</li>",
+  "<li>Biaya ongkos kirim retur akibat kesalahan penjual atau cacat produk ditanggung oleh penjual/platform.</li>",
+  "</ol>",
+  "<h3>6. Kontak Bantuan Pengembalian Dana</h3>",
+  "<p>Untuk bantuan pembatalan, retur, atau pelacakan status refund, silakan hubungi tim kami melalui email <a href=\"mailto:tppreneurs@gmail.com\">tppreneurs@gmail.com</a> / <a href=\"mailto:support@tppreneurs.com\">support@tppreneurs.com</a> atau WhatsApp resmi <a href=\"https://wa.me/628218866824\" target=\"_blank\" rel=\"noreferrer\">+62 821-8866-824</a>.</p>",
+].join("");
 
 const PROMO_BILINGUAL_MAP = {
   subtitle: {
@@ -1165,11 +1280,17 @@ const getDefaultCustomization = (targetLang = "en") => {
     pageTitle: isIndo ? "Syarat & Ketentuan" : "Terms & Conditions",
     pageTextHtml: isIndo ? DEFAULT_TERMS_AND_CONDITIONS_HTML_ID : DEFAULT_TERMS_AND_CONDITIONS_HTML_EN,
   },
+  refundPolicy: {
+    enabled: true,
+    pageHeaderBackgroundDataUrl: "",
+    pageTitle: isIndo ? "Kebijakan Refund" : "Refund Policy",
+    pageTextHtml: isIndo ? DEFAULT_REFUND_POLICY_HTML_ID : DEFAULT_REFUND_POLICY_HTML_EN,
+  },
   faqs: {
     pageHeader: {
       enabled: true,
       backgroundImageDataUrl: "",
-      pageTitle: "FAQs",
+      pageTitle: isIndo ? "Tanya Jawab (FAQ)" : "FAQs",
     },
     leftColumn: {
       enabled: true,
@@ -1177,7 +1298,7 @@ const getDefaultCustomization = (targetLang = "en") => {
     },
     content: {
       enabled: true,
-      items: DEFAULT_FAQS_ITEMS,
+      items: isIndo ? DEFAULT_FAQS_ITEMS_ID : DEFAULT_FAQS_ITEMS_EN,
     },
   },
   offers: {
@@ -1202,23 +1323,23 @@ const getDefaultCustomization = (targetLang = "en") => {
     pageHeader: {
       enabled: true,
       backgroundImageDataUrl: "",
-      pageTitle: "Contact Us",
+      pageTitle: isIndo ? "Hubungi Kami" : "Contact Us",
     },
     emailBox: {
       enabled: true,
-      title: "Email",
-      email: "support@tppreneurs.com",
-      text: "Respon cepat 1x24 jam",
+      title: isIndo ? "Email Kami" : "Email Us",
+      email: "tppreneurs@gmail.com",
+      text: isIndo ? "Respon cepat 1x24 jam" : "Fast response within 24h",
     },
     callBox: {
       enabled: true,
-      title: "Telepon",
-      phone: "+62 811-444-2026",
-      text: "Senin - Jumat, 09:00 - 17:00 WITA",
+      title: isIndo ? "Telepon & WhatsApp" : "Phone & WhatsApp",
+      phone: "+62 821-8866-824",
+      text: isIndo ? "Senin - Jumat, 09:00 - 17:00 WITA" : "Mon - Fri, 09:00 - 17:00 WITA",
     },
     addressBox: {
       enabled: true,
-      title: "Lokasi",
+      title: isIndo ? "Alamat Operasional" : "Office Address",
       address: "Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222",
     },
     middleLeftColumn: {
@@ -1227,8 +1348,10 @@ const getDefaultCustomization = (targetLang = "en") => {
     },
     contactForm: {
       enabled: true,
-      title: "Kirim Pesan",
-      description: "Silakan kirimkan pertanyaan atau pesan Anda kepada kami.",
+      title: isIndo ? "Kirim Pesan" : "Send Us a Message",
+      description: isIndo
+        ? "Ada pertanyaan atau butuh bantuan? Kirimkan pesan Anda kepada tim kami."
+        : "Have questions or need assistance? Send us a message and our team will get back to you shortly.",
     },
   },
   checkout: {
@@ -2761,6 +2884,9 @@ const normalizeCustomizationPayload = (raw, targetLang = "en") => {
   const termsAndConditionsSource = isPlainObject(source.termsAndConditions)
     ? source.termsAndConditions
     : {};
+  const refundPolicySource = isPlainObject(source.refundPolicy)
+    ? source.refundPolicy
+    : {};
   const faqsSource = isPlainObject(source.faqs)
     ? source.faqs
     : isPlainObject(source.faqPage)
@@ -2920,6 +3046,7 @@ const normalizeCustomizationPayload = (raw, targetLang = "en") => {
   const defaultsAboutUs = defaults.aboutUs;
   const defaultsPrivacyPolicy = defaults.privacyPolicy;
   const defaultsTermsAndConditions = defaults.termsAndConditions;
+  const defaultsRefundPolicy = defaults.refundPolicy;
   const defaultsFaqs = defaults.faqs;
   const defaultsOffers = defaults.offers;
   const defaultsContactUs = defaults.contactUs;
@@ -3581,6 +3708,7 @@ const normalizeCustomizationPayload = (raw, targetLang = "en") => {
       termsAndConditionsSource,
       defaultsTermsAndConditions
     ),
+    refundPolicy: normalizePolicyPage(refundPolicySource, defaultsRefundPolicy),
     faqs: normalizeFaqs(faqsSource, defaultsFaqs),
     offers: normalizeOffers(offersSource, defaultsOffers),
     contactUs: normalizeContactUs(contactUsSource, defaultsContactUs),
@@ -3962,10 +4090,15 @@ export default function StoreCustomizationPage() {
   const [termsAndConditionsState, setTermsAndConditionsState] = useState(
     () => getDefaultCustomization(getStoredAdminLanguageIso()).termsAndConditions
   );
-  const [faqsState, setFaqsState] = useState(() => getDefaultCustomization().faqs);
+  const [refundPolicyState, setRefundPolicyState] = useState(
+    () => getDefaultCustomization(getStoredAdminLanguageIso()).refundPolicy
+  );
+  const [faqsState, setFaqsState] = useState(
+    () => getDefaultCustomization(getStoredAdminLanguageIso()).faqs
+  );
   const [offersState, setOffersState] = useState(() => getDefaultCustomization().offers);
   const [contactUsState, setContactUsState] = useState(
-    () => getDefaultCustomization().contactUs
+    () => getDefaultCustomization(getStoredAdminLanguageIso()).contactUs
   );
   const [shoppingCartState, setShoppingCartState] = useState(
     () => getDefaultCustomization().shoppingCart
@@ -4159,13 +4292,18 @@ export default function StoreCustomizationPage() {
     };
   }, [lang]);
 
+  const prevI18nLangRef = useRef(
+    String(i18n?.language || "").trim().toLowerCase().startsWith("id") ? "id" : "en"
+  );
+
   useEffect(() => {
     const currentIso = String(i18n?.language || "").trim().toLowerCase();
     const targetLang = currentIso === "id" || currentIso.startsWith("id") ? "id" : "en";
-    if (targetLang && targetLang !== lang) {
+    if (targetLang !== prevI18nLangRef.current) {
+      prevI18nLangRef.current = targetLang;
       setLang(targetLang);
     }
-  }, [i18n?.language, lang]);
+  }, [i18n?.language]);
 
   const customizationQuery = useQuery({
     queryKey: ["admin-store-customization", lang],
@@ -4192,6 +4330,7 @@ export default function StoreCustomizationPage() {
     setAboutUsState(normalized.aboutUs);
     setPrivacyPolicyState(normalized.privacyPolicy);
     setTermsAndConditionsState(normalized.termsAndConditions);
+    setRefundPolicyState(normalized.refundPolicy);
     setFaqsState(normalized.faqs);
     setOffersState(normalized.offers);
     setContactUsState(normalized.contactUs);
@@ -4277,6 +4416,7 @@ export default function StoreCustomizationPage() {
       setAboutUsState(normalized.aboutUs);
       setPrivacyPolicyState(normalized.privacyPolicy);
       setTermsAndConditionsState(normalized.termsAndConditions);
+      setRefundPolicyState(normalized.refundPolicy);
       setFaqsState(normalized.faqs);
       setOffersState(normalized.offers);
       setContactUsState(normalized.contactUs);
@@ -4737,6 +4877,22 @@ export default function StoreCustomizationPage() {
           getDefaultCustomization(lang).termsAndConditions.pageTextHtml
         ),
       },
+      refundPolicy: {
+        ...currentCustomization.refundPolicy,
+        ...refundPolicyState,
+        enabled: Boolean(refundPolicyState?.enabled),
+        pageHeaderBackgroundDataUrl: toText(
+          refundPolicyState?.pageHeaderBackgroundDataUrl
+        ),
+        pageTitle: toText(
+          refundPolicyState?.pageTitle,
+          getDefaultCustomization(lang).refundPolicy.pageTitle
+        ),
+        pageTextHtml: toText(
+          refundPolicyState?.pageTextHtml,
+          getDefaultCustomization(lang).refundPolicy.pageTextHtml
+        ),
+      },
       faqs: {
         ...currentCustomization.faqs,
         ...faqsState,
@@ -4761,7 +4917,7 @@ export default function StoreCustomizationPage() {
           enabled: Boolean(faqsState?.content?.enabled),
           items: normalizeFaqItems(
             faqsState?.content?.items,
-            getDefaultCustomization().faqs.content.items
+            getDefaultCustomization(lang).faqs.content.items
           ).map((item) => ({
             title: toText(item?.title),
             description: toText(item?.description),
@@ -5207,9 +5363,14 @@ export default function StoreCustomizationPage() {
     );
     setPrivacyPolicyState(currentCustomization.privacyPolicy);
     setTermsAndConditionsState(currentCustomization.termsAndConditions);
+    setRefundPolicyState(currentCustomization.refundPolicy);
+    setFaqsState(currentCustomization.faqs);
+    setContactUsState(currentCustomization.contactUs);
     setNotice({
       type: "success",
-      message: isIndo ? "Draf Kebijakan Privasi & Syarat Ketentuan berhasil diatur ulang." : "Privacy Policy & Terms draft reset.",
+      message: isIndo
+        ? "Draf Kebijakan Privasi, Syarat & Ketentuan, Refund, FAQ, & Kontak berhasil diatur ulang."
+        : "Privacy, Terms, Refund, FAQ & Contact draft reset.",
     });
   };
 
@@ -6174,6 +6335,12 @@ export default function StoreCustomizationPage() {
       );
       return;
     }
+    if (policyKey === "refundPolicy") {
+      setRefundPolicyState((prev) =>
+        updater(prev || getDefaultCustomization(lang).refundPolicy)
+      );
+      return;
+    }
     setPrivacyPolicyState((prev) =>
       updater(prev || getDefaultCustomization(lang).privacyPolicy)
     );
@@ -6888,7 +7055,25 @@ export default function StoreCustomizationPage() {
       termsAndConditionsDefaults.pageTextHtml
     ),
   };
-  const faqsDefaults = getDefaultCustomization().faqs;
+  const refundPolicyDefaults = getDefaultCustomization(lang).refundPolicy;
+  const refundPolicy = {
+    ...refundPolicyDefaults,
+    ...(refundPolicyState || {}),
+    enabled: Boolean(refundPolicyState?.enabled),
+    pageHeaderBackgroundDataUrl: toText(
+      refundPolicyState?.pageHeaderBackgroundDataUrl,
+      ""
+    ),
+    pageTitle: toText(
+      refundPolicyState?.pageTitle,
+      refundPolicyDefaults.pageTitle
+    ),
+    pageTextHtml: toText(
+      refundPolicyState?.pageTextHtml,
+      refundPolicyDefaults.pageTextHtml
+    ),
+  };
+  const faqsDefaults = getDefaultCustomization(lang).faqs;
   const faqs = {
     ...faqsDefaults,
     ...(faqsState || {}),
@@ -6942,7 +7127,7 @@ export default function StoreCustomizationPage() {
       description: toText(offersState?.dealsSection?.description, offersDefaults.dealsSection.description),
     },
   };
-  const contactUsDefaults = getDefaultCustomization().contactUs;
+  const contactUsDefaults = getDefaultCustomization(lang).contactUs;
   const contactUs = {
     ...contactUsDefaults,
     ...(contactUsState || {}),
@@ -7769,6 +7954,11 @@ export default function StoreCustomizationPage() {
         <StoreCustomizationPrivacyTermsSettings2026
           privacyPolicy={privacyPolicy}
           termsAndConditions={termsAndConditions}
+          refundPolicy={refundPolicy}
+          faqs={faqs}
+          onChangeFaqs={setFaqsState}
+          contactUs={contactUs}
+          onChangeContactUs={setContactUsState}
           activeTab={activeTab}
           onTabChange={onSelectTab}
           onChangePolicy={onChangePolicyField}

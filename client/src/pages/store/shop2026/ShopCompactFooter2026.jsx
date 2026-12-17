@@ -9,7 +9,7 @@ const linkGroups = [
   },
   {
     title: "Company",
-    links: [["About Us", "/about-us"], ["Contact Us", "/contact-us"]],
+    links: [["About Us", "/about-us"], ["FAQ", "/faq"], ["Contact Us", "/contact-us"]],
   },
   {
     title: "My Account",
@@ -65,8 +65,11 @@ export default function ShopCompactFooter2026({ footerConfig, brandingLogoUrl, b
       <div className="tp-shop-footer__bottom">
         <p>© 2026 TP Preneurs. All rights reserved.</p>
         <nav aria-label="Legal links">
+          <Link to="/faq">FAQ</Link>
+          <Link to="/refund-policy">Refund Policy</Link>
           <Link to="/privacy-policy">Privacy Policy</Link>
           <Link to="/terms-and-conditions">Terms & Conditions</Link>
+          <Link to="/contact-us">Contact Us</Link>
         </nav>
       </div>
     </footer>

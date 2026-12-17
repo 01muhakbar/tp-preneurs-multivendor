@@ -19,6 +19,7 @@
     "seed:categories-demo": "tsx src/scripts/seedCategoriesDemo.ts",
     "seed:analytics": "tsx src/scripts/seedAnalyticsDemo.ts",
     "seed:customers": "tsx src/scripts/seedCustomers.ts",
+    "seed:ipaymu-demo": "tsx src/scripts/seedIpaymuDemoAccount.ts",
     "reviews:clean-images": "tsx src/scripts/cleanBrokenReviewImages.ts",
     "reviews:clean-images:dry": "tsx src/scripts/cleanBrokenReviewImages.ts --dry-run",
     "seller:backfill-owner-members": "tsx src/scripts/backfillStoreOwnerMembers.ts",

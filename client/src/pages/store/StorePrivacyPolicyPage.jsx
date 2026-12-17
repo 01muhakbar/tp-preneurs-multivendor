@@ -1,13 +1,29 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ShieldCheck, ChevronRight, Clock, HelpCircle, Mail, MessageCircle } from "lucide-react";
+import { ShieldCheck, ChevronRight, Clock, HelpCircle, Mail, MessageCircle, CircleHelp, RotateCcw, FileText, PhoneCall } from "lucide-react";
 import { getStoreCustomization } from "../../api/public/storeCustomizationPublic.ts";
 import { UiEmptyState, UiErrorState } from "../../components/primitives/state/index.js";
 import { autoDetectAndParseHtml } from "../../utils/autoDetectAndParseHtml.js";
 
 const DEFAULT_LANG = "en";
+
+const getStoreLang = (i18n) => {
+  const activeLanguage = String(i18n?.resolvedLanguage || i18n?.language || "").toLowerCase();
+  const storedLanguage =
+    typeof window !== "undefined" ? String(localStorage.getItem("store_language") || "") : "";
+  const normalizedStored = storedLanguage.toLowerCase();
+  if (
+    activeLanguage.startsWith("id") ||
+    normalizedStored === "indonesia" ||
+    normalizedStored === "bahasa indonesia" ||
+    normalizedStored === "id"
+  ) {
+    return "id";
+  }
+  return "en";
+};
 
 // Official TP Preneurs Legal Templates
 const TP_TEMPLATES_PRIVACY = {
@@ -126,7 +142,21 @@ function PolicyPageSkeleton() {
 
 export default function StorePrivacyPolicyPage() {
   const { i18n } = useTranslation();
-  const lang = String(i18n?.language || DEFAULT_LANG).toLowerCase().startsWith("id") ? "id" : "en";
+  const [activeLang, setActiveLang] = useState(() => getStoreLang(i18n));
+
+  useEffect(() => {
+    const syncLang = () => setActiveLang(getStoreLang(i18n));
+    i18n?.on?.("languageChanged", syncLang);
+    window.addEventListener("storage", syncLang);
+    window.addEventListener("store_language_changed", syncLang);
+    return () => {
+      i18n?.off?.("languageChanged", syncLang);
+      window.removeEventListener("storage", syncLang);
+      window.removeEventListener("store_language_changed", syncLang);
+    };
+  }, [i18n]);
+
+  const lang = activeLang;
   const isId = lang === "id";
 
   const policyQuery = useQuery({
@@ -248,6 +278,41 @@ export default function StorePrivacyPolicyPage() {
             dangerouslySetInnerHTML={{ __html: safeHtml }}
           />
         </section>
+
+        {/* Related Policy Quick Links */}
+        <nav
+          aria-label={isId ? "Halaman Kebijakan Terkait" : "Related Policy Pages"}
+          className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+        >
+          <Link
+            to="/faq"
+            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <CircleHelp className="h-4 w-4 text-[#fe6f05]" />
+            <span>{isId ? "Tanya Jawab (FAQ)" : "FAQs"}</span>
+          </Link>
+          <Link
+            to="/refund-policy"
+            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <RotateCcw className="h-4 w-4 text-[#fe6f05]" />
+            <span>{isId ? "Kebijakan Refund" : "Refund Policy"}</span>
+          </Link>
+          <Link
+            to="/terms-and-conditions"
+            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <FileText className="h-4 w-4 text-[#fe6f05]" />
+            <span>{isId ? "Syarat & Ketentuan" : "Terms & Conditions"}</span>
+          </Link>
+          <Link
+            to="/contact-us"
+            className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-4 py-3 text-xs font-bold text-slate-700 shadow-sm transition hover:border-[#034c85]/40 hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
+          >
+            <PhoneCall className="h-4 w-4 text-[#fe6f05]" />
+            <span>{isId ? "Hubungi Kami" : "Contact Us"}</span>
+          </Link>
+        </nav>
 
         {/* Customer Support Direct Contact Card */}
         <aside className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-slate-100/70 p-5 dark:border-slate-800 dark:bg-slate-900/60">

@@ -35,6 +35,7 @@ const StorePrivacyPolicyPage = lazy(() => import("./pages/store/StorePrivacyPoli
 const StoreTermsAndConditionsPage = lazy(() =>
   import("./pages/store/StoreTermsAndConditionsPage.jsx")
 );
+const StoreRefundPolicyPage = lazy(() => import("./pages/store/StoreRefundPolicyPage.jsx"));
 const StoreFaqPage = lazy(() => import("./pages/store/StoreFaqPage.jsx"));
 const StoreMicrositePage = lazy(() => import("./pages/store/StoreMicrositePage.jsx"));
 const StoreMicrositeProductDetailPage = lazy(() =>
@@ -443,6 +444,7 @@ export default function App() {
             </Route>
             <Route path="about-us" element={<StoreAboutUsPage />} />
             <Route path="privacy-policy" element={<StorePrivacyPolicyPage />} />
+            <Route path="kebijakan-privasi" element={<StorePrivacyPolicyPage />} />
             <Route path="faq" element={<StoreFaqPage />} />
             <Route path="faqs" element={<StoreFaqPage />} />
             <Route path="terms" element={<StoreTermsAndConditionsPage />} />
@@ -450,10 +452,15 @@ export default function App() {
               path="terms-and-conditions"
               element={<StoreTermsAndConditionsPage />}
             />
+            <Route path="syarat-ketentuan" element={<StoreTermsAndConditionsPage />} />
+            <Route path="refund-policy" element={<StoreRefundPolicyPage />} />
+            <Route path="refund" element={<StoreRefundPolicyPage />} />
+            <Route path="kebijakan-refund" element={<StoreRefundPolicyPage />} />
             <Route path="contact-us" element={<StoreContactUsPage />} />
             <Route path="offers" element={<StoreOffersPage />} />
             <Route path="about" element={<Navigate to="/about-us" replace />} />
             <Route path="contact" element={<Navigate to="/contact-us" replace />} />
+            <Route path="kontak" element={<Navigate to="/contact-us" replace />} />
             <Route path="auth/login" element={<StoreLoginPage />} />
             <Route path="auth/register" element={<StoreRegisterPage />} />
             <Route path="auth/forgot-password" element={<StoreForgotPasswordPage />} />

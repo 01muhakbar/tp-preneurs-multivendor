@@ -473,14 +473,20 @@ export default function StoreFooterKacha({
         <div className="flex flex-col gap-3 px-6 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400 sm:text-sm md:flex-row md:items-center md:justify-between xl:px-10">
           <p>© 2026 TP Preneurs. {isIndo ? "Hak cipta dilindungi." : "All rights reserved."}</p>
           <div className="flex flex-wrap gap-4 md:gap-6">
-            <Link to="/privacy-policy" className="transition hover:text-[#fe6f05]">
-              {isIndo ? "Kebijakan Privasi" : "Privacy Policy"}
+            <Link to="/faq" className="transition hover:text-[#fe6f05]">
+              {isIndo ? "FAQ" : "FAQ"}
+            </Link>
+            <Link to="/refund-policy" className="transition hover:text-[#fe6f05]">
+              {isIndo ? "Kebijakan Refund" : "Refund Policy"}
             </Link>
             <Link to="/terms-and-conditions" className="transition hover:text-[#fe6f05]">
               {isIndo ? "Syarat & Ketentuan" : "Terms & Conditions"}
             </Link>
-            <Link to="/refund-policy" className="transition hover:text-[#fe6f05]">
-              {isIndo ? "Kebijakan Pengembalian" : "Refund Policy"}
+            <Link to="/privacy-policy" className="transition hover:text-[#fe6f05]">
+              {isIndo ? "Kebijakan Privasi" : "Privacy Policy"}
+            </Link>
+            <Link to="/contact-us" className="transition hover:text-[#fe6f05]">
+              {isIndo ? "Hubungi Kami" : "Contact Us"}
             </Link>
           </div>
         </div>

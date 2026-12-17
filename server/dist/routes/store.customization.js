@@ -398,7 +398,27 @@ const mergeOffersMediaFallback = (localized, fallback) => {
         },
     };
 };
-const mergeCustomizationMediaFallback = (localized, fallback) => mergeOffersMediaFallback(mergeShopMediaFallback(mergeAboutUsMediaFallback(mergeMainSliderMediaFallback(localized, fallback), fallback), fallback), fallback);
+const mergePolicyMediaFallback = (localized, fallback) => {
+    const mergeSinglePolicy = (key) => {
+        const loc = localized?.[key];
+        const fb = fallback?.[key];
+        if (!loc && !fb)
+            return loc;
+        return {
+            ...loc,
+            pageHeaderBackgroundDataUrl: toText(loc?.pageHeaderBackgroundDataUrl) ||
+                toText(fb?.pageHeaderBackgroundDataUrl) ||
+                "",
+        };
+    };
+    return {
+        ...localized,
+        privacyPolicy: mergeSinglePolicy("privacyPolicy"),
+        termsAndConditions: mergeSinglePolicy("termsAndConditions"),
+        refundPolicy: mergeSinglePolicy("refundPolicy"),
+    };
+};
+const mergeCustomizationMediaFallback = (localized, fallback) => mergePolicyMediaFallback(mergeOffersMediaFallback(mergeShopMediaFallback(mergeAboutUsMediaFallback(mergeMainSliderMediaFallback(localized, fallback), fallback), fallback), fallback), fallback);
 const normalizeSlug = (value) => String(value || "")
     .trim()
     .toLowerCase()
@@ -659,6 +679,12 @@ router.get("/", async (req, res, next) => {
             includeSet.has("terms_and_conditions") ||
             includeSet.has("terms-setting") ||
             includeSet.has("terms-settings") ||
+            includeSet.has("refund") ||
+            includeSet.has("refundpolicy") ||
+            includeSet.has("refund-policy") ||
+            includeSet.has("refund_policy") ||
+            includeSet.has("refund-setting") ||
+            includeSet.has("refund-settings") ||
             includeSet.has("privacypolicyterms") ||
             includeSet.has("privacy-policy-terms");
         const includeFaq = !includeProvided || includeSet.has("faq") || includeSet.has("faqs");
@@ -723,6 +749,7 @@ router.get("/", async (req, res, next) => {
         if (includePolicy) {
             customization.privacyPolicy = sanitized.privacyPolicy;
             customization.termsAndConditions = sanitized.termsAndConditions;
+            customization.refundPolicy = sanitized.refundPolicy;
         }
         if (includeFaq) {
             customization.faqs = sanitized.faqs;

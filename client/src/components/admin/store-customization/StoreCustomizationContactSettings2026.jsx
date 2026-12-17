@@ -231,10 +231,10 @@ export default function StoreCustomizationContactSettings2026({
   isLoading = false,
 }) {
   const { i18n } = useTranslation();
-  const isId =
-    String(language || "").toLowerCase().startsWith("id") ||
-    String(i18n?.language || "").toLowerCase().startsWith("id");
+  const isId = String(i18n?.language || "").toLowerCase().startsWith("id");
   const isIndo = isId;
+  const contentLang = String(language || "en").toLowerCase().startsWith("id") ? "id" : "en";
+  const isContentId = contentLang === "id";
 
   // Active channel subtab: "email" | "phone" | "address"
   const [activeChannelTab, setActiveChannelTab] = useState("email");
@@ -316,7 +316,7 @@ export default function StoreCustomizationContactSettings2026({
 
   // Handler to apply official preset
   const handleApplyOfficialPreset = () => {
-    const preset = isId ? TP_OFFICIAL_CONTACT_PRESET.id : TP_OFFICIAL_CONTACT_PRESET.en;
+    const preset = isContentId ? TP_OFFICIAL_CONTACT_PRESET.id : TP_OFFICIAL_CONTACT_PRESET.en;
     onChange?.((prev) => {
       const prevSource = prev && typeof prev === "object" ? prev : {};
       return {
@@ -372,6 +372,31 @@ export default function StoreCustomizationContactSettings2026({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => onLanguageChange?.("id")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-extrabold transition ${
+                  contentLang === "id"
+                    ? "bg-[#fe6f05] text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                ID Indonesia
+              </button>
+              <button
+                type="button"
+                onClick={() => onLanguageChange?.("en")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-extrabold transition ${
+                  contentLang === "en"
+                    ? "bg-[#fe6f05] text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                EN English
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={handleApplyOfficialPreset}
@@ -379,7 +404,7 @@ export default function StoreCustomizationContactSettings2026({
               title={isId ? "Muat template kontak standar resmi" : "Load official contact preset"}
             >
               <Sparkles className="h-3.5 w-3.5 text-[#fe6f05]" />
-              <span>{isId ? "Muat Preset Kontak" : "Load Official Preset"}</span>
+              <span>{isId ? `Muat Preset (${contentLang.toUpperCase()})` : `Load Preset (${contentLang.toUpperCase()})`}</span>
             </button>
 
             <a

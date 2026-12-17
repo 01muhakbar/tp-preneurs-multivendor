@@ -2638,15 +2638,15 @@ router.get("/", async (req, res, next) => {
 
     let existing = await getCustomizationRow(lang);
     const initialPayload = existing
-      ? applySeoMissingUploadFallbacks(sanitizeCustomization(getCustomizationDraftPayload(existing)))
-      : sanitizeCustomization({});
+      ? applySeoMissingUploadFallbacks(sanitizeCustomization(getCustomizationDraftPayload(existing), lang))
+      : sanitizeCustomization({}, lang);
 
     if (!existing) {
       await upsertInitialCustomization(lang, initialPayload);
       existing = await getCustomizationRow(lang);
     }
     const payload = existing
-      ? applySeoMissingUploadFallbacks(sanitizeCustomization(getCustomizationDraftPayload(existing)))
+      ? applySeoMissingUploadFallbacks(sanitizeCustomization(getCustomizationDraftPayload(existing), lang))
       : initialPayload;
 
     return res.json({

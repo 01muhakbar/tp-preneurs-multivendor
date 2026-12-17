@@ -252,9 +252,9 @@ export default function StoreCustomizationFaqsSettings2026({
   isLoading = false,
 }) {
   const { i18n } = useTranslation();
-  const isId =
-    String(language || "").toLowerCase().startsWith("id") ||
-    String(i18n?.language || "").toLowerCase().startsWith("id");
+  const isId = String(i18n?.language || "").toLowerCase().startsWith("id");
+  const contentLang = String(language || "en").toLowerCase().startsWith("id") ? "id" : "en";
+  const isContentId = contentLang === "id";
 
   // State for Hide/Show accordion in FAQ list (set of open item indices)
   const [expandedIndexes, setExpandedIndexes] = useState(() => new Set([0]));
@@ -320,12 +320,12 @@ export default function StoreCustomizationFaqsSettings2026({
   };
 
   const handleApplyStandardTemplate = () => {
-    const templateList = isId ? TP_STANDARD_FAQS.id : TP_STANDARD_FAQS.en;
+    const templateList = isContentId ? TP_STANDARD_FAQS.id : TP_STANDARD_FAQS.en;
     onChange((prev) => ({
       ...prev,
       pageHeader: {
         ...prev?.pageHeader,
-        pageTitle: isId ? "Tanya Jawab (FAQ)" : "Frequently Asked Questions",
+        pageTitle: isContentId ? "Tanya Jawab (FAQ)" : "Frequently Asked Questions",
       },
       content: {
         ...prev?.content,
@@ -380,15 +380,42 @@ export default function StoreCustomizationFaqsSettings2026({
             </div>
           </div>
 
-          <a
-            href="/faq"
-            target="_blank"
-            rel="noreferrer"
-            className="faq26-page-link-badge"
-          >
-            <span>{isId ? "Lihat Halaman /faq" : "View Live /faq"}</span>
-            <ExternalLink className="h-3.5 w-3.5 text-[#fe6f05]" />
-          </a>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => onLanguageChange?.("id")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-extrabold transition ${
+                  contentLang === "id"
+                    ? "bg-[#fe6f05] text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                ID Indonesia
+              </button>
+              <button
+                type="button"
+                onClick={() => onLanguageChange?.("en")}
+                className={`rounded-lg px-2.5 py-1 text-xs font-extrabold transition ${
+                  contentLang === "en"
+                    ? "bg-[#fe6f05] text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                }`}
+              >
+                EN English
+              </button>
+            </div>
+
+            <a
+              href="/faq"
+              target="_blank"
+              rel="noreferrer"
+              className="faq26-page-link-badge"
+            >
+              <span>{isId ? "Lihat Halaman /faq" : "View Live /faq"}</span>
+              <ExternalLink className="h-3.5 w-3.5 text-[#fe6f05]" />
+            </a>
+          </div>
         </div>
 
         {/* Global Store Customization Tab Navigation */}
