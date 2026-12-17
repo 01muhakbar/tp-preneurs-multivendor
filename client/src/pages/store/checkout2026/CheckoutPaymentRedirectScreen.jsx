@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { Link } from "react-router-dom";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Check,
   Copy,
@@ -26,11 +26,16 @@ export default function CheckoutPaymentRedirectScreen({
   ipaymuChannel = "",
   ipaymuChannels = [],
 }) {
+  const navigate = useNavigate();
   const [countdown, setCountdown] = useState(1);
   const [isRedirecting, setIsRedirecting] = useState(false);
+  const [returnedFromGateway, setReturnedFromGateway] = useState(false);
   const [copied, setCopied] = useState(false);
+  const hasTriggeredRedirectRef = useRef(false);
 
   // Determine order reference & total
+  const orderId = orderInfo?.orderId ? String(orderInfo.orderId).trim() : "";
+  const orderDetailPath = orderId ? `/user/my-orders/${encodeURIComponent(orderId)}` : "/user/my-orders";
   const rawRef =
     orderInfo?.orderNumber ||
     orderInfo?.compactOrderNo ||
@@ -91,20 +96,60 @@ export default function CheckoutPaymentRedirectScreen({
     return { code, label, category, icon };
   }, [isIpaymu, orderInfo?.ipaymuChannel, orderInfo?.paymentMethod, ipaymuChannel, ipaymuChannels, duitkuMethod, duitkuMethods]);
 
-  // Execute redirection
+  // Execute redirection (replace /checkout in history with order detail so Back lands cleanly)
   const handleRedirect = useCallback(() => {
     if (!redirectUrl) return;
+    hasTriggeredRedirectRef.current = true;
+    setReturnedFromGateway(false);
     setIsRedirecting(true);
+    try {
+      if (typeof window !== "undefined" && window.history?.replaceState) {
+        window.history.replaceState(window.history.state, "", orderDetailPath);
+      }
+    } catch {
+      // Ignore history replace errors on restricted environments
+    }
     try {
       window.location.assign(redirectUrl);
     } catch {
       window.location.href = redirectUrl;
     }
-  }, [redirectUrl]);
+  }, [redirectUrl, orderDetailPath]);
 
-  // Auto countdown & auto redirect
+  // Handle browser Back button (bfcache restore / returning from external gateway)
   useEffect(() => {
-    if (!redirectUrl) return;
+    if (typeof window === "undefined") return undefined;
+
+    const handleReturnedToPage = () => {
+      if (!hasTriggeredRedirectRef.current) return;
+      setIsRedirecting(false);
+      setReturnedFromGateway(true);
+      navigate(orderDetailPath, { replace: true });
+    };
+
+    const handlePageShow = (event) => {
+      if (event?.persisted || hasTriggeredRedirectRef.current) {
+        handleReturnedToPage();
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible" && hasTriggeredRedirectRef.current) {
+        handleReturnedToPage();
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [navigate, orderDetailPath]);
+
+  // Auto countdown & auto redirect (only once on initial mount, never re-fire after Back)
+  useEffect(() => {
+    if (!redirectUrl || hasTriggeredRedirectRef.current) return undefined;
     const timer = setInterval(() => {
       setCountdown((prev) => {
         if (prev <= 1) {
@@ -132,49 +177,61 @@ export default function CheckoutPaymentRedirectScreen({
   // Translations
   const T = isIndo
     ? {
-        badge: "Pesanan Siap Dibayar",
-        title: "Pesanan Berhasil Dibuat!",
-        subtitle: `Sistem sedang menghubungkan Anda ke gateway pembayaran resmi ${providerName}...`,
+        badge: returnedFromGateway ? "Menunggu Pembayaran" : "Pesanan Siap Dibayar",
+        title: returnedFromGateway ? "Pembayaran Belum Selesai" : "Pesanan Berhasil Dibuat!",
+        subtitle: returnedFromGateway
+          ? `Anda kembali dari halaman ${providerName}. Lanjutkan pembayaran atau kelola pesanan Anda di Rincian Pesanan.`
+          : `Sistem sedang menghubungkan Anda ke gateway pembayaran resmi ${providerName}...`,
         orderNo: "No. Pesanan",
         copied: "Disalin!",
         paymentMethod: "Metode Pembayaran",
         totalAmount: "Total Pembayaran",
         autoRedirect: (sec) =>
-          sec <= 0
-            ? `Mengalihkan ke gateway ${providerName}...`
-            : "Mengalihkan otomatis dalam 1 detik...",
-        btnContinue: "Lanjutkan ke Pembayaran",
+          returnedFromGateway
+            ? `Menunggu pembayaran melalui ${providerName}`
+            : sec <= 0
+              ? `Mengalihkan ke gateway ${providerName}...`
+              : "Mengalihkan otomatis dalam 1 detik...",
+        btnContinue: `Lanjutkan ke Pembayaran ${providerName}`,
         btnConnecting: `Menghubungkan ke ${providerName}...`,
-        fallbackHint:
-          "Jika Anda tidak dialihkan secara otomatis, silakan klik tombol di atas.",
+        fallbackHint: returnedFromGateway
+          ? "Anda dapat melanjutkan pembayaran sekarang atau melihat detail & opsi pembatalan di Rincian Pesanan."
+          : "Jika Anda tidak dialihkan secara otomatis, silakan klik tombol di atas.",
         duitkuCloseTip: isIpaymu
           ? "💡 Tips: Setelah transaksi sukses di halaman iPaymu, Anda akan kembali otomatis ke Rincian Pesanan TP Preneurs."
           : "💡 Tips: Setelah transaksi sukses di Duitku, tekan tombol \"Tutup\" untuk kembali otomatis ke Rincian Pesanan TP Preneurs.",
-        viewOrders: "Lihat Daftar Pesanan",
+        viewOrderDetail: "Lihat Rincian Pesanan",
+        viewOrders: "Daftar Pesanan",
         sslSecure: "Enkripsi SSL 256-Bit",
         duitkuCertified: `${providerName} Payment Gateway`,
         bankIndonesia: "Diawasi Bank Indonesia",
       }
     : {
-        badge: "Ready for Payment",
-        title: "Order Created Successfully!",
-        subtitle: `Connecting you securely to the official ${providerName} payment gateway...`,
+        badge: returnedFromGateway ? "Awaiting Payment" : "Ready for Payment",
+        title: returnedFromGateway ? "Payment Not Completed Yet" : "Order Created Successfully!",
+        subtitle: returnedFromGateway
+          ? `You returned from ${providerName}. Continue your payment or manage this order in Order Details.`
+          : `Connecting you securely to the official ${providerName} payment gateway...`,
         orderNo: "Order No.",
         copied: "Copied!",
         paymentMethod: "Payment Method",
         totalAmount: "Total Amount",
         autoRedirect: (sec) =>
-          sec <= 0
-            ? `Connecting to ${providerName} gateway...`
-            : "Redirecting automatically in 1s...",
-        btnContinue: "Continue to Payment",
+          returnedFromGateway
+            ? `Awaiting payment via ${providerName}`
+            : sec <= 0
+              ? `Connecting to ${providerName} gateway...`
+              : "Redirecting automatically in 1s...",
+        btnContinue: `Continue to ${providerName} Payment`,
         btnConnecting: `Connecting to ${providerName}...`,
-        fallbackHint:
-          "If you are not redirected automatically, please click the button above.",
+        fallbackHint: returnedFromGateway
+          ? "You can resume payment now or inspect/cancel your order from Order Details."
+          : "If you are not redirected automatically, please click the button above.",
         duitkuCloseTip: isIpaymu
           ? "💡 Tip: After completing payment on iPaymu, you will be redirected back to your TP Preneurs Order Details automatically."
           : "💡 Tip: After completing payment in Duitku, click the \"Tutup\" (Close) button to automatically return to your TP Preneurs Order Details.",
-        viewOrders: "View Order List",
+        viewOrderDetail: "View Order Details",
+        viewOrders: "All Orders",
         sslSecure: "256-Bit SSL Encryption",
         duitkuCertified: `${providerName} Payment Gateway`,
         bankIndonesia: "Bank Indonesia Licensed",
@@ -259,24 +316,26 @@ export default function CheckoutPaymentRedirectScreen({
             </div>
           </div>
 
-          {/* Countdown & Animated Progress Bar */}
-          <div className="w-full mb-5">
-            <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
-              <span className="flex items-center gap-1.5">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#fe6f05]" />
-                <span>{T.autoRedirect(countdown)}</span>
-              </span>
-              <span className="font-semibold text-slate-300">
-                {countdown <= 0 ? "100%" : "65%"}
-              </span>
+          {/* Countdown & Animated Progress Bar (hide spinner when returned from gateway) */}
+          {!returnedFromGateway ? (
+            <div className="w-full mb-5">
+              <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#fe6f05]" />
+                  <span>{T.autoRedirect(countdown)}</span>
+                </span>
+                <span className="font-semibold text-slate-300">
+                  {countdown <= 0 ? "100%" : "65%"}
+                </span>
+              </div>
+              <div className="w-full bg-slate-800/80 rounded-full h-1.5 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-[#034c85] via-blue-500 to-[#fe6f05] rounded-full transition-all duration-700 ease-out"
+                  style={{ width: countdown <= 0 ? "100%" : "65%" }}
+                />
+              </div>
             </div>
-            <div className="w-full bg-slate-800/80 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-[#034c85] via-blue-500 to-[#fe6f05] rounded-full transition-all duration-700 ease-out"
-                style={{ width: countdown <= 0 ? "100%" : "65%" }}
-              />
-            </div>
-          </div>
+          ) : null}
 
           {/* Primary Action Button */}
           <button
@@ -309,8 +368,17 @@ export default function CheckoutPaymentRedirectScreen({
             {T.duitkuCloseTip}
           </div>
 
-          {/* Secondary Link */}
-          <div className="mt-4 pt-4 border-t border-slate-800/60 w-full flex items-center justify-center">
+          {/* Secondary Links */}
+          <div className="mt-4 pt-4 border-t border-slate-800/60 w-full flex items-center justify-center gap-5 flex-wrap">
+            {orderId ? (
+              <Link
+                to={orderDetailPath}
+                className="text-xs font-semibold text-[#fe6f05] hover:text-orange-300 inline-flex items-center gap-1.5 transition"
+              >
+                <span>{T.viewOrderDetail}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            ) : null}
             <Link
               to="/user/my-orders"
               className="text-xs font-semibold text-slate-400 hover:text-white inline-flex items-center gap-1.5 transition"

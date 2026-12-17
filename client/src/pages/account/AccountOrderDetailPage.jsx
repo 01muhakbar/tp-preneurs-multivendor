@@ -357,7 +357,7 @@ export default function AccountOrderDetailPage() {
       }
     } catch (err) {
       console.error("[AccountOrderDetailPage] pay error", err);
-      const msg = err?.response?.data?.message || (isIndo ? "Gagal mengarahkan ke pembayaran Duitku." : "Failed to initiate payment.");
+      const msg = err?.response?.data?.message || (isIndo ? "Gagal mengarahkan ke halaman pembayaran." : "Failed to initiate payment.");
       toast.error(msg);
     } finally {
       setIsPaying(false);
