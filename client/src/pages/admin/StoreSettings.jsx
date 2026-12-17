@@ -11,6 +11,7 @@ import {
   Code2,
   Copy,
   CreditCard,
+  ExternalLink,
   Eye,
   EyeOff,
   Info,
@@ -2230,7 +2231,76 @@ export default function StoreSettingsPage() {
                   <RuntimeNote tone="warning">
                     {t("storeSettings.runtimeNotes.ipaymuDomainHint")}
                   </RuntimeNote>
-                ) : null}
+                ) : (
+                  <div className="store-settings-bridge-wizard">
+                    <div className="store-settings-bridge-wizard__head">
+                      <strong>
+                        {isIndonesian
+                          ? "Panduan Simulasi Callback Sandbox iPaymu"
+                          : "iPaymu Sandbox Callback Simulation Guide"}
+                      </strong>
+                      <small>
+                        {isIndonesian
+                          ? "URL Callback di atas sudah otomatis dikirim per transaksi. Jangan tempel URL Callback di kolom Transaction ID simulator."
+                          : "The Callback URL above is sent automatically per transaction. Do not paste the Callback URL into the simulator's Transaction ID field."}
+                      </small>
+                    </div>
+                    <div className="store-settings-bridge-tab-body">
+                      <ol className="store-settings-bridge-steps">
+                        {isIndonesian ? (
+                          <>
+                            <li>
+                              Buat 1 pesanan uji coba lewat halaman <strong>/checkout</strong> menggunakan{" "}
+                              <strong>iPaymu</strong>, lalu pilih channel bayar (mis. VA/QRIS) di halaman Sandbox iPaymu.
+                            </li>
+                            <li>
+                              Catat <strong>Merchant Ref ID</strong> (Nomor Order TP Preneurs),{" "}
+                              <strong>Session ID</strong>, atau <strong>iPaymu Transaction ID</strong> dari transaksi tersebut.
+                            </li>
+                            <li>
+                              Buka simulator di bawah, pilih <strong>Flag</strong> yang sesuai (mis.{" "}
+                              <code>Merchant Ref ID</code>), masukkan ID transaksi, pilih status{" "}
+                              <strong>Success</strong>, lalu klik <strong>SUBMIT</strong> hingga muncul{" "}
+                              <code>Response Code: 200</code> (pesanan otomatis <strong>Lunas</strong>).
+                            </li>
+                          </>
+                        ) : (
+                          <>
+                            <li>
+                              Create 1 test order from <strong>/checkout</strong> using{" "}
+                              <strong>iPaymu</strong>, then pick a payment channel (e.g. VA/QRIS) on the iPaymu Sandbox page.
+                            </li>
+                            <li>
+                              Copy the order&apos;s <strong>Merchant Ref ID</strong> (TP Preneurs Order Number),{" "}
+                              <strong>Session ID</strong>, or <strong>iPaymu Transaction ID</strong>.
+                            </li>
+                            <li>
+                              Open the simulator below, select the matching <strong>Flag</strong> (e.g.{" "}
+                              <code>Merchant Ref ID</code>), enter the transaction ID, set status to{" "}
+                              <strong>Success</strong>, and click <strong>SUBMIT</strong> (<code>Response Code: 200</code> marks the order <strong>Paid</strong>).
+                            </li>
+                          </>
+                        )}
+                      </ol>
+                      <div className="store-settings-action-row">
+                        <a
+                          href="https://sandbox.ipaymu.com/send-notify"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="store-settings-secondary store-settings-test-btn"
+                          style={{ textDecoration: "none" }}
+                        >
+                          <ExternalLink size={14} aria-hidden="true" />
+                          <span>
+                            {isIndonesian
+                              ? "Buka Simulator Notify Sandbox iPaymu"
+                              : "Open iPaymu Sandbox Notify Simulator"}
+                          </span>
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </Panel>
 
               <Panel
