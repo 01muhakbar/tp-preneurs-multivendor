@@ -154,57 +154,115 @@ export default function Seller2026LiveSuborderDetailPage() {
     const rawDetail = detailQuery.data;
     const sub = rawDetail.suborder || rawDetail;
     const parent = rawDetail.order || {};
-    const storeName = sellerContext?.store?.name || sub?.store?.name || "TP PRENEURS";
+    const storeName =
+      sellerContext?.store?.name ||
+      rawDetail?.store?.name ||
+      sub?.store?.name ||
+      orderDetail2026.storeName ||
+      "TP PRENEURS";
     const items = Array.isArray(orderDetail2026.items)
-      ? orderDetail2026.items.map((it) => ({
-          id: it.id,
-          productId: it.productId,
-          productName: it.name || it.productName,
-          variantLabel: it.variant || it.variantLabel || "",
-          qty: Number(it.qty || it.quantity || 1),
-          price: Number(it.unitPrice ?? it.price ?? 0),
-          lineTotal: Number(it.lineTotal ?? it.totalPrice ?? 0),
-        }))
+      ? orderDetail2026.items.map((it) => {
+          const qty = Math.max(1, Number(it.quantity ?? it.qty ?? 1));
+          const price = Number(it.unitPrice ?? it.price ?? 0);
+          const rawLineTotal = Number(it.subtotal ?? it.lineTotal ?? it.totalPrice ?? 0);
+          return {
+            id: it.id,
+            productId: it.productId,
+            productName: it.name || it.productName,
+            variantLabel: it.variant || it.variantLabel || "",
+            qty,
+            price,
+            lineTotal: rawLineTotal > 0 ? rawLineTotal : qty * price,
+          };
+        })
       : [];
     const headerLogo = branding?.headerLogoUrl
       ? resolveAssetUrl(branding.headerLogoUrl)
       : branding?.sellerLogoUrl
         ? resolveAssetUrl(branding.sellerLogoUrl)
         : "";
+    const resolvedFulfillmentStatus =
+      (typeof orderDetail2026.fulfillmentStatus === "object"
+        ? orderDetail2026.fulfillmentStatus?.code
+        : orderDetail2026.fulfillmentStatus) ||
+      sub?.fulfillmentStatus ||
+      parent?.status ||
+      "pending";
+    const resolvedPaymentStatus =
+      (typeof orderDetail2026.paymentStatus === "object"
+        ? orderDetail2026.paymentStatus?.code
+        : orderDetail2026.paymentStatus) ||
+      sub?.paymentStatus ||
+      parent?.paymentStatus ||
+      "UNPAID";
+    const resolvedPaymentMethod =
+      orderDetail2026.payment?.method ||
+      sub?.paymentMethodLabel ||
+      sub?.paymentMethod ||
+      parent?.paymentMethod ||
+      "";
+    const subtotalAmount = Number(
+      orderDetail2026.totals?.subtotal ?? sub?.subtotalAmount ?? 0
+    );
+    const shippingAmount = Number(
+      orderDetail2026.totals?.shippingFee ?? sub?.shippingAmount ?? 0
+    );
+    const serviceFeeAmount = Number(
+      orderDetail2026.totals?.serviceFee ?? sub?.serviceFeeAmount ?? 0
+    );
+    const discountAmount = Number(orderDetail2026.totals?.discount ?? 0);
+    const totalAmount = Number(
+      orderDetail2026.totals?.total ?? sub?.totalAmount ?? 0
+    );
+    const rawShippingDetails =
+      rawDetail?.shippingDetails ||
+      parent?.shippingDetails ||
+      rawDetail?.shippingAddress ||
+      null;
+    const recipientName =
+      rawShippingDetails?.fullName ||
+      rawDetail?.buyer?.recipientName ||
+      rawDetail?.recipient?.name ||
+      "";
+
     return buildAccountOrderInvoiceModel({
       order: {
         id: orderDetail2026.orderId || parent.id || orderDetail2026.id,
         invoiceNo: orderDetail2026.reference || parent.invoiceNo || sub.suborderNumber,
-        status: orderDetail2026.fulfillmentStatus || parent.status || "pending",
-        paymentStatus: orderDetail2026.paymentStatus || sub.paymentStatus || parent.paymentStatus || "UNPAID",
-        paymentMethod: orderDetail2026.paymentMethod || sub.paymentMethod || parent.paymentMethod,
-        paymentMethodLabel: orderDetail2026.paymentMethodLabel || sub.paymentMethodLabel,
+        storeName,
+        status: resolvedFulfillmentStatus,
+        paymentStatus: resolvedPaymentStatus,
+        paymentMethod: resolvedPaymentMethod,
+        paymentMethodLabel: resolvedPaymentMethod,
         gatewayTransactionRef:
           sub?.collection?.ipaymuDirectInstruction?.transactionId ||
           rawDetail?.collection?.ipaymuDirectInstruction?.transactionId ||
           null,
         createdAt: orderDetail2026.createdAt || parent.createdAt,
         updatedAt: sub?.updatedAt || parent.updatedAt,
-        paidAt: sub?.payment?.paidAt || null,
+        paidAt: orderDetail2026.payment?.paidAt || sub?.paidAt || sub?.payment?.paidAt || null,
+        recipientName,
+        shippingDetails: rawShippingDetails,
         customerName: orderDetail2026.customer?.name || parent.customerName,
         customerEmail: orderDetail2026.customer?.email || parent.customerEmail,
         customerPhone: orderDetail2026.customer?.phone || parent.customerPhone,
         customerAddress: orderDetail2026.customer?.address || parent.customerAddress,
-        subtotalAmount: Number(orderDetail2026.subtotalAmount ?? sub.subtotalAmount ?? 0),
-        shippingAmount: Number(orderDetail2026.shippingAmount ?? sub.shippingAmount ?? 0),
-        serviceFeeAmount: Number(orderDetail2026.serviceFeeAmount ?? sub.serviceFeeAmount ?? 0),
-        discountAmount: Number(orderDetail2026.discountAmount ?? 0),
-        totalAmount: Number(orderDetail2026.totalAmount ?? sub.totalAmount ?? 0),
-        courierCode: orderDetail2026.shipping?.courier || "",
-        courierService: orderDetail2026.shipping?.service || "",
-        trackingNumber: orderDetail2026.shipping?.trackingNumber || "",
-        note: orderDetail2026.customerNote || parent.customerNotes || "",
+        isNonPhysicalOrder: Boolean(orderDetail2026.isNonPhysicalOrder),
+        subtotalAmount,
+        shippingAmount,
+        serviceFeeAmount,
+        discountAmount,
+        totalAmount,
+        courierCode: orderDetail2026.shipping?.courierRaw || "",
+        courierService: orderDetail2026.shipping?.methodRaw || "",
+        trackingNumber: orderDetail2026.shipping?.trackingNo || "",
+        note: orderDetail2026.customer?.note || parent.customerNotes || "",
         groups: [
           {
             storeName,
-            subtotalAmount: Number(orderDetail2026.subtotalAmount ?? sub.subtotalAmount ?? 0),
-            shippingAmount: Number(orderDetail2026.shippingAmount ?? sub.shippingAmount ?? 0),
-            totalAmount: Number(orderDetail2026.totalAmount ?? sub.totalAmount ?? 0),
+            subtotalAmount,
+            shippingAmount,
+            totalAmount,
             items,
           },
         ],

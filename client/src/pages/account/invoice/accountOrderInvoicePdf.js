@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
+import { validateInvoiceModelForRender } from "./accountOrderInvoiceAdapter.js";
 
 const COLORS = {
   navy: [3, 76, 133],        // #034c85
@@ -115,6 +116,9 @@ export async function downloadAccountOrderInvoicePdf(
     throw new Error("Invoice data is not available.");
   }
 
+  // Strict pre-render schema & arithmetic integrity gate
+  validateInvoiceModelForRender(invoiceData);
+
   // Deterministic asset guard: block PDF render if QR asset cannot be generated
   const [qrDataUrl, logoAsset] = await Promise.all([
     existingQrDataUrl && existingQrDataUrl.startsWith("data:image/")
@@ -153,17 +157,33 @@ export async function downloadAccountOrderInvoicePdf(
   // Left Column: Synced TP PRENEURS logo image (with vector wordmark fallback) + tagline + store name
   let brandBottomY = y + 4;
   if (logoAsset?.dataUrl && logoAsset.width > 0 && logoAsset.height > 0) {
-    const maxLogoW = 48;
-    const maxLogoH = 11.5;
     const ratio = logoAsset.width / logoAsset.height;
-    let drawH = maxLogoH;
-    let drawW = drawH * ratio;
-    if (drawW > maxLogoW) {
-      drawW = maxLogoW;
-      drawH = drawW / ratio;
+    if (ratio < 1.8) {
+      // Square/emblem logo: render crisp emblem + full vector TP PRENEURS wordmark side-by-side
+      const emblemH = 10.5;
+      const emblemW = emblemH * ratio;
+      doc.addImage(logoAsset.dataUrl, "PNG", marginX, y - 2, emblemW, emblemH);
+      const wordX = marginX + emblemW + 2.8;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(17.5);
+      doc.setTextColor(...COLORS.navy);
+      doc.text("TP", wordX, y + 5.2);
+      const tpWidth = doc.getTextWidth("TP");
+      doc.setTextColor(...COLORS.orange);
+      doc.text("PRENEURS", wordX + tpWidth + 1.2, y + 5.2);
+      brandBottomY = y - 2 + emblemH;
+    } else {
+      const maxLogoW = 48;
+      const maxLogoH = 11.5;
+      let drawH = maxLogoH;
+      let drawW = drawH * ratio;
+      if (drawW > maxLogoW) {
+        drawW = maxLogoW;
+        drawH = drawW / ratio;
+      }
+      doc.addImage(logoAsset.dataUrl, "PNG", marginX, y - 2, drawW, drawH);
+      brandBottomY = y - 2 + drawH;
     }
-    doc.addImage(logoAsset.dataUrl, "PNG", marginX, y - 2, drawW, drawH);
-    brandBottomY = y - 2 + drawH;
   } else {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(19);
