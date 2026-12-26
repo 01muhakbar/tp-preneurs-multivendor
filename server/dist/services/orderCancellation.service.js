@@ -1,5 +1,5 @@
 import { Op } from "sequelize";
-import { Order, OrderItem, OrderPaymentAttempt, Payment, Product, Suborder, SuborderItem, sequelize, } from "../models/index.js";
+import { Order, OrderCollectionClaim, OrderItem, OrderPaymentAttempt, Payment, Product, Suborder, SuborderItem, sequelize, } from "../models/index.js";
 import { appendPaymentStatusLog } from "./paymentStatusLog.service.js";
 import { appendAuditNote } from "./operationalAudit.service.js";
 import { createUserOrderStatusUpdatedNotification } from "./notification.service.js";
@@ -244,7 +244,7 @@ export const cancelOrderAndRestoreStock = async (orderId, actor, reason, externa
                 }, tx);
             }
         }
-        // 4. OrderPaymentAttempts
+        // 4. OrderPaymentAttempts & OrderCollectionClaim
         try {
             await OrderPaymentAttempt.update({
                 status: targetPaymentStatus === "EXPIRED" ? "EXPIRED" : "CANCELLED",
@@ -255,6 +255,16 @@ export const cancelOrderAndRestoreStock = async (orderId, actor, reason, externa
                 where: {
                     orderId,
                     status: { [Op.in]: ["CREATED", "PENDING"] },
+                },
+                transaction: tx,
+            });
+            await OrderCollectionClaim.update({
+                claimState: targetPaymentStatus === "EXPIRED" ? "EXPIRED" : "CANCELLED",
+                terminalAt: new Date(),
+            }, {
+                where: {
+                    orderId,
+                    claimState: { [Op.notIn]: ["PAID"] },
                 },
                 transaction: tx,
             });

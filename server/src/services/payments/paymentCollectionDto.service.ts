@@ -2,7 +2,10 @@ import {
   normalizeDuitkuPaymentCode,
   resolveDuitkuPaymentMethodDisplay,
 } from "../duitku/duitkuPaymentMethodDisplay.service.js";
-import { resolveIpaymuPaymentMethodDisplay } from "../ipaymu/ipaymuPaymentChannels.service.js";
+import {
+  parseIpaymuDirectInstruction,
+  resolveIpaymuPaymentMethodDisplay,
+} from "../ipaymu/ipaymuPaymentChannels.service.js";
 
 const getAttr = (row: any, key: string) =>
   row?.getDataValue?.(key) ?? row?.get?.(key) ?? row?.dataValues?.[key];
@@ -57,12 +60,24 @@ export const buildPaymentCollectionDto = (input: PaymentCollectionDtoInput = {})
   const isIpaymu = latestProvider === "IPAYMU" || claimRailUpper === "IPAYMU";
   const isPlatformDirect =
     latestProvider === "PLATFORM_DIRECT" || claimRailUpper === "PLATFORM_DIRECT";
+  const suborders = asArray(input.suborders);
+  const payments =
+    input.payments && input.payments.length > 0
+      ? asArray(input.payments)
+      : suborders.flatMap((suborder: any) => asArray(suborder?.payments ?? suborder?.get?.("payments")));
+  const ipaymuDirectInstruction =
+    payments
+      .map((payment: any) => parseIpaymuDirectInstruction(getAttr(payment, "qrPayload")))
+      .find(Boolean) || null;
   const rawPaymentCode =
     getAttr(latestEventWithPaymentCode, "paymentCode") ||
     getAttr(latestCallback, "paymentCodeRaw") ||
     (getAttr(latestCallback, "viaRaw") && getAttr(latestCallback, "channelRaw")
       ? `${getAttr(latestCallback, "viaRaw")}:${getAttr(latestCallback, "channelRaw")}`
-      : getAttr(latestCallback, "channelRaw"));
+      : getAttr(latestCallback, "channelRaw")) ||
+    (ipaymuDirectInstruction?.via && ipaymuDirectInstruction?.channel
+      ? `${ipaymuDirectInstruction.via}:${ipaymuDirectInstruction.channel}`
+      : null);
   const paymentCode = isIpaymu || isPlatformDirect
     ? (String(rawPaymentCode || "").trim() || null)
     : normalizeDuitkuPaymentCode(rawPaymentCode);
@@ -73,9 +88,9 @@ export const buildPaymentCollectionDto = (input: PaymentCollectionDtoInput = {})
     : isIpaymu
       ? resolveIpaymuPaymentMethodDisplay({
           paymentCode,
-          via: getAttr(latestCallback, "viaRaw") || null,
-          channel: getAttr(latestCallback, "channelRaw") || null,
-          fallback: "iPaymu",
+          via: getAttr(latestCallback, "viaRaw") || ipaymuDirectInstruction?.via || null,
+          channel: getAttr(latestCallback, "channelRaw") || ipaymuDirectInstruction?.channel || null,
+          fallback: ipaymuDirectInstruction?.channelLabel || "iPaymu",
         })
       : resolveDuitkuPaymentMethodDisplay({
           paymentMethod: latestProvider ? "DUITKU" : null,
@@ -89,11 +104,6 @@ export const buildPaymentCollectionDto = (input: PaymentCollectionDtoInput = {})
       ? "QUARANTINED"
       : callbackBindingState || "BOUND"
     : "NONE";
-  const suborders = asArray(input.suborders);
-  const payments =
-    input.payments && input.payments.length > 0
-      ? asArray(input.payments)
-      : suborders.flatMap((suborder: any) => asArray(suborder?.payments ?? suborder?.get?.("payments")));
 
   return {
     collectionRail: getAttr(claim, "rail") ? String(getAttr(claim, "rail")) : null,
@@ -104,6 +114,7 @@ export const buildPaymentCollectionDto = (input: PaymentCollectionDtoInput = {})
     paymentCode,
     paymentMethodLabel,
     paymentUrl: getAttr(latestAttempt, "paymentUrl") ? String(getAttr(latestAttempt, "paymentUrl")) : null,
+    ...(ipaymuDirectInstruction ? { ipaymuDirectInstruction } : {}),
     callbackState,
     manualReviewReason: getAttr(latestAttempt, "manualReviewReason")
       ? String(getAttr(latestAttempt, "manualReviewReason"))

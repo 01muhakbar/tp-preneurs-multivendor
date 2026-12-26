@@ -16,7 +16,12 @@ export const sha256Hex = (value) => createHash("sha256")
     .update(typeof value === "string" ? value : stableStringify(value))
     .digest("hex");
 export const mapIpaymuCreatePaymentAttemptStatus = (response) => {
-    if (response.ok && response.paymentUrl)
+    const directRes = response;
+    const hasPayableArtifact = Boolean(response.paymentUrl ||
+        directRes.paymentNo ||
+        directRes.qrString ||
+        directRes.qrImage);
+    if (response.ok && hasPayableArtifact)
         return "PENDING";
     if (response.status >= 400 && response.status < 500)
         return "FAILED";
@@ -41,6 +46,8 @@ export const persistIpaymuCreatePaymentAttempt = async (input) => {
             replayed: true,
         };
     }
+    const directRes = input.response;
+    const providerReference = directRes.transactionId || input.response.sessionId || null;
     const attempt = await OrderPaymentAttempt.create({
         orderId: input.orderId,
         provider: "IPAYMU",
@@ -49,12 +56,12 @@ export const persistIpaymuCreatePaymentAttempt = async (input) => {
         manualReviewReason: status === "UNKNOWN" ? "IPAYMU_CREATE_UNKNOWN" : null,
         manualReviewCreatedAt: status === "UNKNOWN" ? new Date() : null,
         merchantOrderId: input.merchantOrderId,
-        providerReference: input.response.sessionId,
-        paymentUrl: input.response.paymentUrl,
+        providerReference,
+        paymentUrl: input.response.paymentUrl || null,
         amount: Math.max(0, Math.round(Number(input.amount || 0))),
         currency: "IDR",
         expiryPeriodMinutes: expiryMinutes,
-        expiresAt: new Date(Date.now() + expiryMinutes * 60 * 1000),
+        expiresAt: input.expiresAt || new Date(Date.now() + expiryMinutes * 60 * 1000),
         createdAtProvider: input.createdAtProvider || new Date(),
         idempotencyKeyHash,
         requestFingerprint,
@@ -70,7 +77,7 @@ export const persistIpaymuCreatePaymentAttempt = async (input) => {
         occurrenceKey: randomUUID(),
         providerCallId: randomUUID(),
         merchantOrderId: input.merchantOrderId,
-        providerReference: input.response.sessionId,
+        providerReference,
         amountNormalized: Math.max(0, Math.round(Number(input.amount || 0))),
         providerStatusCode: input.response.status ? String(input.response.status) : null,
         paymentCode: paymentCode ? paymentCode.slice(0, 40) : null,

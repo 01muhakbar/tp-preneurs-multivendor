@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 import {
   Order,
+  OrderCollectionClaim,
   OrderItem,
   OrderPaymentAttempt,
   Payment,
@@ -327,7 +328,7 @@ export const cancelOrderAndRestoreStock = async (
       }
     }
 
-    // 4. OrderPaymentAttempts
+    // 4. OrderPaymentAttempts & OrderCollectionClaim
     try {
       await OrderPaymentAttempt.update(
         {
@@ -340,6 +341,19 @@ export const cancelOrderAndRestoreStock = async (
           where: {
             orderId,
             status: { [Op.in]: ["CREATED", "PENDING"] },
+          },
+          transaction: tx,
+        }
+      );
+      await OrderCollectionClaim.update(
+        {
+          claimState: targetPaymentStatus === "EXPIRED" ? "EXPIRED" : "CANCELLED",
+          terminalAt: new Date(),
+        } as any,
+        {
+          where: {
+            orderId,
+            claimState: { [Op.notIn]: ["PAID"] },
           },
           transaction: tx,
         }

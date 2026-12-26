@@ -43,6 +43,24 @@ const normalizeCollection = (...sources) => {
   };
 };
 
+const parseIpaymuDirectInstructionSafe = (raw) => {
+  if (!raw) return null;
+  if (typeof raw === "object" && raw.type === "IPAYMU_DIRECT") return raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith("{")) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && parsed.type === "IPAYMU_DIRECT") {
+        return parsed;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
 const isPlatformDirectCollection = (collection, payment) => {
   const rail = text(collection?.collectionRail).toUpperCase();
   const channel = text(payment?.paymentChannel).toUpperCase();
@@ -278,9 +296,18 @@ const normalizeGroup = (value, index, orderReference, detailedPayment) => {
     payment.internalReference || payment.externalReference || group.suborderNumber
   );
   const hasPaymentProof = Boolean(payment.proofSubmitted || payment.proof);
+  const ipaymuDirectInstruction =
+    parseIpaymuDirectInstructionSafe(payment.ipaymuDirectInstruction) ||
+    parseIpaymuDirectInstructionSafe(collection.ipaymuDirectInstruction) ||
+    parseIpaymuDirectInstructionSafe(payment.qrPayload) ||
+    null;
   const directPlatformPayment = isPlatformDirectCollection(collection, payment);
-  const hostedPayment = isHostedGatewayCollection(collection, payment);
-  const qrisProofPayment = isQrisCollection(collection, payment);
+  const ipaymuDirectPayment = Boolean(
+    ipaymuDirectInstruction ||
+      text(payment?.paymentType || payment?.method).toUpperCase() === "IPAYMU_DIRECT"
+  );
+  const hostedPayment = !ipaymuDirectPayment && isHostedGatewayCollection(collection, payment);
+  const qrisProofPayment = !ipaymuDirectPayment && isQrisCollection(collection, payment);
   const canNotifyStore = laneStatus === "PAID" || hasPaymentProof;
   const storeContact =
     normalizeWhatsAppNumber(group.storeWhatsapp) ||
@@ -317,22 +344,32 @@ const normalizeGroup = (value, index, orderReference, detailedPayment) => {
             collection.paymentMethodLabel,
           "Platform Direct Pay"
         )
-      : hostedPayment
+      : ipaymuDirectPayment
         ? text(
-            payment.paymentMethodLabel ||
+            ipaymuDirectInstruction?.channelLabel ||
+              payment.paymentMethodLabel ||
               group.paymentMethodLabel ||
               collection.paymentMethodLabel,
-            text(collection?.collectionRail).toUpperCase() === "IPAYMU" ? "iPaymu" : "Duitku POP"
+            "iPaymu"
           )
-        : text(payment.paymentType || payment.paymentChannel || group.paymentMethod, "QRIS"),
+        : hostedPayment
+          ? text(
+              payment.paymentMethodLabel ||
+                group.paymentMethodLabel ||
+                collection.paymentMethodLabel,
+              text(collection?.collectionRail).toUpperCase() === "IPAYMU" ? "iPaymu" : "Duitku POP"
+            )
+          : text(payment.paymentType || payment.paymentChannel || group.paymentMethod, "QRIS"),
     collection,
     collectionRail: collection.collectionRail,
     claimState: collection.claimState,
     attemptStatus: collection.attemptStatus,
     paymentUrl: collection.paymentUrl,
+    ipaymuDirectInstruction,
     callbackState: collection.callbackState,
     manualReviewReason: collection.manualReviewReason,
     isDirectPlatformPayment: directPlatformPayment,
+    isIpaymuDirectPayment: ipaymuDirectPayment,
     isHostedRedirect: hostedPayment,
     isQrisProofPayment: qrisProofPayment,
     merchantName: text(payment.merchantName || group.merchantName, "Not set"),
@@ -406,6 +443,12 @@ export const normalizeOrderPaymentFor2026 = ({
     manualReviewReason: source.manualReviewReason,
     allocations: source.allocations,
   });
+  const ipaymuDirectInstruction =
+    parseIpaymuDirectInstructionSafe(source.ipaymuDirectInstruction) ||
+    parseIpaymuDirectInstructionSafe(source.collection?.ipaymuDirectInstruction) ||
+    primary?.ipaymuDirectInstruction ||
+    groups.find((g) => g.ipaymuDirectInstruction)?.ipaymuDirectInstruction ||
+    null;
 
   return {
     orderId: source.orderId ?? order?.id ?? null,
@@ -420,6 +463,7 @@ export const normalizeOrderPaymentFor2026 = ({
     claimState: collection.claimState,
     attemptStatus: collection.attemptStatus,
     paymentUrl: collection.paymentUrl,
+    ipaymuDirectInstruction,
     callbackState: collection.callbackState,
     manualReviewReason: collection.manualReviewReason,
     createdAt,

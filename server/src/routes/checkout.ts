@@ -8,6 +8,7 @@ import {
   CartItem,
   Category,
   DuitkuCallbackInbox,
+  IpaymuCallbackInbox,
   Order,
   OrderCollectionClaim,
   OrderItem,
@@ -40,8 +41,13 @@ import { IpaymuClient } from "../services/ipaymu/ipaymuClient.service.js";
 import { persistIpaymuCreatePaymentAttempt } from "../services/ipaymu/ipaymuAttemptPersistence.service.js";
 import {
   normalizeIpaymuChannel,
+  normalizeIpaymuDirectChannelForApi,
   normalizeIpaymuMethod,
   parseIpaymuCompoundChannelCode,
+  parseIpaymuDirectInstruction,
+  resolveIpaymuPaymentMethodDisplay,
+  serializeIpaymuDirectInstruction,
+  supportsIpaymuDirectPayment,
 } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
 import {
   resolveDirectPayConfig,
@@ -60,7 +66,10 @@ import {
 } from "../services/orderPaymentAggregation.service.js";
 import { appendPaymentStatusLog } from "../services/paymentStatusLog.service.js";
 import { quoteCoupon } from "../services/coupon.service.js";
-import { resolveOrderExpiryMinutes } from "../services/orderCancellation.service.js";
+import {
+  cancelOrderAndRestoreStock,
+  resolveOrderExpiryMinutes,
+} from "../services/orderCancellation.service.js";
 import {
   buildBuyerOrderPaymentEntry,
 } from "../services/paymentCheckoutView.service.js";
@@ -2332,6 +2341,31 @@ const loadOrderWithSplitRelations = async (lookup: string | number, transaction?
             ],
             required: false,
           },
+          {
+            model: IpaymuCallbackInbox,
+            as: "ipaymuCallbackInboxRows",
+            attributes: [
+              "id",
+              "paymentAttemptId",
+              "resolvedPaymentAttemptId",
+              "trxIdRaw",
+              "sidRaw",
+              "referenceIdRaw",
+              "statusRaw",
+              "statusCodeRaw",
+              "viaRaw",
+              "channelRaw",
+              "totalRaw",
+              "feeRaw",
+              "paidOffRaw",
+              "bindingState",
+              "processingResult",
+              "lastReceivedAt",
+              "createdAt",
+              "updatedAt",
+            ],
+            required: false,
+          },
         ],
       },
       {
@@ -2825,6 +2859,7 @@ const serializeSplitOrder = (order: any) => {
             qrPayload: getAttr(payment, "qrPayload")
               ? String(getAttr(payment, "qrPayload"))
               : null,
+            ipaymuDirectInstruction: parseIpaymuDirectInstruction(getAttr(payment, "qrPayload")),
             instructionText: getAttr(suborder?.paymentProfile, "instructionText")
               ? String(getAttr(suborder?.paymentProfile, "instructionText"))
               : null,
@@ -2881,6 +2916,9 @@ const serializeSplitOrder = (order: any) => {
     orderId,
     getAttr(order, "createdAt")
   );
+  const ipaymuDirectInstruction =
+    groups.find((group: any) => group?.payment?.ipaymuDirectInstruction)?.payment
+      ?.ipaymuDirectInstruction || null;
 
   return {
     orderId,
@@ -2897,6 +2935,7 @@ const serializeSplitOrder = (order: any) => {
     paymentMethodLabel: orderPaymentMethodLabel,
     paymentCode: collection.paymentCode,
     collection,
+    ...(ipaymuDirectInstruction ? { ipaymuDirectInstruction } : {}),
     createdAt: getAttr(order, "createdAt") || null,
     shipmentCount: shippingReadModel.shipmentCount,
     shippingStatus: shippingReadModel.shippingStatus,
@@ -3494,25 +3533,26 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
           parsed.data.groupShipping.map((gs) => [Number(gs.storeId), gs])
         );
         for (const group of prepared.groups) {
+          if (group.isStoreNonPhysical) {
+            group.shippingAmount = 0;
+            group.totalAmount = group.subtotalAmount;
+            continue;
+          }
           const userSelection = shippingByStoreId.get(Number(group.storeId));
           if (userSelection) {
             const matchingRate = (group.availableShippingRates || []).find(
               (r: any) =>
-                r.courierCode === userSelection.courierCode &&
-                r.serviceCode === userSelection.courierService
+                String(r.courierCode || "").toUpperCase() ===
+                  String(userSelection.courierCode || "").toUpperCase() &&
+                String(r.serviceCode || "").toUpperCase() ===
+                  String(userSelection.courierService || "").toUpperCase()
             );
             if (matchingRate) {
               group.courierCode = matchingRate.courierCode;
               group.courierService = matchingRate.serviceCode;
-              group.shippingAmount = matchingRate.shippingFee;
-            } else if (
-              typeof userSelection.shippingFee === "number" &&
-              userSelection.shippingFee >= 0
-            ) {
-              group.courierCode = userSelection.courierCode;
-              group.courierService = userSelection.courierService;
-              group.shippingAmount = userSelection.shippingFee;
+              group.shippingAmount = Math.max(0, Number(matchingRate.shippingFee || 0));
             }
+            // Security: Never trust an arbitrary client-supplied shippingFee when no server rate matches.
             group.totalAmount = group.subtotalAmount + group.shippingAmount;
           }
         }
@@ -3720,6 +3760,26 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         totalAmount: number;
       }> = [];
 
+      const useIpaymuDirect =
+        isIpaymuRequested &&
+        ipaymuConfig?.checkoutMode !== "hosted_redirect" &&
+        supportsIpaymuDirectPayment(ipaymuPaymentMethod, ipaymuPaymentChannel);
+
+      const createdPaymentIds: number[] = [];
+      const createdCartSnapshotRows = cartItems.map((item: any) => ({
+        productId: toNumber(getAttr(item, "id"), 0),
+        quantity: Math.max(1, toNumber(item?.CartItem?.quantity, 1)),
+        variantKey: item?.CartItem?.variantKey ?? null,
+        variantLabel: item?.CartItem?.variantLabel ?? null,
+        variantSelections: item?.CartItem?.variantSelections ?? null,
+        variantSkuSnapshot: item?.CartItem?.variantSkuSnapshot ?? null,
+        variantBarcodeSnapshot: item?.CartItem?.variantBarcodeSnapshot ?? null,
+        unitPriceSnapshot: item?.CartItem?.unitPriceSnapshot ?? null,
+        unitSalePriceSnapshot: item?.CartItem?.unitSalePriceSnapshot ?? null,
+        variantImageSnapshot: item?.CartItem?.variantImageSnapshot ?? null,
+      }));
+      const supportedCartItemVariantFieldsForRestore = await getCheckoutCartItemSupportedVariantFields();
+
       for (let index = 0; index < prepared.groups.length; index += 1) {
         const group = prepared.groups[index];
         const paymentProfile = group.paymentProfile;
@@ -3819,7 +3879,9 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
                   ? "DIRECT_EWALLET"
                   : "DIRECT_QRIS_DYNAMIC"
               : isIpaymuRequested
-                ? "IPAYMU_REDIRECT"
+                ? useIpaymuDirect
+                  ? "IPAYMU_DIRECT"
+                  : "IPAYMU_REDIRECT"
                 : isDuitkuRequested
                   ? "DUITKU_POP"
                   : "QRIS_STATIC",
@@ -3833,6 +3895,7 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
           } as any,
           { transaction: tx }
         );
+        createdPaymentIds.push(Number(payment.id));
         await appendPaymentStatusLog(
           {
             paymentId: Number(payment.id),
@@ -3915,8 +3978,50 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         (parentOrder as any).createdAt
       );
 
+      // Compensating rollback helper if external gateway creation fails after DB commit:
+      // cancels the newly created order, restores inventory, and restores cart items so
+      // the buyer never loses stock/cart or ends up with an unpayable orphan order.
+      const compensateFailedGatewayOrder = async (reason: string) => {
+        try {
+          await cancelOrderAndRestoreStock(
+            Number(parentOrder.id),
+            { type: "SYSTEM" },
+            reason
+          );
+        } catch (cancelErr) {
+          console.error(
+            "[checkout/create-multi-store] failed to compensate orphan order after gateway error",
+            cancelErr
+          );
+        }
+        if (cartId > 0 && createdCartSnapshotRows.length > 0) {
+          try {
+            await CartItem.bulkCreate(
+              createdCartSnapshotRows
+                .filter((row: any) => row.productId > 0)
+                .map((row: any) => ({
+                  cartId,
+                  productId: row.productId,
+                  quantity: row.quantity,
+                  ...buildSupportedSnapshotFields(
+                    row,
+                    supportedCartItemVariantFieldsForRestore,
+                    CHECKOUT_CART_ITEM_VARIANT_FIELDS
+                  ),
+                })) as any
+            );
+          } catch (cartRestoreErr) {
+            console.warn(
+              "[checkout/create-multi-store] failed to restore cart items after gateway error",
+              cartRestoreErr
+            );
+          }
+        }
+      };
+
       let paymentUrl: string | null = null;
       let directSessionSummary: Record<string, any> | null = null;
+      let ipaymuDirectInstructionSummary: Record<string, any> | null = null;
       if (isDuitkuRequested && duitkuConfig) {
         try {
           const orderExpiryMinutes = resolveOrderExpiryMinutes();
@@ -3935,6 +4040,11 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
           })();
 
           const finalPayAmount = Math.floor(discountedGrandTotal);
+          if (finalPayAmount < 1) {
+            const zeroErr = new Error("Total pembayaran tidak valid untuk gateway Duitku.");
+            (zeroErr as any).statusCode = 400;
+            throw zeroErr;
+          }
           const rawItemSum = prepared.groups.flatMap((g: any) => g.items)
             .reduce((sum: number, it: any) => sum + Math.floor(it.price) * (Number(it.qty) || 1), 0);
           const hasDiscountOrAdjustment = rawItemSum !== finalPayAmount;
@@ -3955,7 +4065,7 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             paymentAmount: finalPayAmount,
             merchantOrderId: duitkuMerchantOrderId,
             productDetails: `Pesanan ${compactOrderRef} (TP Preneurs)`.slice(0, 50),
-            email: authUserEmail, // Fix #3: email asli user, bukan hardcoded
+            email: authUserEmail,
             customerVaName: String(resolvedCustomer.name || "Customer").slice(0, 20),
             phoneNumber: resolvedCustomer.phone || undefined,
             paymentMethod: duitkuPaymentMethod || undefined,
@@ -3985,8 +4095,6 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
           const rawResponse = await response.json() as any;
           const normalized = normalizeDuitkuCreateInvoiceResponse(rawResponse);
 
-          // Fix #2: persistensi audit dibuat graceful — jika tabel belum ada di DB,
-          // cukup log warning dan lanjutkan (jangan gagalkan seluruh checkout)
           try {
             const persistedAttempt = await persistDuitkuCreateInvoiceAttempt({
               orderId: parentOrder.id,
@@ -4013,8 +4121,6 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
               }
             }
           } catch (persistErr: any) {
-            // Jika tabel audit belum ada (e.g. deployment baru), log dan lanjutkan.
-            // Pembayaran Duitku tetap berjalan — hanya log audit yang tidak tersimpan.
             console.error(
               "[checkout/create-multi-store] WARNING: Failed to persist Duitku attempt audit (table may not exist). " +
               "Run createDuitkuTables.sql on Hostinger DB to fix this permanently.",
@@ -4029,12 +4135,15 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             (err as any).statusCode = 400;
             throw err;
           }
-          } catch (duitkuError: any) {
-           console.error("[checkout/create-multi-store] Duitku Create Invoice failed:", duitkuError);
-           if (!duitkuError.statusCode) {
-             duitkuError.statusCode = 400;
-           }
-           throw duitkuError;
+        } catch (duitkuError: any) {
+          console.error("[checkout/create-multi-store] Duitku Create Invoice failed:", duitkuError);
+          await compensateFailedGatewayOrder(
+            `Dibatalkan otomatis karena pembuatan sesi Duitku gagal: ${String(duitkuError?.message || "unknown").slice(0, 180)}`
+          );
+          if (!duitkuError.statusCode) {
+            duitkuError.statusCode = 400;
+          }
+          throw duitkuError;
         }
       } else if (isIpaymuRequested && ipaymuConfig) {
         try {
@@ -4066,7 +4175,12 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             referenceId: ipaymuReferenceId,
           });
 
-          const finalPayAmount = Math.max(1, Math.floor(discountedGrandTotal));
+          const finalPayAmount = Math.floor(discountedGrandTotal);
+          if (finalPayAmount < 1) {
+            const zeroErr = new Error("Total pembayaran tidak valid untuk gateway iPaymu.");
+            (zeroErr as any).statusCode = 400;
+            throw zeroErr;
+          }
           const rawItemSum = prepared.groups
             .flatMap((g: any) => g.items)
             .reduce((sum: number, it: any) => sum + Math.floor(it.price) * (Number(it.qty) || 1), 0);
@@ -4091,24 +4205,134 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
               );
 
           const ipaymuClient = new IpaymuClient({ config: ipaymuConfig });
-          const { request: ipaymuReq, response: ipaymuRes } = await ipaymuClient.createRedirectPayment({
-            referenceId: ipaymuReferenceId,
-            amount: finalPayAmount,
-            product: productsArr,
-            qty: qtyArr,
-            price: priceArr,
-            buyerName: String(resolvedCustomer.name || "Customer").slice(0, 80),
-            buyerEmail: authUserEmail,
-            buyerPhone: resolvedCustomer.phone || undefined,
-            paymentMethod: ipaymuPaymentMethod || undefined,
-            paymentChannel: ipaymuPaymentChannel || undefined,
-            returnUrl: returnUrlWithOrderId,
-            notifyUrl: ipaymuConfig.callbackUrl,
-            cancelUrl: cancelUrlWithOrderId,
-            expired: orderExpiryMinutes,
-            expiredType: "minutes",
-            comments: `Pesanan ${compactOrderRef} (TP Preneurs)`,
-          });
+          let persistedReq: any = null;
+          let persistedRes: any = null;
+          let resolvedExpiresAt: Date | null = null;
+
+          if (useIpaymuDirect) {
+            const directTarget = normalizeIpaymuDirectChannelForApi(
+              ipaymuPaymentMethod,
+              ipaymuPaymentChannel
+            );
+            const { request: directReq, response: directRes } =
+              await ipaymuClient.createDirectPayment({
+                referenceId: ipaymuReferenceId,
+                amount: finalPayAmount,
+                name: String(resolvedCustomer.name || "Customer").slice(0, 80),
+                phone: resolvedCustomer.phone || "08000000000",
+                email: authUserEmail,
+                paymentMethod: directTarget.paymentMethod || ipaymuPaymentMethod || "va",
+                paymentChannel: directTarget.paymentChannel || ipaymuPaymentChannel || "bni",
+                notifyUrl: ipaymuConfig.callbackUrl,
+                returnUrl: returnUrlWithOrderId,
+                cancelUrl: cancelUrlWithOrderId,
+                product: productsArr,
+                qty: qtyArr,
+                price: priceArr,
+                expired: orderExpiryMinutes,
+                expiredType: "minutes",
+                comments: `Pesanan ${compactOrderRef} (TP Preneurs)`,
+              });
+
+            persistedReq = directReq;
+            persistedRes = directRes;
+
+            if (!directRes.ok) {
+              const err = new Error(`iPaymu error: ${directRes.message || "Payment rejected"}`);
+              (err as any).statusCode = 400;
+              throw err;
+            }
+
+            if (directRes.expired) {
+              const parsedExp = new Date(directRes.expired.replace(" ", "T") + "+07:00");
+              if (!Number.isNaN(parsedExp.getTime())) {
+                resolvedExpiresAt = parsedExp;
+              }
+            }
+
+            if (directRes.paymentNo || directRes.qrString || directRes.qrImage) {
+              const resolvedVia = directRes.via || directTarget.paymentMethod || "va";
+              const resolvedChannel = directRes.channel || directTarget.paymentChannel || "bni";
+              const channelLabel = resolveIpaymuPaymentMethodDisplay({
+                via: resolvedVia,
+                channel: resolvedChannel,
+                fallback: directRes.paymentName || "iPaymu",
+              });
+              const instructionPayload = {
+                type: "IPAYMU_DIRECT" as const,
+                transactionId: directRes.transactionId,
+                sessionId: directRes.sessionId,
+                referenceId: directRes.referenceId || ipaymuReferenceId,
+                via: resolvedVia,
+                channel: resolvedChannel,
+                channelLabel,
+                paymentNo: directRes.paymentNo,
+                paymentName: directRes.paymentName,
+                qrString: directRes.qrString,
+                qrImage: directRes.qrImage,
+                qrTemplate: directRes.qrTemplate,
+                total: directRes.total ?? finalPayAmount,
+                subTotal: directRes.subTotal ?? finalPayAmount,
+                fee: directRes.fee ?? 0,
+                expired: directRes.expired,
+                note: directRes.note,
+              };
+              ipaymuDirectInstructionSummary = instructionPayload;
+              if (createdPaymentIds.length > 0) {
+                await Payment.update(
+                  {
+                    paymentType: "IPAYMU_DIRECT",
+                    externalReference: directRes.transactionId || directRes.sessionId || null,
+                    qrImageUrl: directRes.qrImage || "",
+                    qrPayload: serializeIpaymuDirectInstruction(instructionPayload),
+                    ...(resolvedExpiresAt ? { expiresAt: resolvedExpiresAt } : {}),
+                  } as any,
+                  {
+                    where: { id: { [Op.in]: createdPaymentIds } },
+                  }
+                );
+              }
+            } else if (directRes.paymentUrl) {
+              paymentUrl = directRes.paymentUrl;
+            }
+          } else {
+            const { request: ipaymuReq, response: ipaymuRes } =
+              await ipaymuClient.createRedirectPayment({
+                referenceId: ipaymuReferenceId,
+                amount: finalPayAmount,
+                product: productsArr,
+                qty: qtyArr,
+                price: priceArr,
+                buyerName: String(resolvedCustomer.name || "Customer").slice(0, 80),
+                buyerEmail: authUserEmail,
+                buyerPhone: resolvedCustomer.phone || undefined,
+                paymentMethod:
+                  ipaymuConfig.checkoutMode === "hosted_redirect"
+                    ? undefined
+                    : ipaymuPaymentMethod || undefined,
+                paymentChannel:
+                  ipaymuConfig.checkoutMode === "hosted_redirect"
+                    ? undefined
+                    : ipaymuPaymentChannel || undefined,
+                returnUrl: returnUrlWithOrderId,
+                notifyUrl: ipaymuConfig.callbackUrl,
+                cancelUrl: cancelUrlWithOrderId,
+                expired: orderExpiryMinutes,
+                expiredType: "minutes",
+                comments: `Pesanan ${compactOrderRef} (TP Preneurs)`,
+              });
+
+            persistedReq = ipaymuReq;
+            persistedRes = ipaymuRes;
+
+            if (ipaymuRes.ok && ipaymuRes.paymentUrl) {
+              paymentUrl = ipaymuRes.paymentUrl;
+            } else {
+              const err = new Error(`iPaymu error: ${ipaymuRes.message || "Payment rejected"}`);
+              (err as any).statusCode = 400;
+              throw err;
+            }
+          }
 
           try {
             const persistedAttempt = await persistIpaymuCreatePaymentAttempt({
@@ -4117,9 +4341,10 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
               merchantOrderId: ipaymuReferenceId,
               amount: finalPayAmount,
               expiryPeriodMinutes: orderExpiryMinutes,
+              expiresAt: resolvedExpiresAt,
               idempotencyKey: idempotentInvoiceNo || invoiceNo,
-              request: ipaymuReq,
-              response: ipaymuRes,
+              request: persistedReq,
+              response: persistedRes,
               createdAtProvider: new Date(),
             });
             const persistedAttemptId = Number((persistedAttempt.attempt as any)?.id || 0);
@@ -4145,16 +4370,11 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
               persistErr?.message || persistErr
             );
           }
-
-          if (ipaymuRes.ok && ipaymuRes.paymentUrl) {
-            paymentUrl = ipaymuRes.paymentUrl;
-          } else {
-            const err = new Error(`iPaymu error: ${ipaymuRes.message || "Payment rejected"}`);
-            (err as any).statusCode = 400;
-            throw err;
-          }
         } catch (ipaymuError: any) {
           console.error("[checkout/create-multi-store] iPaymu Create Payment failed:", ipaymuError);
+          await compensateFailedGatewayOrder(
+            `Dibatalkan otomatis karena pembuatan sesi iPaymu gagal: ${String(ipaymuError?.message || "unknown").slice(0, 180)}`
+          );
           if (!ipaymuError.statusCode) {
             ipaymuError.statusCode = 400;
           }
@@ -4162,7 +4382,12 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         }
       } else if (isPlatformDirectRequested && directPayConfig && selectedDirectChannel) {
         try {
-          const finalPayAmount = Math.max(1, Math.floor(discountedGrandTotal));
+          const finalPayAmount = Math.floor(discountedGrandTotal);
+          if (finalPayAmount < 1) {
+            const zeroErr = new Error("Total pembayaran tidak valid untuk Direct Pay.");
+            (zeroErr as any).statusCode = 400;
+            throw zeroErr;
+          }
           const createdDirect = await createPlatformDirectPaymentSession({
             orderId: parentOrder.id,
             createdByUserId: authUser.id,
@@ -4195,6 +4420,9 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
           console.error(
             "[checkout/create-multi-store] Platform Direct Pay session creation failed:",
             directError
+          );
+          await compensateFailedGatewayOrder(
+            `Dibatalkan otomatis karena pembuatan sesi Direct Pay gagal: ${String(directError?.message || "unknown").slice(0, 180)}`
           );
           if (!directError.statusCode) {
             directError.statusCode = 400;
@@ -4285,6 +4513,9 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
                 : serializeSplitOrder(createdOrder)),
               paymentUrl,
               ...(directSessionSummary ? { directSession: directSessionSummary } : {}),
+              ...(ipaymuDirectInstructionSummary
+                ? { ipaymuDirectInstruction: ipaymuDirectInstructionSummary }
+                : {}),
             }
           : {
               orderId: parentOrder.id,
@@ -4305,6 +4536,9 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
                     : "QRIS",
               paymentUrl,
               ...(directSessionSummary ? { directSession: directSessionSummary } : {}),
+              ...(ipaymuDirectInstructionSummary
+                ? { ipaymuDirectInstruction: ipaymuDirectInstructionSummary }
+                : {}),
               ...(idempotentInvoiceNo
                 ? {
                     idempotency: {

@@ -5,7 +5,9 @@ import {
 } from "../../models/index.js";
 import type { OrderPaymentAttemptStatus } from "../../models/OrderPaymentAttempt.js";
 import type {
+  IpaymuDirectPaymentRequest,
   IpaymuRedirectPaymentRequest,
+  NormalizedIpaymuDirectPaymentResponse,
   NormalizedIpaymuRedirectPaymentResponse,
 } from "./ipaymuTypes.js";
 import { buildIpaymuCompoundChannelCode } from "./ipaymuPaymentChannels.service.js";
@@ -16,9 +18,10 @@ export type PersistIpaymuCreatePaymentAttemptInput = {
   merchantOrderId: string;
   amount: number;
   expiryPeriodMinutes?: number;
+  expiresAt?: Date | null;
   idempotencyKey: string;
-  request: IpaymuRedirectPaymentRequest;
-  response: NormalizedIpaymuRedirectPaymentResponse;
+  request: IpaymuRedirectPaymentRequest | IpaymuDirectPaymentRequest;
+  response: NormalizedIpaymuRedirectPaymentResponse | NormalizedIpaymuDirectPaymentResponse;
   createdAtProvider?: Date | null;
   transaction?: any;
 };
@@ -40,9 +43,16 @@ export const sha256Hex = (value: unknown) =>
     .digest("hex");
 
 export const mapIpaymuCreatePaymentAttemptStatus = (
-  response: NormalizedIpaymuRedirectPaymentResponse
+  response: NormalizedIpaymuRedirectPaymentResponse | NormalizedIpaymuDirectPaymentResponse
 ): OrderPaymentAttemptStatus => {
-  if (response.ok && response.paymentUrl) return "PENDING";
+  const directRes = response as NormalizedIpaymuDirectPaymentResponse;
+  const hasPayableArtifact = Boolean(
+    response.paymentUrl ||
+      directRes.paymentNo ||
+      directRes.qrString ||
+      directRes.qrImage
+  );
+  if (response.ok && hasPayableArtifact) return "PENDING";
   if (response.status >= 400 && response.status < 500) return "FAILED";
   return "UNKNOWN";
 };
@@ -71,6 +81,9 @@ export const persistIpaymuCreatePaymentAttempt = async (
     };
   }
 
+  const directRes = input.response as NormalizedIpaymuDirectPaymentResponse;
+  const providerReference = directRes.transactionId || input.response.sessionId || null;
+
   const attempt = await OrderPaymentAttempt.create(
     {
       orderId: input.orderId,
@@ -80,12 +93,12 @@ export const persistIpaymuCreatePaymentAttempt = async (
       manualReviewReason: status === "UNKNOWN" ? "IPAYMU_CREATE_UNKNOWN" : null,
       manualReviewCreatedAt: status === "UNKNOWN" ? new Date() : null,
       merchantOrderId: input.merchantOrderId,
-      providerReference: input.response.sessionId,
-      paymentUrl: input.response.paymentUrl,
+      providerReference,
+      paymentUrl: input.response.paymentUrl || null,
       amount: Math.max(0, Math.round(Number(input.amount || 0))),
       currency: "IDR",
       expiryPeriodMinutes: expiryMinutes,
-      expiresAt: new Date(Date.now() + expiryMinutes * 60 * 1000),
+      expiresAt: input.expiresAt || new Date(Date.now() + expiryMinutes * 60 * 1000),
       createdAtProvider: input.createdAtProvider || new Date(),
       idempotencyKeyHash,
       requestFingerprint,
@@ -109,7 +122,7 @@ export const persistIpaymuCreatePaymentAttempt = async (
       occurrenceKey: randomUUID(),
       providerCallId: randomUUID(),
       merchantOrderId: input.merchantOrderId,
-      providerReference: input.response.sessionId,
+      providerReference,
       amountNormalized: Math.max(0, Math.round(Number(input.amount || 0))),
       providerStatusCode: input.response.status ? String(input.response.status) : null,
       paymentCode: paymentCode ? paymentCode.slice(0, 40) : null,

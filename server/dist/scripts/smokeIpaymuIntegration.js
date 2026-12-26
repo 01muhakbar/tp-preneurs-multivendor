@@ -5,7 +5,7 @@ import { resolveIpaymuConfig } from "../services/ipaymu/ipaymuConfig.service.js"
 import { buildIpaymuRequestHeaders, buildIpaymuRequestSignature, formatIpaymuTimestamp, hmacSha256LowerHex, sha256LowerHex, verifyIpaymuCallbackSignature, } from "../services/ipaymu/ipaymuSigner.service.js";
 import { parseAndVerifyIpaymuCallback } from "../services/ipaymu/ipaymuCallbackParser.service.js";
 import { IpaymuClient } from "../services/ipaymu/ipaymuClient.service.js";
-import { normalizeDynamicIpaymuChannels } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
+import { normalizeDynamicIpaymuChannels, normalizeIpaymuDirectChannelForApi, parseIpaymuDirectInstruction, serializeIpaymuDirectInstruction, supportsIpaymuDirectPayment, } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
 async function run() {
     console.log("=== [1] Testing StoreSettings secret redaction (Fase 0 security fix) ===");
     const saved = mergeStoreSettingsForUpdate({}, {
@@ -135,7 +135,28 @@ async function run() {
         apiKey: "SANDBOX-IPAYMU-SECRET-KEY-999",
     });
     assert.equal(badSigCheck.valid, false);
-    console.log("PASS: iPaymu callback parser & signature verifier work for JSON and form-urlencoded.");
+    // Verify sorted-JSON (ksort + json_encode) X-Signature for form-urlencoded callbacks per iPaymu v2 docs
+    const ksortFields = {
+        channel: "bni",
+        reference_id: "TP-261226-0176",
+        sid: "SID-KSORT",
+        status: "berhasil",
+        status_code: "1",
+        total: "28000",
+        trx_id: "554433",
+        via: "va",
+    };
+    const ksortSig = hmacSha256LowerHex(JSON.stringify(ksortFields), "0000001234567890");
+    const unsortedFormBody = "trx_id=554433&status=berhasil&via=va&reference_id=TP-261226-0176&total=28000&sid=SID-KSORT&status_code=1&channel=bni";
+    const parsedKsort = parseAndVerifyIpaymuCallback({
+        rawBody: Buffer.from(unsortedFormBody, "utf8"),
+        contentType: "application/x-www-form-urlencoded",
+        headerSignature: ksortSig,
+        va: "0000001234567890",
+        apiKey: "SANDBOX-IPAYMU-SECRET-KEY-999",
+    });
+    assert.equal(parsedKsort.signatureValid, true, "ksort sorted-JSON callback signature should validate!");
+    console.log("PASS: iPaymu callback parser & signature verifier work for JSON, raw form, and ksort sorted-JSON.");
     console.log("=== [5] Testing iPaymu Client & Channel Normalization ===");
     const normalizedChannels = normalizeDynamicIpaymuChannels([
         {
@@ -157,7 +178,57 @@ async function run() {
     assert.equal(normalizedChannels.length, 2, "Maintenance channel should be filtered out");
     assert.equal(normalizedChannels[0].code, "va:bca");
     assert.equal(normalizedChannels[1].code, "qris:qris");
-    const mockFetch = async (url) => {
+    const mockFetch = async (url, init) => {
+        if (url.endsWith("/api/v2/payment/direct")) {
+            const reqBody = JSON.parse(String(init?.body || "{}"));
+            if (reqBody.paymentMethod === "qris") {
+                return {
+                    ok: true,
+                    status: 200,
+                    text: async () => JSON.stringify({
+                        Status: 200,
+                        Success: true,
+                        Message: "Success",
+                        Data: {
+                            SessionId: "SID-DIRECT-QRIS",
+                            TransactionId: 991122,
+                            ReferenceId: reqBody.referenceId,
+                            Via: "qris",
+                            Channel: "mpm",
+                            PaymentName: "TP PRENEURS QRIS",
+                            QrString: "00020101021226680016ID.CO.NOBUBANK.WWW0118936005030000089824",
+                            QrImage: "https://sandbox.ipaymu.com/qr/991122.png",
+                            Total: reqBody.amount,
+                            SubTotal: reqBody.amount,
+                            Fee: 200,
+                            Expired: "2026-12-26 16:45:00",
+                        },
+                    }),
+                };
+            }
+            return {
+                ok: true,
+                status: 200,
+                text: async () => JSON.stringify({
+                    Status: 200,
+                    Success: true,
+                    Message: "Success",
+                    Data: {
+                        SessionId: "SID-DIRECT-BNI",
+                        TransactionId: 887766,
+                        ReferenceId: reqBody.referenceId,
+                        Via: reqBody.paymentMethod,
+                        Channel: reqBody.paymentChannel,
+                        PaymentNo: "8808001234567890",
+                        PaymentName: "iPaymu TP PRENEURS",
+                        Total: reqBody.amount + 3500,
+                        SubTotal: reqBody.amount,
+                        Fee: 3500,
+                        Expired: "2026-12-27 15:46:00",
+                    },
+                }),
+            };
+        }
         if (url.endsWith("/api/v2/payment")) {
             return {
                 ok: true,
@@ -197,11 +268,75 @@ async function run() {
     assert.equal(created.response.ok, true);
     assert.equal(created.response.sessionId, "SID-MOCK-001");
     assert.equal(created.response.paymentUrl, "https://sandbox-payment.ipaymu.com/SID-MOCK-001");
+    console.log("=== [6] Testing iPaymu Direct Payment API (BNI VA & QRIS MPM) ===");
+    assert.equal(supportsIpaymuDirectPayment("va", "bni"), true);
+    assert.equal(supportsIpaymuDirectPayment("qris", "mpm"), true);
+    assert.equal(supportsIpaymuDirectPayment("cstore", "indomaret"), true);
+    assert.equal(supportsIpaymuDirectPayment("ewallet", "ovo"), false);
+    assert.equal(supportsIpaymuDirectPayment("cc", "cc"), false);
+    assert.deepEqual(normalizeIpaymuDirectChannelForApi("qris", "qris"), {
+        paymentMethod: "qris",
+        paymentChannel: "mpm",
+    });
+    const directBni = await client.createDirectPayment({
+        referenceId: "TP-261226-0176",
+        amount: 28000,
+        name: "Muhammad Akbar Akhmad",
+        phone: "081527605571",
+        email: "buyer@example.com",
+        paymentMethod: "va",
+        paymentChannel: "bni",
+        expired: 1440,
+        expiredType: "minutes",
+    });
+    assert.equal(directBni.response.ok, true);
+    assert.equal(directBni.response.channel, "bni");
+    assert.equal(directBni.response.paymentNo, "8808001234567890");
+    assert.equal(directBni.response.transactionId, "887766");
+    assert.equal(directBni.request.expired, 24);
+    assert.equal(directBni.request.expiredType, "hours");
+    const directQris = await client.createDirectPayment({
+        referenceId: "TP-261226-0177",
+        amount: 28000,
+        name: "Muhammad Akbar Akhmad",
+        phone: "081527605571",
+        email: "buyer@example.com",
+        paymentMethod: "qris",
+        paymentChannel: "mpm",
+        expired: 1440,
+        expiredType: "minutes",
+    });
+    assert.equal(directQris.response.ok, true);
+    assert.ok(directQris.response.qrString?.startsWith("000201"));
+    assert.equal(directQris.request.expired, 60, "QRIS expiry must be capped safely at 60 minutes");
+    assert.equal(directQris.request.expiredType, "minutes");
+    const serializedInstr = serializeIpaymuDirectInstruction({
+        type: "IPAYMU_DIRECT",
+        transactionId: directBni.response.transactionId,
+        sessionId: directBni.response.sessionId,
+        referenceId: directBni.response.referenceId,
+        via: "va",
+        channel: "bni",
+        channelLabel: "iPaymu - BNI VA",
+        paymentNo: directBni.response.paymentNo,
+        paymentName: directBni.response.paymentName,
+        qrString: null,
+        qrImage: null,
+        qrTemplate: null,
+        total: 31500,
+        subTotal: 28000,
+        fee: 3500,
+        expired: directBni.response.expired,
+        note: null,
+    });
+    const parsedInstr = parseIpaymuDirectInstruction(serializedInstr);
+    assert.equal(parsedInstr?.paymentNo, "8808001234567890");
+    assert.equal(parsedInstr?.channel, "bni");
     const txCheck = await client.checkTransaction("12345678");
     assert.equal(txCheck.ok, true);
     assert.equal(txCheck.statusCode, 1);
     assert.equal(txCheck.amount, 28000);
-    console.log("PASS: iPaymu client createRedirectPayment & checkTransaction verified.");
+    console.log("PASS: iPaymu client createRedirectPayment, createDirectPayment (BNI VA & QRIS), & checkTransaction verified.");
     console.log("\nALL IPAYMU & ANTI-CONFLICT SMOKE TESTS PASSED!");
 }
 run().catch((err) => {

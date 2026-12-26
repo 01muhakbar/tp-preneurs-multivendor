@@ -116,7 +116,7 @@ export default function CheckoutPaymentRedirectScreen({
     }
   }, [redirectUrl, orderDetailPath]);
 
-  // Handle browser Back button (bfcache restore / returning from external gateway)
+  // Handle browser Back button (bfcache restore when returning from external gateway)
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
 
@@ -128,22 +128,14 @@ export default function CheckoutPaymentRedirectScreen({
     };
 
     const handlePageShow = (event) => {
-      if (event?.persisted || hasTriggeredRedirectRef.current) {
-        handleReturnedToPage();
-      }
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible" && hasTriggeredRedirectRef.current) {
+      if (event?.persisted && hasTriggeredRedirectRef.current) {
         handleReturnedToPage();
       }
     };
 
     window.addEventListener("pageshow", handlePageShow);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       window.removeEventListener("pageshow", handlePageShow);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [navigate, orderDetailPath]);
 

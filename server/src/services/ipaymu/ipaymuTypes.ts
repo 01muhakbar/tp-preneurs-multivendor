@@ -74,6 +74,116 @@ export type NormalizedIpaymuRedirectPaymentResponse = {
   raw: IpaymuRedirectPaymentRawResponse;
 };
 
+export type IpaymuDirectPaymentInput = {
+  referenceId: string;
+  amount: number;
+  name: string;
+  phone: string;
+  email: string;
+  paymentMethod: string;
+  paymentChannel: string;
+  notifyUrl?: string;
+  returnUrl?: string;
+  cancelUrl?: string;
+  product?: string[];
+  qty?: string[];
+  price?: string[];
+  expired?: number;
+  expiredType?: "seconds" | "minutes" | "hours" | "days";
+  comments?: string;
+  feeDirection?: "MERCHANT" | "BUYER";
+};
+
+export type IpaymuDirectPaymentRequest = {
+  name: string;
+  phone: string;
+  email: string;
+  amount: number;
+  notifyUrl: string;
+  referenceId: string;
+  paymentMethod: string;
+  paymentChannel: string;
+  product?: string[];
+  qty?: string[];
+  price?: string[];
+  expired?: number;
+  expiredType?: "seconds" | "minutes" | "hours" | "days";
+  comments?: string;
+  feeDirection?: "MERCHANT" | "BUYER";
+  returnUrl?: string;
+  cancelUrl?: string;
+};
+
+export type IpaymuDirectPaymentRawResponse = {
+  Status?: number;
+  Success?: boolean;
+  Message?: string;
+  Data?: {
+    SessionId?: string | number;
+    SessionID?: string | number;
+    TransactionId?: number | string;
+    ReferenceId?: string;
+    Via?: string;
+    Channel?: string;
+    PaymentNo?: string;
+    PaymentName?: string;
+    QrString?: string | null;
+    QrImage?: string | null;
+    QrTemplate?: string | null;
+    Total?: number | string;
+    SubTotal?: number | string;
+    Fee?: number | string;
+    Expired?: string | null;
+    Note?: string | null;
+    Url?: string | null;
+    [key: string]: unknown;
+  } | null;
+  [key: string]: unknown;
+};
+
+export type NormalizedIpaymuDirectPaymentResponse = {
+  ok: boolean;
+  status: number;
+  message: string;
+  sessionId: string | null;
+  transactionId: string | null;
+  referenceId: string | null;
+  via: string | null;
+  channel: string | null;
+  paymentNo: string | null;
+  paymentName: string | null;
+  qrString: string | null;
+  qrImage: string | null;
+  qrTemplate: string | null;
+  paymentUrl: string | null;
+  total: number | null;
+  subTotal: number | null;
+  fee: number | null;
+  expired: string | null;
+  note: string | null;
+  raw: IpaymuDirectPaymentRawResponse;
+};
+
+export type IpaymuDirectInstructionPayload = {
+  type: "IPAYMU_DIRECT";
+  transactionId: string | null;
+  sessionId: string | null;
+  referenceId: string | null;
+  via: string;
+  channel: string;
+  channelLabel: string;
+  paymentNo: string | null;
+  paymentName: string | null;
+  qrString: string | null;
+  qrImage: string | null;
+  qrTemplate: string | null;
+  total: number;
+  subTotal: number;
+  fee: number;
+  expired: string | null;
+  note: string | null;
+};
+
 export type IpaymuChannelCategory =
   | "Virtual Account"
   | "QRIS"

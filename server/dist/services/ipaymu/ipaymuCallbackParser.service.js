@@ -147,6 +147,7 @@ export const parseAndVerifyIpaymuCallback = (input) => {
     const merchantMatchesConfig = !normalizedFields.merchant || normalizedFields.merchant === input.va;
     const sigCheck = verifyIpaymuCallbackSignature({
         rawBody,
+        parsedFields: rawFields,
         headerSignature: input.headerSignature,
         va: input.va,
         apiKey: input.apiKey,

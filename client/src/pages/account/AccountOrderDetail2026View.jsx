@@ -334,6 +334,8 @@ export default function AccountOrderDetail2026View({
   onTrackFromSuccessModal,
   returnReference = "",
   isPaymentSuccessReturn = false,
+  isIpaymuOrder = false,
+  ipaymuChannels = [],
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -1508,11 +1510,24 @@ export default function AccountOrderDetail2026View({
             <div className="tp-shopee-detail__meta-val-wrap">
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "2px" }}>
                 <span className="tp-shopee-detail__meta-val">{orderMeta.paymentMethod}</span>
-                {String(orderMeta.paymentMethod || "").toLowerCase().includes("duitku") && (
+                {(String(orderMeta.paymentMethod || "").toLowerCase().includes("duitku") ||
+                  String(orderMeta.paymentMethod || "").toLowerCase().includes("ipaymu") ||
+                  isIpaymuOrder) && (
                   <span style={{ fontSize: "0.72rem", color: isOrderPaid ? "#22c55e" : "#94a3b8" }}>
-                    {isOrderPaid
-                      ? (isIndo ? "✓ Terverifikasi otomatis via Duitku Gateway" : "✓ Auto-verified via Duitku Gateway")
-                      : (isIndo ? "Verifikasi otomatis gateway (tanpa unggah struk manual)" : "Automated gateway verification (no manual receipt needed)")}
+                    {(() => {
+                      const gw =
+                        isIpaymuOrder ||
+                        String(orderMeta.paymentMethod || "").toLowerCase().includes("ipaymu")
+                          ? "iPaymu"
+                          : "Duitku";
+                      return isOrderPaid
+                        ? isIndo
+                          ? `✓ Terverifikasi otomatis via ${gw} Gateway`
+                          : `✓ Auto-verified via ${gw} Gateway`
+                        : isIndo
+                          ? `Verifikasi otomatis ${gw} (tanpa unggah struk manual)`
+                          : `Automated ${gw} verification (no manual receipt needed)`;
+                    })()}
                   </span>
                 )}
               </div>
@@ -1735,6 +1750,14 @@ export default function AccountOrderDetail2026View({
             <button
               type="button"
               onClick={() => {
+                const hasIpaymuDirect = Boolean(
+                  groupedOrder?.ipaymuDirectInstruction ||
+                    groupedOrder?.collection?.ipaymuDirectInstruction
+                );
+                if (hasIpaymuDirect && onPayNow) {
+                  onPayNow();
+                  return;
+                }
                 const payUrl = orderDetail.actionability?.payment?.url;
                 if (payUrl && /^https?:\/\//i.test(payUrl)) {
                   window.location.href = payUrl;
@@ -2625,7 +2648,7 @@ export default function AccountOrderDetail2026View({
                 <div className="tp-payment-success-modal__receipt-row">
                   <span className="tp-payment-success-modal__receipt-label">{t.paymentMethod}</span>
                   <span className="tp-payment-success-modal__receipt-val">
-                    {orderMeta.paymentMethod || "Duitku"}
+                    {orderMeta.paymentMethod || (isIpaymuOrder ? "iPaymu" : "Payment Gateway")}
                   </span>
                 </div>
 
@@ -2765,9 +2788,67 @@ export default function AccountOrderDetail2026View({
               <strong className="tp-change-payment-modal__order-value">{orderMeta.orderNo}</strong>
             </div>
 
-            {/* Body: Channels grouped by Category */}
+            {/* Body: Channels grouped by Category (dynamically uses iPaymu channels for iPaymu orders) */}
             <div className="tp-change-payment-modal__body">
               {(() => {
+                const useIpaymuList =
+                  isIpaymuOrder ||
+                  String(orderMeta.paymentMethod || "").toLowerCase().includes("ipaymu");
+
+                const fallbackIpaymuList = [
+                  { code: "qris:mpm", label: "QRIS (Semua E-Wallet & M-Banking)", category: "QRIS", desc: "Scan instan dari semua aplikasi bank & e-wallet" },
+                  { code: "va:bca", label: "BCA Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:bni", label: "BNI Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:bri", label: "BRI Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:mandiri", label: "Mandiri Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:bsi", label: "BSI Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:permata", label: "Permata Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:cimb", label: "CIMB Niaga Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:danamon", label: "Danamon Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:bmi", label: "Muamalat Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:btn", label: "BTN Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "va:bag", label: "BAG Virtual Account", category: "Virtual Account", desc: "Cek otomatis via iPaymu" },
+                  { code: "cstore:indomaret", label: "Indomaret", category: "Retail", desc: "Bayar tunai di gerai Indomaret" },
+                  { code: "cstore:alfamart", label: "Alfamart", category: "Retail", desc: "Bayar tunai di gerai Alfamart" },
+                ];
+
+                const sourceMethods = useIpaymuList
+                  ? (Array.isArray(ipaymuChannels) && ipaymuChannels.length > 0
+                      ? ipaymuChannels.map((ch) => ({
+                          code: ch.code,
+                          label: ch.label,
+                          category:
+                            ch.category === "QRIS"
+                              ? "qris"
+                              : ch.category === "Virtual Account"
+                                ? "va"
+                                : ch.category === "E-Wallet"
+                                  ? "ewallet"
+                                  : "retail",
+                          desc:
+                            ch.category === "QRIS"
+                              ? isIndo
+                                ? "QRIS Dinamis iPaymu (cek otomatis)"
+                                : "iPaymu Dynamic QRIS (auto-verified)"
+                              : ch.category === "Virtual Account"
+                                ? isIndo
+                                  ? "Nomor VA langsung terbit via iPaymu"
+                                  : "Instant VA number issued via iPaymu"
+                                : isIndo
+                                  ? "Pembayaran resmi via iPaymu"
+                                  : "Official iPaymu payment channel",
+                        }))
+                      : fallbackIpaymuList.map((ch) => ({
+                          ...ch,
+                          category:
+                            ch.category === "QRIS"
+                              ? "qris"
+                              : ch.category === "Virtual Account"
+                                ? "va"
+                                : "retail",
+                        })))
+                  : DUITKU_PAYMENT_METHODS;
+
                 const categories = [
                   {
                     id: "qris",
@@ -2792,7 +2873,7 @@ export default function AccountOrderDetail2026View({
                 ];
 
                 return categories.map((cat) => {
-                  const methods = DUITKU_PAYMENT_METHODS.filter((m) => m.category === cat.id);
+                  const methods = sourceMethods.filter((m) => m.category === cat.id);
                   if (!methods.length) return null;
 
                   return (

@@ -1,13 +1,14 @@
 import { Router } from "express";
 import { z } from "zod";
 import requireAuth from "../middleware/requireAuth.js";
-import { Order, OrderCollectionClaim, OrderPaymentAttempt, OrderPaymentAttemptEvent, Payment, PaymentProof, PaymentStatusLog, Product, Store, StorePaymentProfile, Suborder, SuborderItem, User, DuitkuCallbackInbox, sequelize, } from "../models/index.js";
+import { Order, OrderCollectionClaim, OrderPaymentAttempt, OrderPaymentAttemptEvent, Payment, PaymentProof, PaymentStatusLog, Product, Store, StorePaymentProfile, Suborder, SuborderItem, User, DuitkuCallbackInbox, IpaymuCallbackInbox, sequelize, } from "../models/index.js";
 import { recalculateParentOrderFulfillmentStatus, recalculateParentOrderPaymentStatus, } from "../services/orderPaymentAggregation.service.js";
 import { expirePaymentIfNeeded } from "../services/paymentExpiry.service.js";
 import { appendPaymentStatusLog } from "../services/paymentStatusLog.service.js";
 import { buildBuyerCancelActionability, resolveBuyerFacingPaymentStatus, } from "../services/paymentCheckoutView.service.js";
 import { buildGroupedPaymentReadModel } from "../services/groupedPaymentReadModel.service.js";
 import { buildPaymentCollectionDto } from "../services/payments/paymentCollectionDto.service.js";
+import { parseIpaymuDirectInstruction } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
 import { createSellerNotificationsForStoreRecipients } from "../services/notification.service.js";
 import { appendAuditNote, getRequestTraceId, } from "../services/operationalAudit.service.js";
 import { paymentMutationRateLimit } from "../middleware/rateLimit.js";
@@ -214,6 +215,7 @@ const serializePaymentDetail = (payment) => {
         status: String(getAttr(payment, "status") || "CREATED"),
         qrImageUrl: getAttr(payment, "qrImageUrl") ? String(getAttr(payment, "qrImageUrl")) : null,
         qrPayload: getAttr(payment, "qrPayload") ? String(getAttr(payment, "qrPayload")) : null,
+        ipaymuDirectInstruction: parseIpaymuDirectInstruction(getAttr(payment, "qrPayload")),
         instructionText: getAttr(paymentProfile, "instructionText")
             ? String(getAttr(paymentProfile, "instructionText"))
             : null,
@@ -330,6 +332,12 @@ const loadPaymentForActor = async (paymentId) => Payment.findByPk(paymentId, {
                                     model: DuitkuCallbackInbox,
                                     as: "callbackInboxRows",
                                     attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "merchantOrderIdRaw", "providerReferenceRaw", "paymentCodeRaw", "amountRaw", "bindingState", "processingResult", "lastReceivedAt", "createdAt", "updatedAt"],
+                                    required: false,
+                                },
+                                {
+                                    model: IpaymuCallbackInbox,
+                                    as: "ipaymuCallbackInboxRows",
+                                    attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "trxIdRaw", "sidRaw", "referenceIdRaw", "statusRaw", "statusCodeRaw", "viaRaw", "channelRaw", "totalRaw", "feeRaw", "paidOffRaw", "bindingState", "processingResult", "lastReceivedAt", "createdAt", "updatedAt"],
                                     required: false,
                                 },
                             ],
@@ -646,8 +654,33 @@ router.post("/:paymentId/cancel", paymentMutationRateLimit, async (req, res) => 
                 }),
             }, tx);
             if (orderId > 0) {
-                await recalculateParentOrderPaymentStatus(orderId, tx);
+                const nextParentPayStatus = await recalculateParentOrderPaymentStatus(orderId, tx);
                 await recalculateParentOrderFulfillmentStatus(orderId, tx);
+                // Keep OrderPaymentAttempt & OrderCollectionClaim synchronized when order has no remaining unpaid/paid suborders
+                const normalizedParentPay = String(nextParentPayStatus || "").toUpperCase();
+                if (normalizedParentPay === "CANCELLED" || normalizedParentPay === "EXPIRED") {
+                    const cancelNow = new Date();
+                    await OrderPaymentAttempt.update({
+                        status: "CANCELLED",
+                        cancelledAt: cancelNow,
+                    }, {
+                        where: {
+                            orderId,
+                            status: ["CREATED", "PENDING"],
+                        },
+                        transaction: tx,
+                    }).catch(() => { });
+                    await OrderCollectionClaim.update({
+                        claimState: "CANCELLED",
+                        terminalAt: cancelNow,
+                    }, {
+                        where: {
+                            orderId,
+                            claimState: ["CLAIMED"],
+                        },
+                        transaction: tx,
+                    }).catch(() => { });
+                }
             }
             await tx.commit();
         }

@@ -37,9 +37,16 @@ import { resolveIpaymuConfig } from "../services/ipaymu/ipaymuConfig.service.js"
 import { IpaymuClient } from "../services/ipaymu/ipaymuClient.service.js";
 import { persistIpaymuCreatePaymentAttempt } from "../services/ipaymu/ipaymuAttemptPersistence.service.js";
 import {
+  normalizeIpaymuDirectChannelForApi,
   parseIpaymuCompoundChannelCode,
+  parseIpaymuDirectInstruction,
   resolveIpaymuPaymentMethodDisplay,
+  serializeIpaymuDirectInstruction,
+  supportsIpaymuDirectPayment,
 } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
+import { parseAndVerifyIpaymuCallback } from "../services/ipaymu/ipaymuCallbackParser.service.js";
+import { storeValidIpaymuCallback } from "../services/ipaymu/ipaymuCallbackStorage.service.js";
+import { applyIpaymuCallback } from "../services/payments/financialTransaction.service.js";
 import {
   buildDuitkuCreateInvoiceRequest,
   normalizeDuitkuCreateInvoiceResponse,
@@ -3599,20 +3606,32 @@ router.post(
         });
       }
 
-      const requestedPaymentMethod = typeof req.body?.paymentMethod === "string" && req.body.paymentMethod.trim()
-        ? normalizeDuitkuPaymentMethodCode(req.body.paymentMethod)
-        : null;
-      const forceNew = Boolean(req.body?.forceNew || requestedPaymentMethod);
+      const rawRequestedMethodStr =
+        typeof req.body?.paymentMethod === "string" ? req.body.paymentMethod.trim() : "";
+      const rawIpaymuChannelStr =
+        typeof req.body?.ipaymuPaymentChannel === "string"
+          ? req.body.ipaymuPaymentChannel.trim()
+          : typeof req.body?.paymentChannel === "string"
+            ? req.body.paymentChannel.trim()
+            : rawRequestedMethodStr.includes(":")
+              ? rawRequestedMethodStr
+              : "";
+      const requestedPaymentMethod =
+        rawRequestedMethodStr && !rawRequestedMethodStr.includes(":")
+          ? normalizeDuitkuPaymentMethodCode(rawRequestedMethodStr)
+          : null;
+      const forceNew = Boolean(
+        req.body?.forceNew || requestedPaymentMethod || rawIpaymuChannelStr
+      );
 
-      // Find existing active payment attempt if NOT forcing a new session or changing payment method
+      // Find existing active (non-expired) payment attempt if NOT forcing a new session or changing payment method
       if (!forceNew) {
-        let activeAttempt = null;
+        let activeAttempt: any = null;
         try {
           activeAttempt = await OrderPaymentAttempt.findOne({
             where: {
               orderId,
               status: { [Op.in]: ["CREATED", "PENDING"] },
-              paymentUrl: { [Op.ne]: null },
             },
             order: [["id", "DESC"]],
           });
@@ -3620,12 +3639,50 @@ router.post(
           // Graceful
         }
 
-        if (activeAttempt && (activeAttempt as any).paymentUrl) {
+        const attemptExpMs = activeAttempt?.expiresAt
+          ? new Date(activeAttempt.expiresAt).getTime()
+          : null;
+        const isAttemptStillValid =
+          Boolean(activeAttempt) &&
+          (!attemptExpMs || !Number.isFinite(attemptExpMs) || attemptExpMs > Date.now());
+
+        if (isAttemptStillValid && activeAttempt.paymentUrl) {
           return res.json({
             success: true,
-            paymentUrl: (activeAttempt as any).paymentUrl,
+            paymentUrl: activeAttempt.paymentUrl,
             paymentMethod: (order as any).paymentMethod,
+            provider: activeAttempt.provider,
           });
+        }
+
+        if (isAttemptStillValid && String(activeAttempt.provider || "").toUpperCase() === "IPAYMU") {
+          // Check if this order has a live IPAYMU_DIRECT instruction saved on Payment
+          const suborderIds = (
+            await Suborder.findAll({ where: { orderId }, attributes: ["id"] })
+          ).map((s: any) => Number(s.id));
+          if (suborderIds.length > 0) {
+            const directPayment = await Payment.findOne({
+              where: {
+                suborderId: { [Op.in]: suborderIds },
+                paymentType: "IPAYMU_DIRECT",
+              },
+              order: [["id", "DESC"]],
+            });
+            const directInstruction = parseIpaymuDirectInstruction(
+              (directPayment as any)?.qrPayload
+            );
+            if (directInstruction) {
+              return res.json({
+                success: true,
+                provider: "IPAYMU",
+                paymentType: "IPAYMU_DIRECT",
+                redirectToPaymentPage: true,
+                paymentPagePath: `/user/my-orders/${orderId}/payment`,
+                paymentMethod: directInstruction.channelLabel || (order as any).paymentMethod,
+                ipaymuDirectInstruction: directInstruction,
+              });
+            }
+          }
         }
       }
 
@@ -3679,13 +3736,14 @@ router.post(
           Number(orderId),
           (order as any).createdAt
         );
-        const parsedIpaymu = parseIpaymuCompoundChannelCode(
-          req.body?.ipaymuPaymentChannel || req.body?.paymentChannel || ""
-        );
+        const parsedIpaymu = parseIpaymuCompoundChannelCode(rawIpaymuChannelStr);
         const ipaymuMethod =
           String(req.body?.ipaymuPaymentMethod || parsedIpaymu.paymentMethod || "").trim() ||
           undefined;
         const ipaymuChannel = parsedIpaymu.paymentChannel || undefined;
+        const useDirect =
+          ipaymuConfig.checkoutMode !== "hosted_redirect" &&
+          supportsIpaymuDirectPayment(ipaymuMethod, ipaymuChannel);
 
         const attemptSuffix = `-IP-${Date.now().toString().slice(-4)}`;
         const attemptReferenceId =
@@ -3706,48 +3764,155 @@ router.post(
 
         const finalAmount = Math.max(1, Math.floor(Number((order as any).totalAmount || 0)));
         const ipaymuClient = new IpaymuClient({ config: ipaymuConfig });
-        const { request: ipaymuReq, response: ipaymuRes } = await ipaymuClient.createRedirectPayment({
-          referenceId: attemptReferenceId,
-          amount: finalAmount,
-          product: [`Pesanan ${compactOrderRef} (TP Preneurs)`],
-          qty: ["1"],
-          price: [String(finalAmount)],
-          buyerName: String((order as any).customerName || (user as any)?.name || "Customer").slice(0, 80),
-          buyerEmail: customerEmail,
-          buyerPhone:
-            String((order as any).customerPhone || (user as any)?.phoneNumber || "").trim() ||
-            undefined,
-          paymentMethod: ipaymuMethod,
-          paymentChannel: ipaymuChannel,
-          returnUrl: buildUrlWithParams(ipaymuConfig.returnUrl, {
-            provider: "ipaymu",
-            orderId: String(orderId),
-            referenceId: attemptReferenceId,
-          }),
-          cancelUrl: buildUrlWithParams(ipaymuConfig.cancelUrl, {
-            provider: "ipaymu",
-            orderId: String(orderId),
-            referenceId: attemptReferenceId,
-          }),
-          notifyUrl: ipaymuConfig.callbackUrl,
-          expired: orderExpiryMinutes,
-          expiredType: "minutes",
-          comments: `Pesanan ${compactOrderRef} (TP Preneurs)`,
-        });
+        let ipaymuReq: any = null;
+        let ipaymuRes: any = null;
+        let resolvedExpiresAt: Date | null = null;
+        let directInstructionPayload: any = null;
 
-        if (ipaymuRes.ok && ipaymuRes.paymentUrl) {
-          const updatedLabel = resolveIpaymuPaymentMethodDisplay({
-            via: ipaymuMethod,
-            channel: ipaymuChannel,
-            fallback: "iPaymu",
+        if (useDirect) {
+          const directTarget = normalizeIpaymuDirectChannelForApi(ipaymuMethod, ipaymuChannel);
+          const created = await ipaymuClient.createDirectPayment({
+            referenceId: attemptReferenceId,
+            amount: finalAmount,
+            name: String((order as any).customerName || (user as any)?.name || "Customer").slice(0, 80),
+            email: customerEmail,
+            phone:
+              String((order as any).customerPhone || (user as any)?.phoneNumber || "08000000000").trim() ||
+              "08000000000",
+            paymentMethod: directTarget.paymentMethod || ipaymuMethod || "va",
+            paymentChannel: directTarget.paymentChannel || ipaymuChannel || "bni",
+            product: [`Pesanan ${compactOrderRef} (TP Preneurs)`],
+            qty: ["1"],
+            price: [String(finalAmount)],
+            returnUrl: buildUrlWithParams(ipaymuConfig.returnUrl, {
+              provider: "ipaymu",
+              orderId: String(orderId),
+              referenceId: attemptReferenceId,
+            }),
+            cancelUrl: buildUrlWithParams(ipaymuConfig.cancelUrl, {
+              provider: "ipaymu",
+              orderId: String(orderId),
+              referenceId: attemptReferenceId,
+            }),
+            notifyUrl: ipaymuConfig.callbackUrl,
+            expired: orderExpiryMinutes,
+            expiredType: "minutes",
+            comments: `Pesanan ${compactOrderRef} (TP Preneurs)`,
           });
+          ipaymuReq = created.request;
+          ipaymuRes = created.response;
+
+          if (ipaymuRes.ok && (ipaymuRes.paymentNo || ipaymuRes.qrString || ipaymuRes.qrImage)) {
+            if (ipaymuRes.expired) {
+              const parsedExp = new Date(ipaymuRes.expired.replace(" ", "T") + "+07:00");
+              if (!Number.isNaN(parsedExp.getTime())) resolvedExpiresAt = parsedExp;
+            }
+            const resolvedVia = ipaymuRes.via || directTarget.paymentMethod || "va";
+            const resolvedChannel = ipaymuRes.channel || directTarget.paymentChannel || "bni";
+            const channelLabel = resolveIpaymuPaymentMethodDisplay({
+              via: resolvedVia,
+              channel: resolvedChannel,
+              fallback: ipaymuRes.paymentName || "iPaymu",
+            });
+            directInstructionPayload = {
+              type: "IPAYMU_DIRECT" as const,
+              transactionId: ipaymuRes.transactionId,
+              sessionId: ipaymuRes.sessionId,
+              referenceId: ipaymuRes.referenceId || attemptReferenceId,
+              via: resolvedVia,
+              channel: resolvedChannel,
+              channelLabel,
+              paymentNo: ipaymuRes.paymentNo,
+              paymentName: ipaymuRes.paymentName,
+              qrString: ipaymuRes.qrString,
+              qrImage: ipaymuRes.qrImage,
+              qrTemplate: ipaymuRes.qrTemplate,
+              total: ipaymuRes.total ?? finalAmount,
+              subTotal: ipaymuRes.subTotal ?? finalAmount,
+              fee: ipaymuRes.fee ?? 0,
+              expired: ipaymuRes.expired,
+              note: ipaymuRes.note,
+            };
+
+            const suborderIds = (
+              await Suborder.findAll({ where: { orderId }, attributes: ["id"] })
+            ).map((s: any) => Number(s.id));
+            if (suborderIds.length > 0) {
+              await Payment.update(
+                {
+                  paymentChannel: "IPAYMU",
+                  paymentType: "IPAYMU_DIRECT",
+                  externalReference: ipaymuRes.transactionId || ipaymuRes.sessionId || null,
+                  qrImageUrl: ipaymuRes.qrImage || "",
+                  qrPayload: serializeIpaymuDirectInstruction(directInstructionPayload),
+                  ...(resolvedExpiresAt ? { expiresAt: resolvedExpiresAt } : {}),
+                } as any,
+                { where: { suborderId: { [Op.in]: suborderIds } } }
+              );
+            }
+          }
+        } else {
+          const created = await ipaymuClient.createRedirectPayment({
+            referenceId: attemptReferenceId,
+            amount: finalAmount,
+            product: [`Pesanan ${compactOrderRef} (TP Preneurs)`],
+            qty: ["1"],
+            price: [String(finalAmount)],
+            buyerName: String((order as any).customerName || (user as any)?.name || "Customer").slice(0, 80),
+            buyerEmail: customerEmail,
+            buyerPhone:
+              String((order as any).customerPhone || (user as any)?.phoneNumber || "").trim() ||
+              undefined,
+            paymentMethod:
+              ipaymuConfig.checkoutMode === "hosted_redirect" ? undefined : ipaymuMethod,
+            paymentChannel:
+              ipaymuConfig.checkoutMode === "hosted_redirect" ? undefined : ipaymuChannel,
+            returnUrl: buildUrlWithParams(ipaymuConfig.returnUrl, {
+              provider: "ipaymu",
+              orderId: String(orderId),
+              referenceId: attemptReferenceId,
+            }),
+            cancelUrl: buildUrlWithParams(ipaymuConfig.cancelUrl, {
+              provider: "ipaymu",
+              orderId: String(orderId),
+              referenceId: attemptReferenceId,
+            }),
+            notifyUrl: ipaymuConfig.callbackUrl,
+            expired: orderExpiryMinutes,
+            expiredType: "minutes",
+            comments: `Pesanan ${compactOrderRef} (TP Preneurs)`,
+          });
+          ipaymuReq = created.request;
+          ipaymuRes = created.response;
+        }
+
+        if (ipaymuRes?.ok && (directInstructionPayload || ipaymuRes.paymentUrl)) {
+          const updatedLabel =
+            directInstructionPayload?.channelLabel ||
+            resolveIpaymuPaymentMethodDisplay({
+              via: ipaymuMethod,
+              channel: ipaymuChannel,
+              fallback: "iPaymu",
+            });
           try {
+            // Supersede previous pending attempts cleanly
+            await OrderPaymentAttempt.update(
+              { status: "CANCELLED", cancelledAt: new Date() } as any,
+              {
+                where: {
+                  orderId,
+                  status: { [Op.in]: ["CREATED", "PENDING"] },
+                },
+              }
+            ).catch(() => {});
+
             const persisted = await persistIpaymuCreatePaymentAttempt({
               orderId,
               createdByUserId: userId,
               merchantOrderId: attemptReferenceId,
               amount: finalAmount,
               expiryPeriodMinutes: orderExpiryMinutes,
+              expiresAt: resolvedExpiresAt,
               idempotencyKey: `ipaymu-retry-${orderId}-${Date.now()}`,
               request: ipaymuReq,
               response: ipaymuRes,
@@ -3780,6 +3945,19 @@ router.post(
             console.warn("[store/orders/my/:id/pay] Failed to persist iPaymu retry attempt", persistErr);
           }
 
+          if (directInstructionPayload) {
+            return res.json({
+              success: true,
+              provider: "IPAYMU",
+              paymentType: "IPAYMU_DIRECT",
+              redirectToPaymentPage: true,
+              paymentPagePath: `/user/my-orders/${orderId}/payment`,
+              reference: ipaymuRes.transactionId || ipaymuRes.sessionId,
+              paymentMethod: updatedLabel,
+              ipaymuDirectInstruction: directInstructionPayload,
+            });
+          }
+
           return res.json({
             success: true,
             paymentUrl: ipaymuRes.paymentUrl,
@@ -3791,7 +3969,7 @@ router.post(
 
         return res.status(502).json({
           success: false,
-          message: ipaymuRes.message || "Gagal membuat sesi pembayaran iPaymu.",
+          message: ipaymuRes?.message || "Gagal membuat sesi pembayaran iPaymu.",
         });
       }
 
@@ -3961,6 +4139,170 @@ router.post(
       return res.status(500).json({
         success: false,
         message: error?.message || "Gagal memproses pembayaran.",
+      });
+    }
+  }
+);
+
+// POST /api/store/orders/my/:id/ipaymu-sync (auth)
+// Actively checks transaction status directly against iPaymu API v2 and reconciles if paid/expired.
+router.post(
+  "/orders/my/:id/ipaymu-sync",
+  protect,
+  async (req: Request, res: Response) => {
+    try {
+      const userId = getAuthUserId(req, res);
+      if (!userId) return;
+
+      const orderId = await resolveMyOrderId(req.params.id, userId);
+      if (!orderId) {
+        return res.status(400).json({ success: false, message: "Invalid order id." });
+      }
+
+      const order = await Order.findOne({
+        where: { id: orderId, userId },
+        attributes: ["id", "invoiceNo", "status", "paymentStatus", "totalAmount", "paymentMethod"],
+      });
+      if (!order) {
+        return res.status(404).json({ success: false, message: "Pesanan tidak ditemukan." });
+      }
+
+      const currentPayStatus = String((order as any).paymentStatus || "UNPAID").toUpperCase();
+      if (currentPayStatus === "PAID") {
+        return res.json({
+          success: true,
+          synced: true,
+          paymentStatus: "PAID",
+          message: "Pembayaran pesanan ini sudah terkonfirmasi lunas.",
+        });
+      }
+
+      const dbSettings = await getPersistedStoreSettings();
+      const ipaymuConfig = resolveIpaymuConfig(process.env, dbSettings);
+      if (!ipaymuConfig.va || !ipaymuConfig.apiKey) {
+        return res.status(400).json({
+          success: false,
+          message: "Konfigurasi iPaymu belum tersedia.",
+        });
+      }
+
+      const attempts = await OrderPaymentAttempt.findAll({
+        where: { orderId, provider: "IPAYMU" },
+        order: [["id", "DESC"]],
+        limit: 5,
+      });
+
+      const suborders = await Suborder.findAll({ where: { orderId }, attributes: ["id"] });
+      const suborderIds = suborders.map((s: any) => Number(s.id));
+      const payments =
+        suborderIds.length > 0
+          ? await Payment.findAll({ where: { suborderId: { [Op.in]: suborderIds } } })
+          : [];
+      const directInstruction = payments
+        .map((p: any) => parseIpaymuDirectInstruction(p.qrPayload))
+        .find(Boolean);
+
+      const candidateTxIds = Array.from(
+        new Set(
+          [
+            directInstruction?.transactionId,
+            ...attempts.map((a: any) => a.providerReference),
+          ]
+            .map((v) => String(v || "").trim())
+            .filter((v) => /^\d+$/.test(v))
+        )
+      );
+
+      if (candidateTxIds.length === 0) {
+        return res.json({
+          success: true,
+          synced: false,
+          paymentStatus: currentPayStatus,
+          message: "Menunggu konfirmasi pembayaran dari iPaymu.",
+        });
+      }
+
+      const client = new IpaymuClient({ config: ipaymuConfig });
+      for (const txId of candidateTxIds) {
+        try {
+          const remote = await client.checkTransaction(txId);
+          if (!remote.ok) continue;
+
+          const matchedAttempt =
+            attempts.find((a: any) => String(a.providerReference || "") === txId) ||
+            attempts.find((a: any) => remote.referenceId && a.merchantOrderId === remote.referenceId) ||
+            attempts[0];
+          const refId =
+            remote.referenceId ||
+            (matchedAttempt as any)?.merchantOrderId ||
+            directInstruction?.referenceId ||
+            String((order as any).invoiceNo || "");
+
+          if (remote.statusCode === 1 || remote.paidStatus === "berhasil" || remote.paidStatus === "paid") {
+            const syntheticBody = JSON.stringify({
+              trx_id: txId,
+              sid: remote.sessionId || directInstruction?.sessionId || "",
+              reference_id: refId,
+              status: "berhasil",
+              status_code: "1",
+              via: directInstruction?.via || "",
+              channel: directInstruction?.channel || "",
+              total: String(remote.amount ?? (order as any).totalAmount ?? 0),
+              merchant: ipaymuConfig.va,
+            });
+            const parsed = parseAndVerifyIpaymuCallback({
+              rawBody: Buffer.from(syntheticBody, "utf8"),
+              contentType: "application/json",
+              headerSignature: null,
+              va: ipaymuConfig.va,
+              apiKey: ipaymuConfig.apiKey,
+            });
+            const stored = await storeValidIpaymuCallback(parsed, "VERIFIED_BY_API", {
+              sourceIp: req.ip,
+              userAgent: req.get("user-agent") || "ipaymu-sync",
+            });
+            const inboxId = Number((stored.inbox as any)?.id || 0);
+            if (stored.bindingState === "BOUND" && inboxId > 0) {
+              await applyIpaymuCallback({
+                callbackInboxId: inboxId,
+                actorType: "SYSTEM",
+                verifiedRemoteAmount: remote.amount,
+                verifiedRemoteStatusCode: "1",
+              });
+            }
+            return res.json({
+              success: true,
+              synced: true,
+              paymentStatus: "PAID",
+              message: "Pembayaran berhasil terverifikasi lunas dari iPaymu!",
+            });
+          }
+
+          if (remote.statusCode === -2 || remote.paidStatus === "expired") {
+            return res.json({
+              success: true,
+              synced: true,
+              paymentStatus: "EXPIRED",
+              remoteStatus: remote.statusDesc || "Expired",
+              message: "Kode pembayaran iPaymu telah kedaluwarsa. Anda dapat membuat kode baru atau ubah metode.",
+            });
+          }
+        } catch (syncErr) {
+          console.warn("[store/orders/my/:id/ipaymu-sync] checkTransaction error:", syncErr);
+        }
+      }
+
+      return res.json({
+        success: true,
+        synced: false,
+        paymentStatus: currentPayStatus,
+        message: "Pembayaran belum diterima oleh iPaymu. Silakan selesaikan pembayaran lalu cek kembali.",
+      });
+    } catch (error: any) {
+      console.error("[store/orders/my/:id/ipaymu-sync] error", error);
+      return res.status(500).json({
+        success: false,
+        message: "Gagal memeriksa status pembayaran ke iPaymu.",
       });
     }
   }

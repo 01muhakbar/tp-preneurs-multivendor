@@ -222,6 +222,7 @@ export const parseAndVerifyIpaymuCallback = (input: {
 
   const sigCheck = verifyIpaymuCallbackSignature({
     rawBody,
+    parsedFields: rawFields,
     headerSignature: input.headerSignature,
     va: input.va,
     apiKey: input.apiKey,

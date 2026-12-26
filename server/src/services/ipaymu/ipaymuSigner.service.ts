@@ -83,13 +83,25 @@ const safeHexEqual = (left: string, right: string) => {
   return timingSafeEqual(a, b);
 };
 
+const buildSortedJsonString = (fields?: Record<string, string> | null): string | null => {
+  if (!fields || typeof fields !== "object") return null;
+  const keys = Object.keys(fields).sort();
+  if (keys.length === 0) return null;
+  const sortedObj: Record<string, string> = {};
+  for (const key of keys) {
+    sortedObj[key] = fields[key];
+  }
+  return JSON.stringify(sortedObj);
+};
+
 /**
  * Verifies iPaymu callback X-Signature header (HMAC-SHA256 using merchant VA as secret key,
- * per https://docs.ipaymu.com/id). Also supports verifying against canonical JSON payload
- * if the webhook was delivered as form-urlencoded.
+ * per https://docs.ipaymu.com/id). Supports both raw body verification and canonical
+ * alphabetically sorted JSON payload (`ksort` + `json_encode`) for form-urlencoded webhooks.
  */
 export const verifyIpaymuCallbackSignature = (input: {
   rawBody: Buffer;
+  parsedFields?: Record<string, string> | null;
   headerSignature?: string | null;
   va: string;
   apiKey?: string;
@@ -101,13 +113,20 @@ export const verifyIpaymuCallbackSignature = (input: {
 
   const va = String(input.va || "").trim();
   const apiKey = String(input.apiKey || "").trim();
+  const sortedJson = buildSortedJsonString(input.parsedFields);
   const candidates: string[] = [];
 
   if (va) {
     candidates.push(hmacSha256LowerHex(input.rawBody, va));
+    if (sortedJson) {
+      candidates.push(hmacSha256LowerHex(sortedJson, va));
+    }
   }
   if (apiKey) {
     candidates.push(hmacSha256LowerHex(input.rawBody, apiKey));
+    if (sortedJson) {
+      candidates.push(hmacSha256LowerHex(sortedJson, apiKey));
+    }
   }
 
   const valid = candidates.some((expected) => safeHexEqual(providedSig, expected));

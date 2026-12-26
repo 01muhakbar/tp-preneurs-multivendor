@@ -7,6 +7,7 @@ import { sha256Hex } from "../duitku/duitkuCallbackParser.service.js";
 import { normalizeDuitkuPaymentCode } from "../duitku/duitkuPaymentMethodDisplay.service.js";
 import { buildIpaymuCompoundChannelCode } from "../ipaymu/ipaymuPaymentChannels.service.js";
 import { recalculateParentOrderPaymentStatus } from "../orderPaymentAggregation.service.js";
+import { restoreSuborderInventory } from "../orderCancellation.service.js";
 export const DUITKU_FINANCIAL_LOCK_ORDER = [
     "ORDER",
     "CLAIM",
@@ -970,10 +971,6 @@ export const applyIpaymuCallback = async (input) => {
                 processingResult: "IGNORED",
             };
         }
-        ensureClaim(claim, "IPAYMU", "CLAIMED");
-        if (toNumber(getAttr(claim, "orderPaymentAttemptId"), 0) !== toNumber(getAttr(attempt, "id"), 0)) {
-            throw new FinancialTransactionError("CLAIM_ATTEMPT_MISMATCH", "iPaymu claim does not belong to this attempt.");
-        }
         const statusCodeRaw = String(input.verifiedRemoteStatusCode ?? getAttr(callbackInbox, "statusCodeRaw") ?? "").trim();
         const statusText = String(getAttr(callbackInbox, "statusRaw") || "").trim().toLowerCase();
         const attemptAmount = toNumber(getAttr(attempt, "amount"), NaN);
@@ -986,12 +983,90 @@ export const applyIpaymuCallback = async (input) => {
             totalNum,
             paidOffNum,
             Number.isFinite(paidOffNum) ? paidOffNum + feeNum : NaN,
+            Number.isFinite(totalNum) && feeNum > 0 ? totalNum - feeNum : NaN,
         ].filter((val) => typeof val === "number" && Number.isFinite(val) && val > 0);
         const matchedAmount = candidateAmounts.find((val) => Math.abs(val - attemptAmount) <= 1);
         const normalizedAmount = matchedAmount ?? candidateAmounts[0] ?? attemptAmount;
         const isPaid = statusCodeRaw === "1" || statusText === "berhasil" || statusText === "success";
         const isExpired = statusCodeRaw === "-2" || statusText === "expired";
         const isPending = statusCodeRaw === "0" || statusText === "pending";
+        const currentClaimRail = normalizeUpper(getAttr(claim, "rail"));
+        const currentClaimState = normalizeUpper(getAttr(claim, "claimState"));
+        const claimAttemptId = toNumber(getAttr(claim, "orderPaymentAttemptId"), 0);
+        const thisAttemptId = toNumber(getAttr(attempt, "id"), 0);
+        // Handle terminal non-PAID claim safely (e.g., late paid callback after auto-expiry/cancellation)
+        if (currentClaimRail !== "IPAYMU" || currentClaimState !== "CLAIMED") {
+            if (isPaid && ["EXPIRED", "CANCELLED", "FAILED"].includes(currentClaimState)) {
+                await attempt.update({
+                    requiresManualReview: true,
+                    manualReviewReason: `LATE_PAID_ON_${currentClaimState}_CLAIM`,
+                    manualReviewCreatedAt: new Date(),
+                    providerLastCode: statusCodeRaw || "1",
+                    providerLastMessage: statusText || "berhasil",
+                }, { transaction: ctx.transaction });
+                await callbackInbox.update({
+                    bindingState: "BOUND",
+                    resolvedPaymentAttemptId: thisAttemptId,
+                    processingResult: "QUARANTINED",
+                    quarantineReason: `LATE_PAID_ON_${currentClaimState}_CLAIM`,
+                }, { transaction: ctx.transaction });
+                await upsertAttemptEventForIpaymuCallback({ attempt, inbox: callbackInbox, processingResult: "QUARANTINED", amountNormalized: normalizedAmount }, ctx.transaction);
+                return {
+                    ok: true,
+                    action: "QUARANTINED",
+                    idempotent: false,
+                    orderId,
+                    claimState: currentClaimState,
+                    attemptStatus: getAttr(attempt, "status") || null,
+                    processingResult: "QUARANTINED",
+                    reason: `LATE_PAID_ON_${currentClaimState}_CLAIM`,
+                };
+            }
+            // For non-paid callbacks on already terminal claims, ignore idempotently instead of throwing 500
+            await callbackInbox.update({
+                bindingState: "BOUND",
+                resolvedPaymentAttemptId: thisAttemptId,
+                processingResult: "IGNORED",
+                quarantineReason: null,
+                resolvedAt: new Date(),
+            }, { transaction: ctx.transaction });
+            return {
+                ok: true,
+                action: "IGNORED_TERMINAL_CLAIM",
+                idempotent: true,
+                orderId,
+                claimState: currentClaimState,
+                attemptStatus: getAttr(attempt, "status") || null,
+                processingResult: "IGNORED",
+            };
+        }
+        // Multi-attempt retry safety:
+        // If buyer changed channel/retried, claim points to the newer attempt.
+        // - If an OLD attempt receives EXPIRED/PENDING, mark only that old attempt expired and DO NOT touch the active order/claim!
+        // - If an OLD attempt actually gets PAID while claim is still CLAIMED (unpaid), re-bind claim to the paid attempt and settle the order!
+        const isStaleAttempt = claimAttemptId > 0 && claimAttemptId !== thisAttemptId;
+        if (isStaleAttempt && !isPaid) {
+            if (isExpired) {
+                await attempt.update({ status: "EXPIRED", expiredAt: new Date(), providerLastCode: statusCodeRaw || "-2", providerLastMessage: statusText || "expired" }, { transaction: ctx.transaction });
+            }
+            await callbackInbox.update({
+                bindingState: "BOUND",
+                resolvedPaymentAttemptId: thisAttemptId,
+                processingResult: "IGNORED",
+                quarantineReason: "STALE_ATTEMPT_SUPERSEDED",
+                resolvedAt: new Date(),
+            }, { transaction: ctx.transaction });
+            await upsertAttemptEventForIpaymuCallback({ attempt, inbox: callbackInbox, processingResult: "IGNORED", amountNormalized: normalizedAmount }, ctx.transaction);
+            return {
+                ok: true,
+                action: "IGNORED_STALE_ATTEMPT",
+                idempotent: true,
+                orderId,
+                claimState: currentClaimState,
+                attemptStatus: isExpired ? "EXPIRED" : getAttr(attempt, "status") || null,
+                processingResult: "IGNORED",
+            };
+        }
         if (isPaid && candidateAmounts.length > 0 && matchedAmount === undefined) {
             await callbackInbox.update({ processingResult: "QUARANTINED", quarantineReason: "AMOUNT_MISMATCH" }, { transaction: ctx.transaction });
             await upsertAttemptEventForIpaymuCallback({ attempt, inbox: callbackInbox, processingResult: "QUARANTINED", amountNormalized: candidateAmounts[0] }, ctx.transaction);
@@ -1035,7 +1110,12 @@ export const applyIpaymuCallback = async (input) => {
                 providerLastCode: statusCodeRaw || "1",
                 providerLastMessage: statusText || "berhasil",
             }, { transaction: ctx.transaction });
-            await claim.update({ claimState: "PAID", paidAt: now, terminalAt: now }, { transaction: ctx.transaction });
+            await claim.update({
+                claimState: "PAID",
+                orderPaymentAttemptId: thisAttemptId,
+                paidAt: now,
+                terminalAt: now,
+            }, { transaction: ctx.transaction });
             for (const suborder of suborders) {
                 await suborder.update({
                     paymentMethod: "IPAYMU",
@@ -1046,12 +1126,13 @@ export const applyIpaymuCallback = async (input) => {
             }
             for (const payment of ipaymuPayments) {
                 const oldStatus = normalizeUpper(getAttr(payment, "status")) || "CREATED";
+                const existingType = normalizeUpper(getAttr(payment, "paymentType"));
                 await payment.update({
                     status: "PAID",
                     paymentChannel: "IPAYMU",
-                    paymentType: "IPAYMU_REDIRECT",
+                    paymentType: existingType === "IPAYMU_DIRECT" ? "IPAYMU_DIRECT" : "IPAYMU_REDIRECT",
                     paidAt: now,
-                    paidByOrderPaymentAttemptId: toNumber(getAttr(attempt, "id"), 0),
+                    paidByOrderPaymentAttemptId: thisAttemptId,
                     externalReference: getAttr(payment, "externalReference") || externalRef,
                 }, { transaction: ctx.transaction });
                 await appendPaymentLogIfChanged(payment, oldStatus, "PAID", {
@@ -1096,19 +1177,25 @@ export const applyIpaymuCallback = async (input) => {
                 }, ctx.transaction);
             }
             for (const suborder of suborders) {
-                if (normalizeUpper(getAttr(suborder, "paymentStatus")) !== "PAID") {
-                    await suborder.update({ paymentStatus: "EXPIRED", paidAt: null }, { transaction: ctx.transaction });
+                const subStatus = normalizeUpper(getAttr(suborder, "paymentStatus"));
+                if (subStatus !== "PAID" && subStatus !== "EXPIRED" && subStatus !== "CANCELLED") {
+                    await suborder.update({ paymentStatus: "EXPIRED", fulfillmentStatus: "CANCELLED", paidAt: null }, { transaction: ctx.transaction });
+                    await restoreSuborderInventory(toNumber(getAttr(suborder, "id"), 0), ctx.transaction);
                 }
             }
             await callbackInbox.update({
                 bindingState: "BOUND",
-                resolvedPaymentAttemptId: toNumber(getAttr(attempt, "id"), 0),
+                resolvedPaymentAttemptId: thisAttemptId,
                 processingResult: "APPLIED",
                 quarantineReason: null,
                 resolvedAt: now,
             }, { transaction: ctx.transaction });
             await upsertAttemptEventForIpaymuCallback({ attempt, inbox: callbackInbox, processingResult: "APPLIED", amountNormalized: normalizedAmount }, ctx.transaction);
             await recalculateParentOrderPaymentStatus(orderId, ctx.transaction);
+            await order.reload({ transaction: ctx.transaction });
+            if (String(getAttr(order, "status") || "").toLowerCase() === "pending") {
+                await order.update({ status: "cancelled" }, { transaction: ctx.transaction });
+            }
             return {
                 ok: true,
                 action: "APPLIED_EXPIRED",

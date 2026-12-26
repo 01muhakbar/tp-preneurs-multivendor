@@ -79,6 +79,7 @@ const PAYMENT_OPTIONS = [
 ];
 
 const FALLBACK_IPAYMU_CHANNELS = [
+  { code: "qris:mpm", paymentMethod: "qris", paymentChannel: "mpm", label: "QRIS (Semua E-Wallet & M-Banking)", mark: "QRIS", tone: "qris", category: "QRIS" },
   { code: "va:bca", paymentMethod: "va", paymentChannel: "bca", label: "BCA VA", mark: "BCA", tone: "bca", category: "Virtual Account" },
   { code: "va:bni", paymentMethod: "va", paymentChannel: "bni", label: "BNI VA", mark: "BNI", tone: "bni", category: "Virtual Account" },
   { code: "va:bri", paymentMethod: "va", paymentChannel: "bri", label: "BRI VA", mark: "BRI", tone: "bri", category: "Virtual Account" },
@@ -86,7 +87,10 @@ const FALLBACK_IPAYMU_CHANNELS = [
   { code: "va:bsi", paymentMethod: "va", paymentChannel: "bsi", label: "BSI VA", mark: "BSI", tone: "bsi", category: "Virtual Account" },
   { code: "va:permata", paymentMethod: "va", paymentChannel: "permata", label: "Permata VA", mark: "PRM", tone: "permata", category: "Virtual Account" },
   { code: "va:cimb", paymentMethod: "va", paymentChannel: "cimb", label: "CIMB Niaga VA", mark: "CIMB", tone: "cimb", category: "Virtual Account" },
-  { code: "qris:qris", paymentMethod: "qris", paymentChannel: "qris", label: "QRIS (Semua E-Wallet)", mark: "QRIS", tone: "qris", category: "QRIS" },
+  { code: "va:danamon", paymentMethod: "va", paymentChannel: "danamon", label: "Danamon VA", mark: "BDMN", tone: "default", category: "Virtual Account" },
+  { code: "va:bmi", paymentMethod: "va", paymentChannel: "bmi", label: "Muamalat VA", mark: "BMI", tone: "default", category: "Virtual Account" },
+  { code: "va:btn", paymentMethod: "va", paymentChannel: "btn", label: "BTN VA", mark: "BTN", tone: "default", category: "Virtual Account" },
+  { code: "va:bag", paymentMethod: "va", paymentChannel: "bag", label: "BAG VA", mark: "BAG", tone: "default", category: "Virtual Account" },
   { code: "cstore:indomaret", paymentMethod: "cstore", paymentChannel: "indomaret", label: "Indomaret", mark: "IDM", tone: "indomaret", category: "Retail" },
   { code: "cstore:alfamart", paymentMethod: "cstore", paymentChannel: "alfamart", label: "Alfamart", mark: "ALFA", tone: "retail", category: "Retail" },
 ];
@@ -2239,6 +2243,23 @@ export default function CheckoutPage() {
     }
   }, [ipaymuCheckoutMode, ipaymuPaymentChannel]);
 
+  // Synchronize selected iPaymu channel when live channel list arrives (e.g. fallback -> live code remap)
+  useEffect(() => {
+    if (!ipaymuPaymentChannel || !Array.isArray(ipaymuPaymentChannels) || ipaymuPaymentChannels.length === 0) {
+      return;
+    }
+    const exactMatch = ipaymuPaymentChannels.some((opt) => opt.code === ipaymuPaymentChannel);
+    if (exactMatch) return;
+    const [methodPart, channelPart] = String(ipaymuPaymentChannel).toLowerCase().split(":");
+    const remapped =
+      ipaymuPaymentChannels.find(
+        (opt) =>
+          (methodPart === "qris" && opt.paymentMethod === "qris") ||
+          (channelPart && opt.paymentChannel === channelPart)
+      ) || null;
+    setIpaymuPaymentChannel(remapped ? remapped.code : "");
+  }, [ipaymuPaymentChannels, ipaymuPaymentChannel]);
+
   useEffect(() => {
     if (paymentOptions.length === 0) return;
     const hasSelected = paymentOptions.some((option) => option.id === paymentOptionId);
@@ -3024,8 +3045,33 @@ export default function CheckoutPage() {
       houseNumber: "",
     });
 
-    const effectiveFirstName = String(firstName || "").trim();
+    const needsPhysicalOrOnsiteAddress = (() => {
+      const allCheckoutItems = (displayGroupsWithShipping || [])
+        .flatMap((g) => (Array.isArray(g?.items) ? g.items : []))
+        .concat(summaryItems || []);
+      if (allCheckoutItems.length === 0) return true;
+      return allCheckoutItems.some((it) => {
+        const pType = String(it?.productType || it?.raw?.productType || "physical").toLowerCase();
+        if (pType === "physical") return true;
+        if (pType === "service") {
+          const deliveryType = String(
+            it?.serviceDeliveryType || it?.raw?.serviceDeliveryType || "online"
+          ).toLowerCase();
+          return deliveryType === "onsite";
+        }
+        return false;
+      });
+    })();
+
+    const effectiveFirstName =
+      String(firstName || "").trim() ||
+      (!needsPhysicalOrOnsiteAddress ? String(user?.name || "Customer").trim() : "");
     const effectiveLastName = String(lastName || "").trim() || effectiveFirstName || "-";
+    const effectivePhoneValue =
+      phoneValue ||
+      (!needsPhysicalOrOnsiteAddress
+        ? String(user?.phoneNumber || user?.phone || "08000000000").trim()
+        : "");
     const effectiveHouseNumber = String(shippingForm?.houseNumber || "").trim() || "-";
 
     const requiredShippingFields = {
@@ -3037,7 +3083,11 @@ export default function CheckoutPage() {
       houseNumber: effectiveHouseNumber,
     };
 
-    if (!selectedAddressId && (!requiredShippingFields.province || !requiredShippingFields.streetName)) {
+    if (
+      needsPhysicalOrOnsiteAddress &&
+      !selectedAddressId &&
+      (!requiredShippingFields.province || !requiredShippingFields.streetName)
+    ) {
       const msg = isIndo
         ? "Silakan pilih atau tambahkan alamat pengiriman terlebih dahulu."
         : "Please select or add a delivery address first.";
@@ -3051,13 +3101,14 @@ export default function CheckoutPage() {
     }
 
     if (
-      !effectiveFirstName ||
-      !phoneValue ||
-      !requiredShippingFields.province ||
-      !requiredShippingFields.city ||
-      !requiredShippingFields.district ||
-      !requiredShippingFields.postalCode ||
-      !requiredShippingFields.streetName
+      needsPhysicalOrOnsiteAddress &&
+      (!effectiveFirstName ||
+        !effectivePhoneValue ||
+        !requiredShippingFields.province ||
+        !requiredShippingFields.city ||
+        !requiredShippingFields.district ||
+        !requiredShippingFields.postalCode ||
+        !requiredShippingFields.streetName)
     ) {
       const msg = isIndo
         ? "Silakan lengkapi alamat pengiriman Anda terlebih dahulu."
@@ -3067,7 +3118,7 @@ export default function CheckoutPage() {
       const nextErrors = {
         firstName: effectiveFirstName ? "" : (isIndo ? "Nama harus diisi." : "First name is required."),
         lastName: "",
-        phone: phoneValue ? "" : (isIndo ? "Nomor telepon harus diisi." : "Phone is required."),
+        phone: effectivePhoneValue ? "" : (isIndo ? "Nomor telepon harus diisi." : "Phone is required."),
         province: requiredShippingFields.province ? "" : (isIndo ? "Provinsi harus diisi." : "Province is required."),
         city: requiredShippingFields.city ? "" : (isIndo ? "Kota/Kabupaten harus diisi." : "City/Regency is required."),
         district: requiredShippingFields.district ? "" : (isIndo ? "Kecamatan harus diisi." : "Subdistrict is required."),
@@ -3083,7 +3134,7 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (!/^\d{5}$/.test(requiredShippingFields.postalCode)) {
+    if (needsPhysicalOrOnsiteAddress && !/^\d{5}$/.test(requiredShippingFields.postalCode)) {
       const msg = isIndo ? "Kode pos harus 5 digit angka." : "Postal code must be 5 digits.";
       setError(msg);
       toast.error(msg);
@@ -3100,11 +3151,13 @@ export default function CheckoutPage() {
 
     const customerAddressString =
       shippingAddress ||
-      `${requiredShippingFields.streetName}${effectiveHouseNumber && effectiveHouseNumber !== "-" ? ` No. ${effectiveHouseNumber}` : ""}, ${requiredShippingFields.district}, ${requiredShippingFields.city}, ${requiredShippingFields.province} ${requiredShippingFields.postalCode}`;
+      (needsPhysicalOrOnsiteAddress
+        ? `${requiredShippingFields.streetName}${effectiveHouseNumber && effectiveHouseNumber !== "-" ? ` No. ${effectiveHouseNumber}` : ""}, ${requiredShippingFields.district}, ${requiredShippingFields.city}, ${requiredShippingFields.province} ${requiredShippingFields.postalCode}`
+        : "Digital / Online Fulfillment");
 
     const parsedCustomer = checkoutCustomerSchema.safeParse({
       name: buildFullName(effectiveFirstName, effectiveLastName),
-      phone: phoneValue,
+      phone: effectivePhoneValue,
       address: customerAddressString,
     });
     if (!parsedCustomer.success) {
@@ -3289,6 +3342,12 @@ export default function CheckoutPage() {
       if (paymentOptionId === "platform_direct") {
         paymentParams.set("directPay", "1");
       }
+      const isIpaymuDirectResponse =
+        paymentOptionId === "ipaymu" &&
+        (Boolean(result?.ipaymuDirectInstruction) || !result?.paymentUrl);
+      if (isIpaymuDirectResponse) {
+        paymentParams.set("ipaymuDirect", "1");
+      }
       const fallbackPaymentUrl = `/user/my-orders/${resolvedOrderId}/payment?${paymentParams.toString()}`;
       const nextPaymentUrl = result?.paymentUrl ? result.paymentUrl : fallbackPaymentUrl;
       const orderInfo = {
@@ -3328,7 +3387,11 @@ export default function CheckoutPage() {
         })
         .catch(() => {});
 
-      if (paymentOptionId === "platform_direct" && !result?.paymentUrl) {
+      if (
+        (paymentOptionId === "platform_direct" && !result?.paymentUrl) ||
+        isIpaymuDirectResponse ||
+        paymentOptionId === "qris"
+      ) {
         navigate(fallbackPaymentUrl, { replace: true });
       } else {
         setCreatedOrderInfo(orderInfo);

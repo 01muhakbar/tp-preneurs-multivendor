@@ -44,10 +44,13 @@ export const storeValidIpaymuCallback = async (
     };
   }
 
-  // Bind by merchantOrderId (= reference_id) first, then fallback to providerReference (= sid)
+  // Bind by merchantOrderId (= reference_id), providerReference (= trx_id or sid)
   const orConditions: any[] = [];
   if (parsed.fields.reference_id) {
     orConditions.push({ merchantOrderId: parsed.fields.reference_id });
+  }
+  if (parsed.fields.trx_id) {
+    orConditions.push({ providerReference: parsed.fields.trx_id });
   }
   if (parsed.fields.sid) {
     orConditions.push({ providerReference: parsed.fields.sid });
@@ -60,13 +63,29 @@ export const storeValidIpaymuCallback = async (
             provider: "IPAYMU",
             [Op.or]: orConditions,
           },
-          limit: 2,
+          order: [["id", "DESC"]],
+          limit: 5,
         })
       : [];
 
-  const paymentAttempt = attempts.length === 1 ? attempts[0] : null;
-  const bindingState =
-    attempts.length === 1 ? "BOUND" : attempts.length > 1 ? "AMBIGUOUS" : "UNBOUND";
+  let paymentAttempt: any = null;
+  let bindingState: "BOUND" | "AMBIGUOUS" | "UNBOUND" = "UNBOUND";
+  if (attempts.length === 1) {
+    paymentAttempt = attempts[0];
+    bindingState = "BOUND";
+  } else if (attempts.length > 1) {
+    const distinctOrderIds = new Set(attempts.map((a: any) => Number(a.orderId || 0)));
+    if (distinctOrderIds.size === 1) {
+      paymentAttempt =
+        attempts.find((a: any) => a.merchantOrderId === parsed.fields.reference_id) ||
+        attempts.find((a: any) => parsed.fields.trx_id && a.providerReference === parsed.fields.trx_id) ||
+        attempts.find((a: any) => parsed.fields.sid && a.providerReference === parsed.fields.sid) ||
+        attempts[0];
+      bindingState = "BOUND";
+    } else {
+      bindingState = "AMBIGUOUS";
+    }
+  }
 
   const now = new Date();
   const inbox = await IpaymuCallbackInbox.create({

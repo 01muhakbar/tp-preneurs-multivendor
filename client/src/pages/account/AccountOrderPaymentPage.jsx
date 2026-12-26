@@ -22,6 +22,7 @@ import {
   uploadPaymentProofImage,
 } from "../../api/orderPayments.ts";
 import { fetchDirectPaySession } from "../../api/public/storeCheckout.ts";
+import { api } from "../../api/axios.ts";
 import { formatCurrency } from "../../utils/format.js";
 import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import {
@@ -361,6 +362,7 @@ export default function AccountOrderPaymentPage() {
   const [now, setNow] = useState(() => Date.now());
   const [paidPopupOpen, setPaidPopupOpen] = useState(false);
   const [paidRedirectSeconds, setPaidRedirectSeconds] = useState(5);
+  const [isSyncingIpaymu, setIsSyncingIpaymu] = useState(false);
   const paidTriggeredRef = useRef(false);
 
   const paymentQuery = useQuery({
@@ -369,8 +371,18 @@ export default function AccountOrderPaymentPage() {
     enabled: Boolean(id),
     refetchOnWindowFocus: true,
     refetchIntervalInBackground: false,
-    refetchInterval: (query) =>
-      shouldPollGroupedPaymentGroups(query.state.data?.data?.groups) ? 15000 : false,
+    refetchInterval: (query) => {
+      const data = query.state.data?.data;
+      const payStatus = String(data?.paymentStatus || "").toUpperCase();
+      const ordStatus = String(data?.orderStatus || "").toLowerCase();
+      if (payStatus === "PAID" || payStatus === "EXPIRED" || payStatus === "CANCELLED" || ordStatus === "cancelled") {
+        return false;
+      }
+      if (data?.ipaymuDirectInstruction || data?.collection?.ipaymuDirectInstruction || searchParams.get("ipaymuDirect") === "1") {
+        return 6000;
+      }
+      return shouldPollGroupedPaymentGroups(data?.groups) ? 15000 : false;
+    },
   });
 
   const orderData = paymentQuery.data?.data || null;
@@ -413,12 +425,25 @@ export default function AccountOrderPaymentPage() {
     orderData?.collection?.paymentUrl ||
     null;
 
-  // Streamlined flow: redirect to hosted gateway if external URL, show celebration popup when PAID, or redirect if cancelled
+  const ipaymuDirectInstruction =
+    orderData?.ipaymuDirectInstruction ||
+    orderData?.collection?.ipaymuDirectInstruction ||
+    null;
+
+  // Streamlined flow: redirect to hosted gateway ONLY if external URL is active (not expired/cancelled/direct),
+  // show celebration popup when PAID, or redirect if cancelled.
   useEffect(() => {
     const isDirectPaid =
       String(directSession?.status || "").toUpperCase() === "PAID" ||
       String(directSessionPayload?.orderPaymentStatus || "").toUpperCase() === "PAID";
-    const isOrderPaid = String(orderData?.paymentStatus || "").toUpperCase() === "PAID";
+    const orderPaymentStatusUpper = String(orderData?.paymentStatus || "").toUpperCase();
+    const orderStatusLower = String(orderData?.orderStatus || "").toLowerCase();
+    const attemptStatusUpper = String(orderData?.collection?.attemptStatus || "").toUpperCase();
+    const isOrderPaid = orderPaymentStatusUpper === "PAID";
+    const isTerminalUnpayable =
+      orderStatusLower === "cancelled" ||
+      ["EXPIRED", "CANCELLED", "FAILED"].includes(orderPaymentStatusUpper) ||
+      ["EXPIRED", "CANCELLED", "FAILED"].includes(attemptStatusUpper);
 
     if (isDirectPaid || isOrderPaid) {
       if (!paidTriggeredRef.current) {
@@ -435,13 +460,19 @@ export default function AccountOrderPaymentPage() {
       return;
     }
 
-    if (directPaymentUrl && /^https?:\/\//i.test(directPaymentUrl)) {
+    if (
+      directPaymentUrl &&
+      /^https?:\/\//i.test(directPaymentUrl) &&
+      !ipaymuDirectInstruction &&
+      !isTerminalUnpayable
+    ) {
       window.location.replace(directPaymentUrl);
-    } else if (orderData && orderData.orderStatus === "cancelled") {
+    } else if (orderData && orderStatusLower === "cancelled") {
       navigate(`/user/my-orders/${id}`, { replace: true });
     }
   }, [
     directPaymentUrl,
+    ipaymuDirectInstruction,
     directSession?.status,
     directSessionPayload?.orderPaymentStatus,
     orderData,
@@ -621,6 +652,39 @@ export default function AccountOrderPaymentPage() {
     });
   };
 
+  const handleSyncIpaymuStatus = async () => {
+    if (!id || isSyncingIpaymu) return;
+    setIsSyncingIpaymu(true);
+    try {
+      const { data } = await api.post(`/store/orders/my/${encodeURIComponent(String(id))}/ipaymu-sync`);
+      const nextStatus = String(data?.paymentStatus || "").toUpperCase();
+      setActionNotice({
+        tone: nextStatus === "PAID" ? "emerald" : nextStatus === "EXPIRED" ? "rose" : "slate",
+        message:
+          data?.message ||
+          (isIndo
+            ? "Status pembayaran berhasil diperiksa."
+            : "Payment status checked."),
+      });
+      await paymentQuery.refetch();
+      if (nextStatus === "PAID") {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["account", "orders", id] }),
+          queryClient.invalidateQueries({ queryKey: ["account", "orders", "my"] }),
+        ]);
+      }
+    } catch (err) {
+      setActionNotice({
+        tone: "rose",
+        message:
+          err?.response?.data?.message ||
+          (isIndo ? "Gagal memeriksa status ke iPaymu." : "Failed to check iPaymu payment status."),
+      });
+    } finally {
+      setIsSyncingIpaymu(false);
+    }
+  };
+
   const viewError = !id
     ? new Error("Invalid order id.")
     : paymentQuery.isError
@@ -636,19 +700,32 @@ export default function AccountOrderPaymentPage() {
       <AccountOrderPayment2026View
         payment={payment2026}
         directSession={directSession}
+        ipaymuDirectInstruction={ipaymuDirectInstruction || payment2026?.ipaymuDirectInstruction}
         allowManualProofFallback={allowManualProofFallback}
         now={now}
         isLoading={paymentQuery.isLoading}
         error={viewError}
         status={actionNotice}
         isSubmitting={proofMutation.isPending || cancelMutation.isPending}
+        isSyncingIpaymu={isSyncingIpaymu}
+        onSyncIpaymuStatus={handleSyncIpaymuStatus}
         LinkComponent={Link}
         onSelectDestination={setSelectedPaymentId}
         onCopyAmount={() =>
-          handleCopy(directSession?.payableAmount ?? payment2026?.amount, "Nominal pembayaran")
+          handleCopy(
+            directSession?.payableAmount ??
+              ipaymuDirectInstruction?.total ??
+              payment2026?.amount,
+            "Nominal pembayaran"
+          )
         }
         onCopyReference={() =>
-          handleCopy(directSession?.referenceCode ?? payment2026?.paymentReference, "Kode referensi")
+          handleCopy(
+            directSession?.referenceCode ??
+              ipaymuDirectInstruction?.referenceId ??
+              payment2026?.paymentReference,
+            "Kode referensi"
+          )
         }
         onCopyText={handleCopy}
         onSaveQr={handleSaveQr}

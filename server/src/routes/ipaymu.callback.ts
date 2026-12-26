@@ -100,6 +100,7 @@ router.post("/callback", rawCallbackParser, async (req, res, next) => {
     // Defense-in-Depth: if X-Signature was missing or didn't match raw encoding, verify via iPaymu Check Transaction API
     let verifiedRemoteAmount: number | null = null;
     let verifiedRemoteStatusCode: string | null = null;
+    let verifyNetworkFailed = false;
     if (parsed.fields.trx_id) {
       try {
         const client = new IpaymuClient({ config });
@@ -120,11 +121,22 @@ router.post("/callback", rawCallbackParser, async (req, res, next) => {
           }
         }
       } catch (verifyErr) {
+        verifyNetworkFailed = true;
         console.warn("[ipaymu/callback] server-to-server checkTransaction failed:", verifyErr);
       }
     }
 
     if (signatureState === "INVALID") {
+      // If signature wasn't verified because server-to-server verification temporarily failed (timeout/network),
+      // return 503 so iPaymu retries delivery instead of permanently dropping a legitimate payment callback.
+      if (verifyNetworkFailed && parsed.fields.trx_id) {
+        return res.status(503).json({
+          success: false,
+          accepted: false,
+          retryable: true,
+          reason: "VERIFICATION_TEMPORARILY_UNAVAILABLE",
+        });
+      }
       await storeIpaymuCallbackSecurityEvent({
         eventType: "CALLBACK_INVALID_SIGNATURE",
         fields: parsed.fields,

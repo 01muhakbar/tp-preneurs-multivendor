@@ -84,6 +84,131 @@ export const normalizeIpaymuRedirectPaymentResponse = (raw) => {
         raw,
     };
 };
+export const buildIpaymuDirectPaymentRequest = (input, config) => {
+    const referenceId = optionalClean(input.referenceId, 64);
+    const notifyUrl = optionalClean(input.notifyUrl || config.callbackUrl, 255);
+    const name = optionalClean(input.name, 80) || "Customer";
+    const phone = optionalClean(input.phone, 32) || "08000000000";
+    const email = optionalClean(input.email, 120) || "noreply@tppreneurs.com";
+    const paymentMethod = optionalClean(input.paymentMethod, 32)?.toLowerCase();
+    const paymentChannel = optionalClean(input.paymentChannel, 32)?.toLowerCase();
+    const amount = Math.max(1, Math.round(Number(input.amount) || 0));
+    if (!referenceId)
+        throw new Error("iPaymu referenceId is required.");
+    if (!notifyUrl || !/^https?:\/\//i.test(notifyUrl)) {
+        throw new Error("iPaymu notifyUrl must be an absolute URL.");
+    }
+    if (!paymentMethod || !paymentChannel) {
+        throw new Error("iPaymu Direct Payment requires both paymentMethod and paymentChannel.");
+    }
+    const payload = {
+        name,
+        phone,
+        email,
+        amount,
+        notifyUrl,
+        referenceId,
+        paymentMethod,
+        paymentChannel,
+    };
+    if (Array.isArray(input.product) && input.product.length > 0) {
+        payload.product = input.product.map((p) => trim(p).slice(0, 120) || "Produk");
+        payload.qty =
+            Array.isArray(input.qty) && input.qty.length === payload.product.length
+                ? input.qty.map((q) => String(Math.max(1, Math.round(Number(q) || 1))))
+                : payload.product.map(() => "1");
+        payload.price =
+            Array.isArray(input.price) && input.price.length === payload.product.length
+                ? input.price.map((pr) => String(Math.max(1, Math.round(Number(pr) || 0))))
+                : [String(amount)];
+    }
+    const comments = optionalClean(input.comments, 180);
+    if (comments)
+        payload.comments = comments;
+    if (input.feeDirection === "MERCHANT" || input.feeDirection === "BUYER") {
+        payload.feeDirection = input.feeDirection;
+    }
+    const returnUrl = optionalClean(input.returnUrl || config.returnUrl, 255);
+    const cancelUrl = optionalClean(input.cancelUrl || config.cancelUrl, 255);
+    if (returnUrl && /^https?:\/\//i.test(returnUrl))
+        payload.returnUrl = returnUrl;
+    if (cancelUrl && /^https?:\/\//i.test(cancelUrl))
+        payload.cancelUrl = cancelUrl;
+    if (Number.isInteger(input.expired) && Number(input.expired) > 0) {
+        if (paymentMethod === "qris") {
+            // QRIS channels on iPaymu enforce short expiration caps; cap safely at 60 minutes.
+            const expType = input.expiredType || "minutes";
+            const totalMinutes = expType === "hours"
+                ? Number(input.expired) * 60
+                : expType === "days"
+                    ? Number(input.expired) * 1440
+                    : expType === "seconds"
+                        ? Math.max(5, Math.round(Number(input.expired) / 60))
+                        : Number(input.expired);
+            payload.expired = Math.max(5, Math.min(60, totalMinutes));
+            payload.expiredType = "minutes";
+        }
+        else {
+            const expType = input.expiredType || "hours";
+            const totalHours = expType === "minutes"
+                ? Math.max(1, Math.min(24, Math.round(Number(input.expired) / 60)))
+                : expType === "days"
+                    ? Math.max(1, Math.min(24, Number(input.expired) * 24))
+                    : expType === "seconds"
+                        ? Math.max(1, Math.min(24, Math.round(Number(input.expired) / 3600)))
+                        : Math.max(1, Math.min(24, Number(input.expired)));
+            payload.expired = totalHours;
+            payload.expiredType = "hours";
+        }
+    }
+    return payload;
+};
+export const normalizeIpaymuDirectPaymentResponse = (raw) => {
+    const status = Number(raw?.Status ?? 0);
+    const success = raw?.Success === true || status === 200;
+    const data = raw?.Data || null;
+    const sessionId = trim(data?.SessionId ?? data?.SessionID) || null;
+    const transactionId = data?.TransactionId != null && trim(data.TransactionId) ? trim(data.TransactionId) : null;
+    const referenceId = trim(data?.ReferenceId) || null;
+    const via = trim(data?.Via).toLowerCase() || null;
+    const channel = trim(data?.Channel).toLowerCase() || null;
+    const paymentNo = trim(data?.PaymentNo) || null;
+    const paymentName = trim(data?.PaymentName) || null;
+    const qrString = trim(data?.QrString) || null;
+    const qrImage = trim(data?.QrImage) || null;
+    const qrTemplate = trim(data?.QrTemplate) || null;
+    const paymentUrl = trim(data?.Url) || null;
+    const totalNum = data?.Total !== undefined && data?.Total !== null && data?.Total !== "" ? Number(data.Total) : null;
+    const subTotalNum = data?.SubTotal !== undefined && data?.SubTotal !== null && data?.SubTotal !== ""
+        ? Number(data.SubTotal)
+        : null;
+    const feeNum = data?.Fee !== undefined && data?.Fee !== null && data?.Fee !== "" ? Number(data.Fee) : null;
+    const expired = trim(data?.Expired) || null;
+    const note = trim(data?.Note) || null;
+    const hasInstruction = Boolean(paymentNo || qrString || qrImage || paymentUrl);
+    return {
+        ok: Boolean(success && hasInstruction),
+        status: Number.isFinite(status) ? status : 0,
+        message: trim(raw?.Message) || (success ? "Success" : "Direct payment request rejected"),
+        sessionId,
+        transactionId,
+        referenceId,
+        via,
+        channel,
+        paymentNo,
+        paymentName,
+        qrString,
+        qrImage,
+        qrTemplate,
+        paymentUrl,
+        total: totalNum !== null && Number.isFinite(totalNum) ? totalNum : null,
+        subTotal: subTotalNum !== null && Number.isFinite(subTotalNum) ? subTotalNum : null,
+        fee: feeNum !== null && Number.isFinite(feeNum) ? feeNum : null,
+        expired,
+        note,
+        raw,
+    };
+};
 export const normalizeIpaymuCheckTransactionResponse = (raw) => {
     const data = raw?.Data || null;
     const statusNum = data?.Status !== undefined && data?.Status !== null && data?.Status !== ""
@@ -163,6 +288,20 @@ export class IpaymuClient {
         const normalized = normalizeIpaymuRedirectPaymentResponse(json);
         if (!ok && !normalized.ok) {
             const err = new Error(`iPaymu Create Payment failed (${httpStatus}): ${normalized.message}`);
+            err.statusCode = httpStatus >= 400 && httpStatus < 500 ? 400 : 502;
+            throw err;
+        }
+        return { request, response: normalized };
+    }
+    async createDirectPayment(input) {
+        if (!this.config.va || !this.config.apiKey) {
+            throw new Error("iPaymu credentials are not configured.");
+        }
+        const request = buildIpaymuDirectPaymentRequest(input, this.config);
+        const { ok, httpStatus, json } = await this.requestJson("POST", "/api/v2/payment/direct", request);
+        const normalized = normalizeIpaymuDirectPaymentResponse(json);
+        if (!ok && !normalized.ok) {
+            const err = new Error(`iPaymu Direct Payment failed (${httpStatus}): ${normalized.message}`);
             err.statusCode = httpStatus >= 400 && httpStatus < 500 ? 400 : 502;
             throw err;
         }

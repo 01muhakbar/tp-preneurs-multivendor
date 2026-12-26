@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams, useOutletContext, useSearchP
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/axios.ts";
 import { fetchOrderCheckoutPayment } from "../../api/orderPayments.ts";
+import { fetchIpaymuPaymentChannels } from "../../api/public/storeCheckout.ts";
 import { isOrderContractFinal } from "../../utils/orderContract.ts";
 import { isSplitOperationallyFinal } from "../../utils/splitOperationalTruth.ts";
 import AccountOrderDetail2026View from "./AccountOrderDetail2026View.jsx";
@@ -88,11 +89,9 @@ export default function AccountOrderDetailPage() {
       !paymentCancelled &&
       (returnStatus === "berhasil" ||
         returnStatus === "success" ||
-        searchParams.get("statusCode") === "1" ||
-        (!returnStatus && !resultCode)));
+        searchParams.get("statusCode") === "1"));
 
   const [isSuccessModalDismissed, setIsSuccessModalDismissed] = useState(false);
-  const showPaymentSuccessModal = isPaymentSuccessReturn && !isSuccessModalDismissed;
 
   useEffect(() => {
     const handleSync = () => setLangSync((c) => c + 1);
@@ -129,9 +128,12 @@ export default function AccountOrderDetailPage() {
     },
   });
 
-  // Fast-polling when returning from Duitku with success to ensure webhook state syncs smoothly
+  // Fast-polling when returning from payment gateway with success (and active iPaymu sync if returning from iPaymu)
   useEffect(() => {
-    if (!isPaymentSuccessReturn) return;
+    if (!isPaymentSuccessReturn && !ipaymuReturn) return;
+    if (ipaymuReturn && !paymentCancelled && id) {
+      api.post(`/store/orders/my/${encodeURIComponent(String(id))}/ipaymu-sync`).catch(() => {});
+    }
     let pollCount = 0;
     const interval = setInterval(() => {
       pollCount += 1;
@@ -142,7 +144,7 @@ export default function AccountOrderDetailPage() {
       }
     }, 2500);
     return () => clearInterval(interval);
-  }, [isPaymentSuccessReturn]);
+  }, [isPaymentSuccessReturn, ipaymuReturn, paymentCancelled, id]);
 
   // Unsuccessful or cancelled return notification
   useEffect(() => {
@@ -198,6 +200,39 @@ export default function AccountOrderDetailPage() {
 
   const orderDetail = orderQuery.data?.data ?? orderQuery.data?.data?.data ?? null;
   const paymentReadModel = groupedQuery.data?.data ?? null;
+
+  const isIpaymuOrder = Boolean(
+    String(
+      paymentReadModel?.collection?.collectionRail ||
+        paymentReadModel?.collection?.provider ||
+        paymentReadModel?.paymentMethod ||
+        orderDetail?.paymentMethod ||
+        ""
+    )
+      .toUpperCase()
+      .includes("IPAYMU")
+  );
+  const isOrderUnpaid =
+    String(orderDetail?.paymentStatus || paymentReadModel?.paymentStatus || "UNPAID").toUpperCase() !==
+      "PAID" && String(orderDetail?.status || "").toLowerCase() !== "cancelled";
+
+  const ipaymuChannelsQuery = useQuery({
+    queryKey: ["ipaymu-payment-channels"],
+    queryFn: fetchIpaymuPaymentChannels,
+    enabled: Boolean(isIpaymuOrder && isOrderUnpaid),
+    staleTime: 10 * 60 * 1000,
+    retry: 1,
+  });
+  const ipaymuChannels = Array.isArray(ipaymuChannelsQuery.data?.channels)
+    ? ipaymuChannelsQuery.data.channels
+    : [];
+
+  const isActuallyPaidFromServer =
+    String(orderDetail?.paymentStatus || paymentReadModel?.paymentStatus || "").toUpperCase() ===
+    "PAID";
+  const showPaymentSuccessModal =
+    (isPaymentSuccessReturn || (ipaymuReturn && !paymentCancelled && isActuallyPaidFromServer)) &&
+    !isSuccessModalDismissed;
   let orderDetail2026 = null;
   let adapterError = null;
 
@@ -332,8 +367,20 @@ export default function AccountOrderDetailPage() {
   const handlePayNow = async (newMethodCode = null) => {
     if (!id || isPaying) return;
 
-    // If no new method is specified, use directUrl if already available
+    const resolvedOrderIdForPath = orderDetail?.id || paymentReadModel?.orderId || id;
+    const hasIpaymuDirect = Boolean(
+      paymentReadModel?.ipaymuDirectInstruction ||
+        paymentReadModel?.collection?.ipaymuDirectInstruction
+    );
+
+    // If no new method is specified:
+    // - For iPaymu Direct Payment (VA / QRIS / Minimarket), open our native payment page directly.
+    // - Otherwise open active hosted paymentUrl if available.
     if (!newMethodCode) {
+      if (hasIpaymuDirect) {
+        navigate(`/user/my-orders/${encodeURIComponent(String(resolvedOrderIdForPath))}/payment`);
+        return;
+      }
       const directUrl =
         orderDetail2026?.actionability?.payment?.url ||
         orderDetail?.paymentUrl ||
@@ -346,11 +393,19 @@ export default function AccountOrderDetailPage() {
 
     setIsPaying(true);
     try {
+      const isIpaymuChannelCode =
+        Boolean(newMethodCode) &&
+        (String(newMethodCode).includes(":") || isIpaymuOrder);
       const payload = newMethodCode
-        ? { paymentMethod: newMethodCode, forceNew: true }
+        ? isIpaymuChannelCode
+          ? { gateway: "IPAYMU", ipaymuPaymentChannel: newMethodCode, forceNew: true }
+          : { paymentMethod: newMethodCode, forceNew: true }
         : {};
       const { data } = await api.post(`/store/orders/my/${id}/pay`, payload);
-      if (data?.paymentUrl && /^https?:\/\//i.test(data.paymentUrl)) {
+      if (data?.redirectToPaymentPage && data?.paymentPagePath) {
+        await Promise.all([orderQuery.refetch(), groupedQuery.refetch()]);
+        navigate(data.paymentPagePath);
+      } else if (data?.paymentUrl && /^https?:\/\//i.test(data.paymentUrl)) {
         window.location.href = data.paymentUrl;
       } else {
         toast.error(isIndo ? "Sesi pembayaran tidak valid." : "Invalid payment session.");
@@ -400,6 +455,8 @@ export default function AccountOrderDetailPage() {
       onTrackFromSuccessModal={handleTrackFromSuccessModal}
       returnReference={returnReference}
       isPaymentSuccessReturn={isPaymentSuccessReturn}
+      isIpaymuOrder={isIpaymuOrder}
+      ipaymuChannels={ipaymuChannels}
     />
   );
 }

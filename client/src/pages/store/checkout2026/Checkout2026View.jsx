@@ -991,7 +991,14 @@ export default function Checkout2026View({
                   <div
                     className={`co26-shopee-payment-option ${isSelected ? "is-selected" : ""}`}
                     onClick={() => form?.setPaymentOptionId?.(opt.id)}
-                    role="button"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        form?.setPaymentOptionId?.(opt.id);
+                      }
+                    }}
+                    role="radio"
+                    aria-checked={isSelected}
                     tabIndex={0}
                   >
                     <div className="flex items-center gap-3 w-full">
@@ -1062,6 +1069,7 @@ export default function Checkout2026View({
                             <button
                               key={channel.id}
                               type="button"
+                              aria-pressed={isChannelSelected}
                               onClick={() => form?.setDirectChannelId?.(channel.id)}
                               className={`co26-shopee-channel-btn ${isChannelSelected ? "is-selected" : ""}`}
                             >
@@ -1126,6 +1134,7 @@ export default function Checkout2026View({
                             <button
                               key={method.code}
                               type="button"
+                              aria-pressed={isMethodSelected}
                               onClick={() => form?.setDuitkuPaymentMethod?.(method.code)}
                               className={`co26-shopee-channel-btn ${isMethodSelected ? "is-selected" : ""}`}
                             >
@@ -1167,9 +1176,17 @@ export default function Checkout2026View({
                         }`}
                       >
                         <div className="flex items-center justify-between mb-3 gap-2">
-                          <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                            {T.chooseChannel}:
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <p className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                              {T.chooseChannel}:
+                            </p>
+                            {form?.ipaymuChannelsLoading && (
+                              <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                                <Loader2 size={11} className="animate-spin" />
+                                <span>{isIndo ? "Menyinkronkan..." : "Syncing..."}</span>
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[11px] font-semibold text-[#034c85] dark:text-sky-300">
                             {form?.ipaymuPaymentChannel
                               ? form.ipaymuPaymentChannels.find((m) => m.code === form.ipaymuPaymentChannel)?.label || ""
@@ -1192,6 +1209,7 @@ export default function Checkout2026View({
                                     <button
                                       key={channel.code}
                                       type="button"
+                                      aria-pressed={isChannelSelected}
                                       onClick={() => form?.setIpaymuPaymentChannel?.(channel.code)}
                                       className={`co26-shopee-channel-btn ${isChannelSelected ? "is-selected" : ""}`}
                                     >
@@ -1225,9 +1243,24 @@ export default function Checkout2026View({
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3 flex items-start gap-1.5">
                           <Info size={13} className="text-[#034c85] dark:text-sky-400 shrink-0 mt-0.5" />
                           <span>
-                            {isIndo
-                              ? "Setelah klik Buat Pesanan, Anda akan langsung diarahkan ke halaman pembayaran iPaymu sesuai saluran yang Anda pilih."
-                              : "After clicking Place Order, you will be directed straight to the iPaymu payment screen for your chosen channel."}
+                            {(() => {
+                              const selectedCh = form?.ipaymuPaymentChannels?.find(
+                                (m) => m.code === form?.ipaymuPaymentChannel
+                              );
+                              const isDirectChannel =
+                                !selectedCh ||
+                                ["va", "banktransfer", "qris", "cstore"].includes(
+                                  String(selectedCh.paymentMethod || "").toLowerCase()
+                                );
+                              if (isDirectChannel) {
+                                return isIndo
+                                  ? "Nomor Virtual Account, QRIS Dinamis, atau Kode Bayar Minimarket akan langsung terbit di halaman pembayaran tanpa perlu memilih ulang bank."
+                                  : "Your Virtual Account number, Dynamic QRIS, or Retail payment code will be issued immediately on the payment page without re-selecting your bank.";
+                              }
+                              return isIndo
+                                ? "Setelah klik Buat Pesanan, Anda akan diarahkan ke halaman otorisasi resmi iPaymu sesuai saluran yang Anda pilih."
+                                : "After clicking Place Order, you will be redirected to the official iPaymu authorization screen for your chosen channel.";
+                            })()}
                           </span>
                         </p>
                       </div>

@@ -677,15 +677,408 @@ function DirectPayCard({
   );
 }
 
+function IpaymuDirectCard({
+  instruction,
+  payment,
+  now,
+  isSubmitting,
+  isSyncingIpaymu,
+  onCopyAmount,
+  onCopyReference,
+  onCopyText,
+  onSyncIpaymuStatus,
+  onCancelPayment,
+  LinkComponent = "a",
+  t,
+}) {
+  const [dynamicQrDataUrl, setDynamicQrDataUrl] = useState("");
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+
+  const viaLower = String(instruction?.via || "").toLowerCase();
+  const channelUpper = String(instruction?.channel || "").toUpperCase();
+  const isQris = viaLower === "qris" || Boolean(instruction?.qrString || instruction?.qrImage);
+  const isCstore = viaLower === "cstore";
+  const qrString = String(instruction?.qrString || "").trim();
+  const qrImageUrl = String(instruction?.qrImage || "").trim();
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isQris || !qrString) {
+      setDynamicQrDataUrl("");
+      return undefined;
+    }
+    QRCode.toDataURL(qrString, {
+      width: 520,
+      margin: 2,
+      color: { dark: "#0f172a", light: "#ffffff" },
+    })
+      .then((url) => {
+        if (!cancelled) setDynamicQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setDynamicQrDataUrl("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isQris, qrString]);
+
+  const effectiveQrUrl = dynamicQrDataUrl || qrImageUrl;
+  const totalAmount = Number(instruction?.total || payment?.amount || 0);
+  const subTotalAmount = Number(instruction?.subTotal || payment?.amount || totalAmount);
+  const feeAmount = Number(instruction?.fee || 0);
+  const formattedTotal = formatCurrency(totalAmount);
+
+  const expiresMs = useMemo(() => {
+    const rawExp = instruction?.expired || payment?.dueAt;
+    if (!rawExp) return 0;
+    const normalizedStr =
+      typeof rawExp === "string" && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(rawExp.trim())
+        ? `${rawExp.trim().replace(" ", "T")}+07:00`
+        : rawExp;
+    const parsed = new Date(normalizedStr).getTime();
+    return Number.isFinite(parsed) ? parsed : 0;
+  }, [instruction?.expired, payment?.dueAt]);
+
+  const remainingMs = expiresMs ? Math.max(0, expiresMs - (now || Date.now())) : 0;
+  const payStatusUpper = String(payment?.status?.code || "").toUpperCase();
+  const isPaid = payStatusUpper === "PAID";
+  const isExpired =
+    payStatusUpper === "EXPIRED" || (expiresMs > 0 && remainingMs <= 0);
+
+  const handleDownloadQr = () => {
+    if (!effectiveQrUrl) return;
+    const link = document.createElement("a");
+    link.href = effectiveQrUrl;
+    link.download = `${instruction?.referenceId || payment?.reference || "ipaymu-qris"}.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  return (
+    <article className="tp-payment-qr-card" style={{ borderColor: "rgba(3, 76, 133, 0.45)" }}>
+      <div className="tp-payment-qr-card__heading">
+        <div>
+          <h2>{instruction?.channelLabel || `iPaymu — ${channelUpper}`}</h2>
+          <p>
+            {isQris
+              ? "Scan kode QRIS iPaymu di bawah ini menggunakan aplikasi Mobile Banking atau E-Wallet Anda."
+              : isCstore
+                ? `Tunjukkan kode pembayaran di bawah ini ke kasir ${channelUpper} terdekat untuk menyelesaikan transaksi.`
+                : `Transfer ke nomor Virtual Account ${channelUpper} di bawah ini melalui ATM, Mobile Banking, atau Internet Banking.`}
+          </p>
+        </div>
+        <span
+          style={{
+            background: "rgba(3, 76, 133, 0.16)",
+            color: "#38bdf8",
+            border: "1px solid rgba(56, 189, 248, 0.35)",
+          }}
+        >
+          iPaymu Otomatis
+        </span>
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          flexWrap: "wrap",
+          padding: "10px 14px",
+          borderRadius: "12px",
+          marginBottom: "16px",
+          background: isPaid
+            ? "rgba(16, 185, 129, 0.14)"
+            : isExpired
+              ? "rgba(244, 63, 94, 0.12)"
+              : "rgba(14, 165, 233, 0.10)",
+          border: isPaid
+            ? "1px solid rgba(16, 185, 129, 0.35)"
+            : isExpired
+              ? "1px solid rgba(244, 63, 94, 0.35)"
+              : "1px solid rgba(56, 189, 248, 0.28)",
+          fontSize: "12.5px",
+        }}
+      >
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontWeight: 600 }}>
+          <RefreshCw
+            size={14}
+            className={!isPaid && !isExpired ? "animate-spin" : ""}
+            style={{ color: isPaid ? "#34d399" : isExpired ? "#fb7185" : "#38bdf8" }}
+          />
+          {isPaid
+            ? "Pembayaran telah diterima! Mengalihkan ke rincian pesanan..."
+            : isExpired
+              ? "Batas waktu pembayaran telah berakhir. Anda dapat mengganti metode pembayaran di Rincian Pesanan."
+              : "Menunggu pembayaran (status dicek otomatis setiap 6 detik)..."}
+        </span>
+        {!isPaid && expiresMs > 0 ? (
+          <strong
+            style={{
+              fontFamily: "monospace",
+              fontSize: "13px",
+              color: remainingMs < 5 * 60 * 1000 ? "#fb7185" : "#f8fafc",
+            }}
+          >
+            Sisa waktu: {formatCountdownMs(remainingMs)}
+          </strong>
+        ) : null}
+      </div>
+
+      <div className="tp-payment-qr-card__body">
+        {isQris ? (
+          <button
+            type="button"
+            className="tp-payment-qr-card__preview"
+            disabled={!effectiveQrUrl}
+            onClick={() => setQrModalOpen(true)}
+            aria-label="Perbesar QRIS iPaymu"
+          >
+            {effectiveQrUrl ? (
+              <img src={effectiveQrUrl} alt={`QRIS ${instruction?.channelLabel || "iPaymu"}`} />
+            ) : (
+              <span>
+                <QrCode aria-hidden="true" />
+                Menyiapkan QRIS...
+              </span>
+            )}
+            {effectiveQrUrl ? (
+              <em>
+                <Expand aria-hidden="true" />
+                Perbesar QRIS
+              </em>
+            ) : null}
+          </button>
+        ) : (
+          <div
+            className="tp-payment-hosted-card__icon"
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              padding: "20px",
+              borderRadius: "16px",
+              background: "rgba(15, 23, 42, 0.55)",
+              border: "1px solid rgba(148, 163, 184, 0.2)",
+              minHeight: "180px",
+            }}
+          >
+            <Building2 size={38} style={{ color: "#fe6f05" }} />
+            <strong style={{ fontSize: "16px", letterSpacing: "0.05em" }}>
+              {channelUpper || "VA"}
+            </strong>
+            <span style={{ fontSize: "12px", opacity: 0.85, textAlign: "center" }}>
+              {instruction?.channelLabel || "Virtual Account iPaymu"}
+            </span>
+          </div>
+        )}
+
+        <dl className="tp-payment-qr-card__details">
+          <div>
+            <dt>Total Pembayaran</dt>
+            <dd className="is-amount">{formattedTotal}</dd>
+            {feeAmount > 0 && subTotalAmount !== totalAmount ? (
+              <small>
+                Subtotal {formatCurrency(subTotalAmount)} + Biaya Channel {formatCurrency(feeAmount)}
+              </small>
+            ) : null}
+          </div>
+
+          {instruction?.paymentNo ? (
+            <div>
+              <dt>{isCstore ? "Kode Pembayaran Kasir" : "Nomor Virtual Account"}</dt>
+              <dd style={{ fontFamily: "monospace", fontSize: "18px", fontWeight: 800, letterSpacing: "0.04em" }}>
+                {instruction.paymentNo}
+              </dd>
+              <button
+                type="button"
+                onClick={() =>
+                  onCopyText?.(
+                    instruction.paymentNo,
+                    isCstore ? "Kode pembayaran" : "Nomor Virtual Account"
+                  )
+                }
+                aria-label="Salin nomor pembayaran"
+              >
+                <Copy aria-hidden="true" />
+              </button>
+              {instruction?.paymentName ? (
+                <small>Atas Nama: {instruction.paymentName}</small>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div>
+            <dt>Saluran Pembayaran</dt>
+            <dd>{instruction?.channelLabel || `iPaymu (${channelUpper})`}</dd>
+            <small>Terverifikasi otomatis via iPaymu Payment Gateway</small>
+          </div>
+
+          <div>
+            <dt>Referensi Transaksi</dt>
+            <dd title={instruction?.referenceId || payment?.paymentReference}>
+              {instruction?.referenceId || payment?.paymentReference}
+            </dd>
+            <button type="button" onClick={onCopyReference} aria-label="Salin referensi">
+              <Copy aria-hidden="true" />
+            </button>
+          </div>
+        </dl>
+      </div>
+
+      <div className="tp-payment-qr-card__utilities">
+        {instruction?.paymentNo ? (
+          <button
+            type="button"
+            onClick={() =>
+              onCopyText?.(
+                instruction.paymentNo,
+                isCstore ? "Kode pembayaran" : "Nomor Virtual Account"
+              )
+            }
+          >
+            <Copy aria-hidden="true" />
+            {isCstore ? "Salin Kode Bayar" : "Salin No. Virtual Account"}
+          </button>
+        ) : null}
+        <button type="button" onClick={onCopyAmount}>
+          <Copy aria-hidden="true" />
+          Salin Nominal
+        </button>
+        <button type="button" onClick={onCopyReference}>
+          <Copy aria-hidden="true" />
+          Salin Referensi
+        </button>
+        {isQris && effectiveQrUrl ? (
+          <>
+            <button type="button" onClick={() => setQrModalOpen(true)}>
+              <Expand aria-hidden="true" />
+              Perbesar QRIS
+            </button>
+            <button type="button" onClick={handleDownloadQr}>
+              <Download aria-hidden="true" />
+              Simpan QRIS
+            </button>
+          </>
+        ) : null}
+      </div>
+
+      <div className="tp-payment-qr-card__actions">
+        {onSyncIpaymuStatus && !isPaid ? (
+          <button
+            type="button"
+            className="is-primary"
+            onClick={onSyncIpaymuStatus}
+            disabled={isSyncingIpaymu || isSubmitting}
+          >
+            <RefreshCw size={15} className={isSyncingIpaymu ? "animate-spin" : ""} aria-hidden="true" />
+            {isSyncingIpaymu ? "Memeriksa Status..." : "Sudah Bayar? Cek Status Pembayaran"}
+          </button>
+        ) : null}
+        {payment?.orderId ? (
+          <LinkComponent
+            to={`/user/my-orders/${payment.orderId}`}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "6px",
+              padding: "10px 16px",
+              borderRadius: "10px",
+              border: "1px solid rgba(148, 163, 184, 0.35)",
+              fontSize: "13px",
+              fontWeight: 600,
+            }}
+          >
+            Ubah Metode / Detail Pesanan
+          </LinkComponent>
+        ) : null}
+        {onCancelPayment && !isPaid ? (
+          <button
+            type="button"
+            className="is-danger"
+            onClick={onCancelPayment}
+            disabled={isSubmitting}
+          >
+            <X aria-hidden="true" />
+            {t("orderPayment.cancelPayment")}
+          </button>
+        ) : null}
+      </div>
+
+      <div className="tp-payment-qr-card__notice">
+        <ShieldCheck aria-hidden="true" />
+        <span>
+          {instruction?.note ||
+            "Pembayaran iPaymu diverifikasi secara otomatis. Anda tidak perlu mengunggah bukti transfer manual."}
+        </span>
+      </div>
+
+      {qrModalOpen && effectiveQrUrl ? (
+        <div className="tp-payment-modal" role="presentation" onMouseDown={() => setQrModalOpen(false)}>
+          <section
+            className="tp-payment-modal__panel"
+            role="dialog"
+            aria-modal="true"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <span className="tp-payment-modal__handle" aria-hidden="true" />
+            <button
+              type="button"
+              className="tp-payment-modal__close"
+              onClick={() => setQrModalOpen(false)}
+              aria-label="Tutup QRIS"
+            >
+              <X aria-hidden="true" />
+            </button>
+            <div className="tp-payment-modal__image">
+              <img src={effectiveQrUrl} alt="QRIS iPaymu" />
+            </div>
+            <div className="tp-payment-modal__details">
+              <div>
+                <small>QRIS Dinamis iPaymu</small>
+                <h2>{instruction?.paymentName || instruction?.channelLabel || "TP Preneurs"}</h2>
+                <p>Scan dengan M-Banking atau E-Wallet Anda</p>
+              </div>
+              <dl>
+                <div>
+                  <dt>Total Pembayaran</dt>
+                  <dd>{formattedTotal}</dd>
+                </div>
+                <div>
+                  <dt>Referensi</dt>
+                  <dd>{instruction?.referenceId || payment?.paymentReference}</dd>
+                </div>
+              </dl>
+              <button type="button" className="tp-payment-modal__copy" onClick={onCopyAmount}>
+                <Copy aria-hidden="true" />
+                Salin Nominal
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
 export default function AccountOrderPayment2026View({
   payment,
   directSession = null,
+  ipaymuDirectInstruction = null,
   allowManualProofFallback = true,
   now = 0,
   isLoading,
   error,
   status,
   isSubmitting = false,
+  isSyncingIpaymu = false,
+  onSyncIpaymuStatus,
   LinkComponent = "a",
   onSelectDestination,
   onCopyAmount,
@@ -700,8 +1093,15 @@ export default function AccountOrderPayment2026View({
   if (error) return <StateMessage LinkComponent={LinkComponent} title={t("orderPayment.unavailableTitle")} message={error?.response?.data?.message || error?.message || t("orderPayment.unavailableDesc")} t={t} />;
   if (!payment) return <StateMessage LinkComponent={LinkComponent} title={t("orderPayment.notFoundTitle")} message={t("orderPayment.notFoundDesc")} t={t} />;
   const isDirectPlatform = Boolean(directSession || payment?.primaryPayment?.isDirectPlatformPayment);
+  const resolvedIpaymuDirect =
+    ipaymuDirectInstruction ||
+    payment?.ipaymuDirectInstruction ||
+    payment?.primaryPayment?.ipaymuDirectInstruction ||
+    null;
+  const isIpaymuDirect = !isDirectPlatform && Boolean(resolvedIpaymuDirect);
   const hostedPayment =
     !isDirectPlatform &&
+    !isIpaymuDirect &&
     Boolean(payment?.primaryPayment?.isHostedRedirect || payment?.paymentUrl || payment?.collection?.paymentUrl);
 
   return (
@@ -714,7 +1114,7 @@ export default function AccountOrderPayment2026View({
       {status?.message ? <div className={`tp-payment-2026__alert is-${status.tone || "slate"}`} role="status">{status.message}</div> : null}
       {payment.warnings?.map((warning) => <div className="tp-payment-2026__alert is-amber" key={warning}>{warning}</div>)}
       <div className="tp-payment-2026__metrics">
-        <SummaryCard icon={ReceiptText} label={t("orderPayment.total")} value={directSession ? formatCurrency(directSession.payableAmount) : payment.totals.grandTotalDisplay} />
+        <SummaryCard icon={ReceiptText} label={t("orderPayment.total")} value={directSession ? formatCurrency(directSession.payableAmount) : resolvedIpaymuDirect?.total ? formatCurrency(resolvedIpaymuDirect.total) : payment.totals.grandTotalDisplay} />
         <SummaryCard icon={CalendarDays} label={t("orderPayment.due")} value={payment.dueAtLabel} />
         <SummaryCard icon={UsersRound} label={t("orderPayment.storeGroups")} value={payment.totals.storeGroups} />
         <SummaryCard icon={CalendarDays} label={t("orderPayment.created")} value={payment.createdAtLabel} />
@@ -725,7 +1125,7 @@ export default function AccountOrderPayment2026View({
       </section>
       <div className="tp-payment-2026__content-grid">
         <div className="tp-payment-2026__main-column">
-          {!isDirectPlatform ? (
+          {!isDirectPlatform && !isIpaymuDirect ? (
             <StorePayments destinations={payment.destinations} selectedId={payment.primaryPayment?.paymentId} onSelect={onSelectDestination} t={t} />
           ) : null}
           {directSession ? (
@@ -740,6 +1140,21 @@ export default function AccountOrderPayment2026View({
               onCopyText={onCopyText}
               onConfirmTransfer={onConfirmTransfer}
               onCancelPayment={onCancelPayment}
+              t={t}
+            />
+          ) : isIpaymuDirect ? (
+            <IpaymuDirectCard
+              instruction={resolvedIpaymuDirect}
+              payment={payment}
+              now={now}
+              isSubmitting={isSubmitting}
+              isSyncingIpaymu={isSyncingIpaymu}
+              onCopyAmount={onCopyAmount}
+              onCopyReference={onCopyReference}
+              onCopyText={onCopyText}
+              onSyncIpaymuStatus={onSyncIpaymuStatus}
+              onCancelPayment={onCancelPayment}
+              LinkComponent={LinkComponent}
               t={t}
             />
           ) : hostedPayment ? (
