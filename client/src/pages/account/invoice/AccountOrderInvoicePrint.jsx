@@ -103,7 +103,7 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
         <span className="tp-invoice-brand-bar__orange" />
       </div>
 
-      {/* 1. Strict Two-Column Header */}
+      {/* 1. Strict Two-Column Header (Brand + Merchant | Doc Title + Order No + Badge + Dates) */}
       <header className="tp-invoice-header">
         <div className="tp-invoice-header__brand">
           <InvoiceBrandLogo brand={brand} />
@@ -119,40 +119,22 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
           <span className={`tp-invoice-pill tp-invoice-pill--${meta.status.tone}`}>
             {meta.status.label}
           </span>
+          <div className="tp-invoice-header__dates">
+            <span>
+              {labels.issuedDate}: <strong>{meta.invoiceDate || "-"}</strong>
+            </span>
+            {meta.status.isCancelled && meta.cancelledDate ? (
+              <span>
+                {labels.cancelledDate}: <strong>{meta.cancelledDate}</strong>
+              </span>
+            ) : meta.paymentDate ? (
+              <span>
+                {labels.paymentDate}: <strong>{meta.paymentDate}</strong>
+              </span>
+            ) : null}
+          </div>
         </div>
       </header>
-
-      {/* 1b. Clean Metadata Strip (Date + Payment/Cancel Date + Grand Total) */}
-      <section className="tp-invoice-meta-strip">
-        <div className="tp-invoice-meta-cell">
-          <span className="tp-invoice-meta-cell__label">{labels.issuedDate}</span>
-          <strong className="tp-invoice-meta-cell__value">{meta.invoiceDate || "-"}</strong>
-        </div>
-
-        <div className="tp-invoice-meta-cell">
-          {meta.status.isCancelled && meta.cancelledDate ? (
-            <>
-              <span className="tp-invoice-meta-cell__label">{labels.cancelledDate}</span>
-              <strong className="tp-invoice-meta-cell__value">{meta.cancelledDate}</strong>
-            </>
-          ) : meta.paymentDate ? (
-            <>
-              <span className="tp-invoice-meta-cell__label">{labels.paymentDate}</span>
-              <strong className="tp-invoice-meta-cell__value">{meta.paymentDate}</strong>
-            </>
-          ) : (
-            <>
-              <span className="tp-invoice-meta-cell__label">{labels.paymentStatus}</span>
-              <strong className="tp-invoice-meta-cell__value">{payment.statusLabel}</strong>
-            </>
-          )}
-        </div>
-
-        <div className="tp-invoice-meta-cell tp-invoice-meta-cell--right">
-          <span className="tp-invoice-meta-cell__label">{labels.grandTotal}</span>
-          <strong className="tp-invoice-meta-cell__total">{payment.total}</strong>
-        </div>
-      </section>
 
       {/* 2. Two-Column Info Grid (Deduped Address + Conditional Payment/Shipment Metadata) */}
       <section className="tp-invoice-info-grid">
@@ -191,6 +173,18 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
               <div className="tp-invoice-kv-row">
                 <dt>{labels.transactionRef}</dt>
                 <dd className="tp-invoice-mono">{payment.gatewayReference}</dd>
+              </div>
+            ) : null}
+            {payment.refundReference ? (
+              <div className="tp-invoice-kv-row">
+                <dt>{labels.refundRef}</dt>
+                <dd className="tp-invoice-mono">{payment.refundReference}</dd>
+              </div>
+            ) : null}
+            {payment.showRefundSla ? (
+              <div className="tp-invoice-kv-row">
+                <dt>{labels.refundSla}</dt>
+                <dd>{labels.refundSlaValue}</dd>
               </div>
             ) : null}
             {shipment.courier ? (

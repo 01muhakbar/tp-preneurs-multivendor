@@ -103,12 +103,38 @@
 
 /* 1. Strict 2-Column Header */
 .tp-invoice-header {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 24px;
   padding-bottom: 18px;
+  margin-bottom: 22px;
   border-bottom: 1px solid #e2e8f0;
+}
+
+.tp-invoice-header::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  width: 84px;
+  height: 2px;
+  background: #fe6f05;
+}
+
+.tp-invoice-header__dates {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.tp-invoice-header__dates strong {
+  color: #334155;
+  font-weight: 600;
 }
 
 .tp-invoice-brand-logo {
@@ -201,9 +227,9 @@
 }
 
 .tp-invoice-pill--warning {
-  background: #fffbeb;
-  color: #b45309;
-  border-color: #fde68a;
+  background: #fff7ed;
+  color: #fe6f05;
+  border-color: #fed7aa;
 }
 
 .tp-invoice-pill--danger {
@@ -264,6 +290,8 @@
   grid-template-columns: 1fr 1fr;
   gap: 28px;
   margin-bottom: 22px;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .tp-invoice-section-heading {
@@ -405,6 +433,8 @@
   gap: 28px;
   align-items: start;
   margin-bottom: 28px;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .tp-invoice-store-splits {
@@ -472,6 +502,8 @@
   gap: 24px;
   padding-top: 18px;
   border-top: 1px solid #e2e8f0;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .tp-invoice-verify-block {

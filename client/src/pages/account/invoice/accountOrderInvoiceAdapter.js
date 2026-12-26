@@ -85,12 +85,12 @@ const INVOICE_LABELS = {
     brandTagline: "Campus Edupreneur & Innovation Marketplace",
     docTitlePaid: "OFFICIAL INVOICE",
     docTitleUnpaid: "PROFORMA INVOICE",
-    docTitleCancelled: "ORDER SUMMARY",
+    docTitleCancelled: "CANCELLATION RECEIPT",
     docTitleRefunded: "REFUND RECEIPT",
     invoiceNo: "Order / Invoice No.",
-    issuedDate: "Issued Date",
-    paymentDate: "Payment Date",
-    cancelledDate: "Cancelled Date",
+    issuedDate: "Issued",
+    paymentDate: "Paid",
+    cancelledDate: "Cancelled",
     grandTotal: "Grand Total",
     billedShippedTo: "Customer & Delivery Address",
     billingSameAsShipping: "Billing address is the same as shipping address.",
@@ -99,7 +99,10 @@ const INVOICE_LABELS = {
     paymentAndDelivery: "Payment & Shipment Details",
     paymentMethod: "Payment Method",
     paymentStatus: "Payment Status",
-    transactionRef: "Transaction Ref",
+    transactionRef: "Gateway Ref",
+    refundRef: "Refund Ref",
+    refundSla: "Refund SLA",
+    refundSlaValue: "1–3 business days",
     merchant: "Merchant / Store",
     courier: "Courier",
     trackingNo: "Tracking No.",
@@ -134,26 +137,42 @@ const INVOICE_LABELS = {
       SETTLED: "Paid",
       UNPAID: "Unpaid",
       PENDING: "Unpaid",
+      UNPAID_NO_CHARGE: "Unpaid (No Charge)",
       CANCELLED: "Cancelled",
       EXPIRED: "Expired",
       FAILED: "Failed",
       REFUNDED: "Refunded",
     },
     footerByStatus: {
-      cancelled: {
-        title: "Order Cancelled",
+      cancelled_unpaid: {
+        title: "Order Cancelled — No Charge",
         message:
-          "This order has been cancelled and no payment is required. If funds were already deducted, please contact our support team for refund verification.",
+          "This order was cancelled before payment was completed. No funds were charged to your account.",
+      },
+      cancelled_expired: {
+        title: "Payment Expired",
+        message:
+          "The payment window elapsed before payment was received, so this order was automatically cancelled with no charge.",
+      },
+      cancelled_failed: {
+        title: "Payment Failed",
+        message:
+          "The payment attempt failed or was declined by the payment gateway. No payment was captured for this order.",
+      },
+      cancelled_paid: {
+        title: "Order Cancelled — Refund Verification",
+        message:
+          "This order was cancelled after a payment record was detected. Please allow 1–3 business days for refund settlement or contact support with your Order ID.",
       },
       unpaid: {
         title: "Awaiting Payment",
         message:
-          "This document is an unpaid order summary. Please complete payment before the deadline so your order can be processed.",
+          "This proforma invoice is awaiting payment. Please complete payment before the deadline so your order can be processed.",
       },
       refunded: {
         title: "Refund Processed",
         message:
-          "This transaction has been refunded. Please retain this document for your financial records.",
+          "Payment for this order has been refunded (estimated settlement: 1–3 business days depending on your bank or e-wallet). Keep this receipt for your records.",
       },
       paid: {
         title: "Thank You",
@@ -166,12 +185,12 @@ const INVOICE_LABELS = {
     brandTagline: "Campus Edupreneur & Innovation Marketplace",
     docTitlePaid: "FAKTUR RESMI",
     docTitleUnpaid: "INVOICE PEMBAYARAN",
-    docTitleCancelled: "RINGKASAN PESANAN",
+    docTitleCancelled: "BUKTI PEMBATALAN",
     docTitleRefunded: "BUKTI PENGEMBALIAN DANA",
     invoiceNo: "No. Pesanan / Faktur",
-    issuedDate: "Tanggal Terbit",
-    paymentDate: "Tanggal Bayar",
-    cancelledDate: "Tanggal Dibatalkan",
+    issuedDate: "Terbit",
+    paymentDate: "Dibayar",
+    cancelledDate: "Dibatalkan",
     grandTotal: "Total Pembayaran",
     billedShippedTo: "Penerima & Alamat Pengiriman",
     billingSameAsShipping: "Alamat penagihan sama dengan alamat pengiriman.",
@@ -180,7 +199,10 @@ const INVOICE_LABELS = {
     paymentAndDelivery: "Detail Pembayaran & Pengiriman",
     paymentMethod: "Metode Pembayaran",
     paymentStatus: "Status Pembayaran",
-    transactionRef: "Referensi Transaksi",
+    transactionRef: "Ref. Gateway",
+    refundRef: "Ref. Pengembalian",
+    refundSla: "Estimasi Refund",
+    refundSlaValue: "1–3 hari kerja",
     merchant: "Toko / Penjual",
     courier: "Kurir",
     trackingNo: "No. Resi",
@@ -215,26 +237,42 @@ const INVOICE_LABELS = {
       SETTLED: "Lunas",
       UNPAID: "Belum Bayar",
       PENDING: "Belum Bayar",
+      UNPAID_NO_CHARGE: "Belum Dibayar (Tidak Ada Tagihan)",
       CANCELLED: "Dibatalkan",
       EXPIRED: "Kedaluwarsa",
       FAILED: "Gagal",
       REFUNDED: "Dikembalikan",
     },
     footerByStatus: {
-      cancelled: {
-        title: "Pesanan Dibatalkan",
+      cancelled_unpaid: {
+        title: "Pesanan Dibatalkan — Tanpa Tagihan",
         message:
-          "Pesanan ini telah dibatalkan dan tidak memerlukan pembayaran. Jika dana Anda sudah terpotong, silakan hubungi layanan bantuan kami untuk verifikasi pengembalian dana.",
+          "Pesanan ini dibatalkan sebelum pembayaran selesai. Tidak ada dana yang dipotong dari akun Anda.",
+      },
+      cancelled_expired: {
+        title: "Batas Pembayaran Berakhir",
+        message:
+          "Batas waktu pembayaran telah berakhir sebelum dana diterima sehingga pesanan otomatis dibatalkan tanpa tagihan.",
+      },
+      cancelled_failed: {
+        title: "Pembayaran Gagal",
+        message:
+          "Transaksi pembayaran gagal atau ditolak oleh payment gateway. Tidak ada dana yang ditarik untuk pesanan ini.",
+      },
+      cancelled_paid: {
+        title: "Pesanan Dibatalkan — Verifikasi Pengembalian Dana",
+        message:
+          "Pesanan ini dibatalkan setelah catatan pembayaran terdeteksi. Estimasi penyelesaian refund 1–3 hari kerja, atau hubungi bantuan dengan menyertakan No. Pesanan Anda.",
       },
       unpaid: {
         title: "Menunggu Pembayaran",
         message:
-          "Dokumen ini merupakan ringkasan pesanan yang belum dibayar. Mohon selesaikan pembayaran sebelum batas waktu berakhir agar pesanan dapat segera diproses.",
+          "Invoice ini menunggu pembayaran. Mohon selesaikan pembayaran sebelum batas waktu berakhir agar pesanan dapat segera diproses.",
       },
       refunded: {
         title: "Pengembalian Dana Diproses",
         message:
-          "Transaksi ini telah dikembalikan dananya. Mohon simpan dokumen ini sebagai arsip transaksi Anda.",
+          "Pembayaran untuk pesanan ini telah dikembalikan (estimasi dana masuk: 1–3 hari kerja sesuai bank/e-wallet). Simpan bukti ini sebagai arsip Anda.",
       },
       paid: {
         title: "Terima Kasih",
@@ -328,16 +366,45 @@ export const buildAccountOrderInvoiceModel = ({
     documentTitle = labels.docTitlePaid;
   }
 
+  const rawAttemptStatus = normalizeCode(source.paymentAttemptStatus, "");
+  const hasCapturedPayment = Boolean(
+    source.paidAt ||
+      grouped.paidAt ||
+      asArray(source.payments).some((p) => p?.paidAt || /PAID|SETTLED/i.test(String(p?.status || ""))) ||
+      rawPaymentStatus === "PAID" ||
+      rawPaymentStatus === "SETTLED"
+  );
+
   const statusLabel = labels.statusLabels[statusBucket] || titleCase(rawOrderStatus);
-  const effectivePaymentCode = isCancelled
-    ? rawPaymentStatus === "EXPIRED"
-      ? "EXPIRED"
-      : "CANCELLED"
-    : isRefunded
-      ? "REFUNDED"
-      : isPaid
-        ? "PAID"
-        : rawPaymentStatus;
+
+  let effectivePaymentCode = rawPaymentStatus;
+  let footerCopy = labels.footerByStatus.paid;
+
+  if (isRefunded) {
+    effectivePaymentCode = "REFUNDED";
+    footerCopy = labels.footerByStatus.refunded;
+  } else if (isCancelled) {
+    if (rawPaymentStatus === "EXPIRED" || rawAttemptStatus === "EXPIRED") {
+      effectivePaymentCode = "EXPIRED";
+      footerCopy = labels.footerByStatus.cancelled_expired;
+    } else if (rawPaymentStatus === "FAILED" || rawAttemptStatus === "FAILED") {
+      effectivePaymentCode = "FAILED";
+      footerCopy = labels.footerByStatus.cancelled_failed;
+    } else if (hasCapturedPayment) {
+      effectivePaymentCode = "REFUNDED";
+      footerCopy = labels.footerByStatus.cancelled_paid;
+    } else {
+      effectivePaymentCode = "UNPAID_NO_CHARGE";
+      footerCopy = labels.footerByStatus.cancelled_unpaid;
+    }
+  } else if (statusBucket === "unpaid") {
+    effectivePaymentCode = rawPaymentStatus || "UNPAID";
+    footerCopy = labels.footerByStatus.unpaid;
+  } else if (isPaid) {
+    effectivePaymentCode = "PAID";
+    footerCopy = labels.footerByStatus.paid;
+  }
+
   const paymentStatusLabel =
     labels.paymentStatusLabels[effectivePaymentCode] || titleCase(effectivePaymentCode);
 
@@ -348,18 +415,15 @@ export const buildAccountOrderInvoiceModel = ({
       null
     : null;
   const realCancelledAt = isCancelled
-    ? source.cancelledAt || source.updatedAt || grouped.updatedAt || null
+    ? source.cancelledAt ||
+      source.expiredAt ||
+      source.updatedAt ||
+      grouped.updatedAt ||
+      null
     : null;
-
-  // Footer copy bound strictly to order status
-  const footerCopy =
-    statusBucket === "cancelled"
-      ? labels.footerByStatus.cancelled
-      : statusBucket === "refunded"
-        ? labels.footerByStatus.refunded
-        : statusBucket === "unpaid"
-          ? labels.footerByStatus.unpaid
-          : labels.footerByStatus.paid;
+  const refundReference = isRefunded || (isCancelled && hasCapturedPayment)
+    ? text(source.refundReference || source.refundRef || detail.returnDispute?.refundReference, "")
+    : "";
 
   // Customer & Addresses
   const customerName = text(
@@ -524,14 +588,24 @@ export const buildAccountOrderInvoiceModel = ({
     ""
   );
   const paymentMethodDisplay = normalizePaymentMethodLabel(rawPaymentMethod, isIndo);
-  const gatewayReference = text(
-    detail.orderMeta?.gatewayOrderId ||
+  const rawGatewayRef = text(
+    source.gatewayTransactionRef ||
+      source.ipaymuDirectInstruction?.transactionId ||
       source.paymentRef ||
-      source.gatewayOrderId ||
       source.duitkuReference ||
       asArray(source.payments).find((p) => p?.providerRef)?.providerRef,
     ""
   );
+  const normalizeRefKey = (val) => String(val || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+  const orderIdentityKeys = new Set(
+    [orderNo, source.invoiceNo, source.merchantOrderId, rawRef]
+      .map(normalizeRefKey)
+      .filter(Boolean)
+  );
+  const isDuplicateOrderRef =
+    Boolean(rawGatewayRef) && orderIdentityKeys.has(normalizeRefKey(rawGatewayRef));
+  const gatewayReference =
+    !isDuplicateOrderRef && !isPlaceholderValue(rawGatewayRef) ? rawGatewayRef : "";
 
   // Shipment (conditional — hide empty placeholders!)
   const shipments = asArray(grouped.shipments || source.shipments);
@@ -566,8 +640,12 @@ export const buildAccountOrderInvoiceModel = ({
 
   const verifyUrl = `https://tppreneurs.com/order/${encodeURIComponent(orderNo)}`;
   const verifyDisplayUrl = `tppreneurs.com/order/${orderNo}`;
-  const supportUrl = "https://tppreneurs.com/bantuan";
-  const supportDisplayUrl = "tppreneurs.com/bantuan";
+  const supportUrl = isIndo
+    ? "https://tppreneurs.com/bantuan"
+    : "https://tppreneurs.com/help";
+  const supportDisplayUrl = isIndo
+    ? "tppreneurs.com/bantuan"
+    : "tppreneurs.com/help";
 
   return {
     isIndo: Boolean(isIndo),
@@ -613,8 +691,11 @@ export const buildAccountOrderInvoiceModel = ({
     items: itemsList,
     payment: {
       method: paymentMethodDisplay,
+      statusCode: effectivePaymentCode,
       statusLabel: paymentStatusLabel,
-      gatewayReference: isPlaceholderValue(gatewayReference) ? "" : gatewayReference,
+      gatewayReference,
+      refundReference: isPlaceholderValue(refundReference) ? "" : refundReference,
+      showRefundSla: isRefunded || (isCancelled && hasCapturedPayment),
       subtotalRaw: subtotalNum,
       subtotal: formatCurrency(subtotalNum),
       shippingRaw: shippingNum,

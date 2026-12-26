@@ -149,7 +149,7 @@ export async function downloadAccountOrderInvoicePdf(
   doc.setFillColor(...COLORS.orange);
   doc.rect(rightEdge - 26, 10, 26, 1.4, "F");
 
-  // === 1. TWO-COLUMN HEADER ===
+  // === 1. STRICT TWO-COLUMN HEADER (NO DUPLICATE 3-COLUMN STRIP) ===
   // Left Column: Synced TP PRENEURS logo image (with vector wordmark fallback) + tagline + store name
   let brandBottomY = y + 4;
   if (logoAsset?.dataUrl && logoAsset.width > 0 && logoAsset.height > 0) {
@@ -185,74 +185,68 @@ export async function downloadAccountOrderInvoicePdf(
   doc.setFontSize(9.5);
   doc.setTextColor(...COLORS.ink);
   doc.text(`${labels.merchant}: ${invoiceData.primaryStoreName}`, marginX, brandBottomY + 10.5);
+  const leftHeaderBottomY = brandBottomY + 13;
 
-  // Right Column: Document Title + Invoice No + Status Badge + Dates + Grand Total
+  // Right Column: Document Title + Invoice No + Semantic Status Badge + Dates
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(15);
+  doc.setFontSize(14.5);
   doc.setTextColor(...COLORS.navy);
-  doc.text(meta.documentTitle, rightEdge, y + 3.5, { align: "right" });
+  doc.text(meta.documentTitle, rightEdge, y + 3, { align: "right" });
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10.5);
   doc.setTextColor(...COLORS.ink);
-  doc.text(`#${meta.orderId}`, rightEdge, y + 9.5, { align: "right" });
+  doc.text(`#${meta.orderId}`, rightEdge, y + 8.5, { align: "right" });
 
-  // Semantic Status Pill
-  const statusPalette = getStatusPalette(meta.status.tone);
+  // Semantic Status Pill (Unpaid uses restrained brand orange accent)
+  const statusPalette =
+    meta.status.tone === "warning"
+      ? { text: COLORS.orange, bg: COLORS.warningBg }
+      : getStatusPalette(meta.status.tone);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
+  doc.setFontSize(7.8);
   const badgeText = meta.status.label.toUpperCase();
   const badgeW = doc.getTextWidth(badgeText) + 7;
-  const badgeH = 5.5;
+  const badgeH = 5.2;
   const badgeX = rightEdge - badgeW;
-  const badgeY = y + 12;
+  const badgeY = y + 10.8;
   doc.setFillColor(...statusPalette.bg);
   doc.setDrawColor(...statusPalette.text);
   doc.setLineWidth(0.25);
   doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 1.5, 1.5, "FD");
   doc.setTextColor(...statusPalette.text);
-  doc.text(badgeText, badgeX + badgeW / 2, badgeY + 3.8, { align: "center" });
+  doc.text(badgeText, badgeX + badgeW / 2, badgeY + 3.6, { align: "center" });
 
-  y = Math.max(y + 22, brandBottomY + 15);
-
-  // Metadata Strip (Issued Date, Payment/Cancelled Date, Grand Total)
-  doc.setDrawColor(...COLORS.border);
-  doc.setLineWidth(0.3);
-  doc.line(marginX, y, rightEdge, y);
-  y += 5;
-
-  const metaCols = [
-    { label: labels.issuedDate, value: meta.invoiceDate || "-" },
-    meta.status.isCancelled && meta.cancelledDate
-      ? { label: labels.cancelledDate, value: meta.cancelledDate }
-      : meta.paymentDate
-        ? { label: labels.paymentDate, value: meta.paymentDate }
-        : { label: labels.paymentStatus, value: payment.statusLabel },
-    { label: labels.grandTotal, value: payment.total, highlight: true },
-  ];
-
-  const colW = contentWidth / 3;
-  metaCols.forEach((col, idx) => {
-    const cx = marginX + idx * colW;
-    const isLast = idx === 2;
-    const align = isLast ? "right" : "left";
-    const textX = isLast ? rightEdge : cx;
-
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(...COLORS.muted);
-    doc.text(col.label, textX, y, { align });
-
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(col.highlight ? 12 : 9.5);
-    doc.setTextColor(...(col.highlight ? COLORS.navy : COLORS.ink));
-    doc.text(col.value, textX, y + 5, { align });
+  let rightHeaderY = badgeY + badgeH + 4.5;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.2);
+  doc.setTextColor(...COLORS.muted);
+  doc.text(`${labels.issuedDate}: ${meta.invoiceDate || "-"}`, rightEdge, rightHeaderY, {
+    align: "right",
   });
+  rightHeaderY += 4.2;
 
-  y += 9;
+  if (meta.status.isCancelled && meta.cancelledDate) {
+    doc.text(`${labels.cancelledDate}: ${meta.cancelledDate}`, rightEdge, rightHeaderY, {
+      align: "right",
+    });
+    rightHeaderY += 4.2;
+  } else if (meta.paymentDate) {
+    doc.text(`${labels.paymentDate}: ${meta.paymentDate}`, rightEdge, rightHeaderY, {
+      align: "right",
+    });
+    rightHeaderY += 4.2;
+  }
+
+  y = Math.max(leftHeaderBottomY, rightHeaderY) + 2;
   doc.setDrawColor(...COLORS.border);
+  doc.setLineWidth(0.35);
   doc.line(marginX, y, rightEdge, y);
-  y += 7;
+  // Subtle restrained orange accent segment under header
+  doc.setDrawColor(...COLORS.orange);
+  doc.setLineWidth(0.6);
+  doc.line(rightEdge - 24, y, rightEdge, y);
+  y += 7.5;
 
   // === 2. TWO-COLUMN CUSTOMER & PAYMENT/SHIPMENT DETAILS (NO AVATAR, DEDUPED ADDRESS) ===
   const infoGap = 8;
@@ -327,6 +321,12 @@ export async function downloadAccountOrderInvoicePdf(
   ];
   if (payment.gatewayReference) {
     detailRows.push({ label: labels.transactionRef, value: payment.gatewayReference });
+  }
+  if (payment.refundReference) {
+    detailRows.push({ label: labels.refundRef, value: payment.refundReference });
+  }
+  if (payment.showRefundSla) {
+    detailRows.push({ label: labels.refundSla, value: labels.refundSlaValue });
   }
   if (shipment.courier) {
     detailRows.push({ label: labels.courier, value: shipment.courier });
@@ -576,8 +576,14 @@ export async function downloadAccountOrderInvoicePdf(
     { url: verification.supportUrl }
   );
 
-  // Clean filename
+  // Clean filename aligned with document type
   const safeOrderSlug = String(meta.orderId || "order").replace(/[^A-Za-z0-9_-]/g, "");
-  const filePrefix = meta.status.isCancelled ? "Order-Summary" : "Invoice";
+  const filePrefix = meta.status.isCancelled
+    ? "Cancellation-Receipt"
+    : meta.status.isRefunded
+      ? "Refund-Receipt"
+      : meta.status.isUnpaid
+        ? "Proforma-Invoice"
+        : "Invoice";
   doc.save(`TP-PRENEURS-${filePrefix}-${safeOrderSlug}.pdf`);
 }

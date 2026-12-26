@@ -102,6 +102,8 @@ const DETAIL_I18N = {
     paymentMethod: "Payment Method",
     sellerNote: "Note to Seller",
     invoice: "Order Invoice / Receipt",
+    cancellationReceipt: "Cancellation Receipt",
+    refundReceipt: "Refund Receipt",
     view: "View",
     orderTime: "Order Time",
     paymentTime: "Payment Time",
@@ -180,6 +182,8 @@ const DETAIL_I18N = {
     paymentMethod: "Metode Pembayaran",
     sellerNote: "Catatan untuk Penjual",
     invoice: "Nota Pesanan / Faktur",
+    cancellationReceipt: "Bukti Pembatalan",
+    refundReceipt: "Bukti Pengembalian Dana",
     view: "Lihat",
     orderTime: "Waktu Pemesanan",
     paymentTime: "Waktu Pembayaran",
@@ -1635,7 +1639,13 @@ export default function AccountOrderDetail2026View({
           )}
 
           <div className="tp-shopee-detail__meta-row">
-            <span className="tp-shopee-detail__meta-label">{t.invoice}</span>
+            <span className="tp-shopee-detail__meta-label">
+              {isCancelled
+                ? t.cancellationReceipt
+                : isRefunded
+                  ? t.refundReceipt
+                  : t.invoice}
+            </span>
             <button
               type="button"
               className="tp-shopee-detail__invoice-link"

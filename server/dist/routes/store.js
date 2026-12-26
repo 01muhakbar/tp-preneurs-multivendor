@@ -2438,14 +2438,34 @@ router.get("/orders/my/:id", protect, async (req, res, next) => {
         }));
         let paymentUrl = null;
         let latestMerchantOrderId = null;
+        let latestProviderReference = null;
+        let latestAttemptStatus = null;
+        let latestAttemptProvider = null;
+        let latestAttemptCancelledAt = null;
+        let latestAttemptExpiredAt = null;
         try {
             const latestAttempt = await OrderPaymentAttempt.findOne({
                 where: { orderId },
                 order: [["id", "DESC"]],
-                attributes: ["id", "status", "paymentUrl", "expiresAt", "merchantOrderId"],
+                attributes: [
+                    "id",
+                    "provider",
+                    "status",
+                    "paymentUrl",
+                    "expiresAt",
+                    "merchantOrderId",
+                    "providerReference",
+                    "cancelledAt",
+                    "expiredAt",
+                ],
             });
             if (latestAttempt) {
                 latestMerchantOrderId = latestAttempt.merchantOrderId || null;
+                latestProviderReference = latestAttempt.providerReference || null;
+                latestAttemptStatus = latestAttempt.status || null;
+                latestAttemptProvider = latestAttempt.provider || null;
+                latestAttemptCancelledAt = latestAttempt.cancelledAt || null;
+                latestAttemptExpiredAt = latestAttempt.expiredAt || null;
                 const attemptExpMs = latestAttempt.expiresAt
                     ? new Date(latestAttempt.expiresAt).getTime()
                     : null;
@@ -2460,6 +2480,9 @@ router.get("/orders/my/:id", protect, async (req, res, next) => {
         catch (err) {
             console.warn("[store.orders.my/:id] failed to query OrderPaymentAttempt", err);
         }
+        const gatewayTransactionRef = latestProviderReference ||
+            (ipaymuDirectInstruction?.transactionId ? String(ipaymuDirectInstruction.transactionId) : null) ||
+            null;
         const paymentEntryWithPath = buildBuyerPaymentEntryWithTargetPath(orderId, displayStatuses, paymentUrl);
         const subtotal = items.reduce((sum, item) => sum + Number(item.lineTotal || 0), 0);
         const amounts = resolveOrderAmountSnapshot(order, subtotal);
@@ -2484,6 +2507,11 @@ router.get("/orders/my/:id", protect, async (req, res, next) => {
                 compactOrderNo: formatCompactOrderNumber(order.invoiceNo, order.id, order.createdAt),
                 merchantOrderId: latestMerchantOrderId || order.invoiceNo,
                 gatewayOrderId: latestMerchantOrderId || order.invoiceNo,
+                gatewayTransactionRef,
+                paymentAttemptStatus: latestAttemptStatus,
+                paymentProvider: latestAttemptProvider,
+                cancelledAt: latestAttemptCancelledAt,
+                expiredAt: latestAttemptExpiredAt,
                 paymentUrl,
                 duitkuPaymentUrl: paymentUrl,
                 checkoutMode: String(order.checkoutMode || order.get?.("checkoutMode") || "LEGACY")
