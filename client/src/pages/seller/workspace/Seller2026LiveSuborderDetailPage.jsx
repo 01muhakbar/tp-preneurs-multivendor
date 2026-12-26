@@ -183,6 +183,7 @@ export default function Seller2026LiveSuborderDetailPage() {
           type: "error",
           text: label?.reason || (isIndo ? "Label pengiriman belum dapat dicetak untuk pesanan ini." : "Shipping label not available."),
         });
+        window.scrollTo({ top: 0, behavior: "smooth" });
         return;
       }
       setNotice(null);
@@ -193,17 +194,27 @@ export default function Seller2026LiveSuborderDetailPage() {
         type: "error",
         text: getErrorMessage(err, isIndo ? "Gagal memuat label pengiriman." : "Unable to load shipping label."),
       });
+      window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setPrintingLabelId(null);
     }
   };
 
   const handleMessageBuyer = (customer) => {
-    const waUrl = toPreferredWhatsAppLink(customer?.phone, "");
+    const orderRef = orderDetail2026?.reference || suborderId || "";
+    const storeName = sellerContext?.store?.name || "TP Preneurs";
+    const buyerName = customer?.name || (isIndo ? "Kak" : "Customer");
+    const prefillText = isIndo
+      ? `Halo Kak ${buyerName}, kami dari toko ${storeName} di TP Preneurs terkait pesanan #${orderRef}.`
+      : `Hello ${buyerName}, this is ${storeName} on TP Preneurs regarding your order #${orderRef}.`;
+    const waUrl = toPreferredWhatsAppLink(customer?.phone, prefillText);
     if (waUrl) {
-      window.open(waUrl, "_blank");
+      window.open(waUrl, "_blank", "noopener,noreferrer");
     } else if (customer?.email) {
-      window.open(`mailto:${customer.email}`, "_blank");
+      window.open(
+        `mailto:${customer.email}?subject=${encodeURIComponent(`Order #${orderRef} - ${storeName}`)}`,
+        "_blank"
+      );
     } else {
       setNotice({
         type: "error",
@@ -336,6 +347,7 @@ export default function Seller2026LiveSuborderDetailPage() {
         isLoading={detailQuery.isLoading}
         error={detailQuery.isError ? detailQuery.error : null}
         isUpdating={Boolean(detailQuery.updatingStatusId || printingLabelId)}
+        isSavingNote={Boolean(detailQuery.isSavingNote)}
         LinkComponent={Link}
         fulfillmentDraft={fulfillmentDraft}
         notice={notice}

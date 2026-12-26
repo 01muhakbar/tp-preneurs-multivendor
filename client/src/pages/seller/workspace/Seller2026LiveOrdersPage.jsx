@@ -8,13 +8,17 @@ import { getSeller2026PagePermissions } from "./seller2026PagePermissions.js";
 import SellerOrders2026View from "../../../features/sellerWorkspace2026/orders/SellerOrders2026View.jsx";
 
 const EXPORT_COLUMNS = [
-  { key: "order", label: "Order" },
+  { key: "order", label: "Order No." },
+  { key: "suborder", label: "Suborder No." },
   { key: "buyer", label: "Buyer" },
   { key: "items", label: "Items" },
-  { key: "payment", label: "Payment" },
-  { key: "fulfillment", label: "Fulfillment" },
-  { key: "total", label: "Total" },
-  { key: "updated", label: "Updated" },
+  { key: "payment", label: "Payment Status" },
+  { key: "paymentMethod", label: "Payment Method" },
+  { key: "fulfillment", label: "Fulfillment Status" },
+  { key: "courier", label: "Courier" },
+  { key: "tracking", label: "Tracking No." },
+  { key: "total", label: "Total (IDR)" },
+  { key: "updated", label: "Date" },
 ];
 
 const readPageNumber = (value, fallback) => {
@@ -122,31 +126,71 @@ export default function Seller2026LiveOrdersPage() {
   };
 
   const rows = orders.data?.suborders || [];
-  
-  const summaryAmounts = useMemo(() => ({
-    pending: rows
-      .filter((order) => order.statusBucket === "unpaid" || ["UNPAID", "PENDING_CONFIRMATION", "PARTIALLY_PAID"].includes(order.paymentStatus))
-      .reduce((sum, order) => sum + (Number(order.totalAmount || order.total || 0)), 0),
-    packing: rows
-      .filter((order) => order.statusBucket === "to_pack" || order.status === "PROCESSING" || (order.paymentStatus === "PAID" && !["SHIPPED", "DELIVERED", "CANCELLED"].includes(order.fulfillmentStatus)))
-      .reduce((sum, order) => sum + (Number(order.totalAmount || order.total || 0)), 0),
-    transit: rows
-      .filter((order) => order.statusBucket === "shipping" || order.fulfillmentStatus === "SHIPPED" || order.status === "SHIPPED")
-      .reduce((sum, order) => sum + (Number(order.totalAmount || order.total || 0)), 0),
-    delivered: rows
-      .filter((order) => order.statusBucket === "completed" || order.fulfillmentStatus === "DELIVERED" || order.status === "DELIVERED")
-      .reduce((sum, order) => sum + (Number(order.totalAmount || order.total || 0)), 0),
-  }), [rows]);
+  const serverSummary = orders.data?.summary;
+
+  const summaryAmounts = useMemo(
+    () => ({
+      pending:
+        typeof serverSummary?.paymentPendingAmount === "number"
+          ? serverSummary.paymentPendingAmount
+          : rows
+              .filter(
+                (order) =>
+                  order.statusBucket === "unpaid" ||
+                  ["UNPAID", "PENDING_CONFIRMATION", "PARTIALLY_PAID"].includes(order.paymentStatus)
+              )
+              .reduce((sum, order) => sum + Number(order.totalAmount || order.total || 0), 0),
+      packing:
+        typeof serverSummary?.processingAmount === "number"
+          ? serverSummary.processingAmount
+          : rows
+              .filter(
+                (order) =>
+                  order.statusBucket === "to_pack" ||
+                  order.status === "PROCESSING" ||
+                  (order.paymentStatus === "PAID" &&
+                    !["SHIPPED", "DELIVERED", "CANCELLED"].includes(order.fulfillmentStatus))
+              )
+              .reduce((sum, order) => sum + Number(order.totalAmount || order.total || 0), 0),
+      transit:
+        typeof serverSummary?.shippedAmount === "number"
+          ? serverSummary.shippedAmount
+          : rows
+              .filter(
+                (order) =>
+                  order.statusBucket === "shipping" ||
+                  order.fulfillmentStatus === "SHIPPED" ||
+                  order.status === "SHIPPED"
+              )
+              .reduce((sum, order) => sum + Number(order.totalAmount || order.total || 0), 0),
+      delivered:
+        typeof serverSummary?.deliveredAmount === "number"
+          ? serverSummary.deliveredAmount
+          : rows
+              .filter(
+                (order) =>
+                  order.statusBucket === "completed" ||
+                  order.fulfillmentStatus === "DELIVERED" ||
+                  order.status === "DELIVERED"
+              )
+              .reduce((sum, order) => sum + Number(order.totalAmount || order.total || 0), 0),
+    }),
+    [rows, serverSummary]
+  );
 
   const exportOrders = () => {
     downloadCsvFile(
       EXPORT_COLUMNS,
       rows.map((order) => ({
         order: order.orderNumber,
+        suborder: order.suborderNo || "",
         buyer: order.customerName,
         items: order.itemsCount,
         payment: order.paymentLabel,
+        paymentMethod: order.paymentMethod || "",
         fulfillment: order.fulfillmentLabel,
+        courier: order.shippingMethod || "",
+        tracking: order.trackingNumber || "",
         total: order.totalAmount,
         updated: order.updatedLabel,
       })),

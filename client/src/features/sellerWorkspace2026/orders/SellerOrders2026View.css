@@ -197,7 +197,12 @@
   transform: scale(1.05);
 }
 
-.tpsow2026-summary-icon.is-amber,
+.tpsow2026-summary-icon.is-amber {
+  background: rgba(245, 158, 11, 0.12);
+  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.28);
+}
+
 .tpsow2026-summary-icon.is-accent {
   background: var(--tpsow-warning-bg);
   color: var(--tpsow-accent);
@@ -241,7 +246,9 @@
   display: block;
 }
 
-.tpsow2026-summary-content i.is-amber,
+.tpsow2026-summary-content i.is-amber {
+  background: #f59e0b;
+}
 .tpsow2026-summary-content i.is-accent {
   background: var(--tpsow-accent);
 }

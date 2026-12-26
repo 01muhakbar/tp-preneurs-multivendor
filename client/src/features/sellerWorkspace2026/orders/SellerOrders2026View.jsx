@@ -362,13 +362,32 @@ export default function SellerOrders2026View({
               className={`tpsow2026-summary-card is-${card.tone} ${isActiveFilter ? "is-active-filter" : ""}`}
               onClick={() => {
                 if (isActiveFilter) {
-                  changeQuery({ status: "all" });
+                  changeQuery({ status: "all", paymentStatus: "all", fulfillmentStatus: "all" });
                 } else {
-                  changeQuery({ status: card.filterStatus });
+                  changeQuery({
+                    status: card.filterStatus,
+                    paymentStatus: "all",
+                    fulfillmentStatus: "all",
+                  });
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  if (isActiveFilter) {
+                    changeQuery({ status: "all", paymentStatus: "all", fulfillmentStatus: "all" });
+                  } else {
+                    changeQuery({
+                      status: card.filterStatus,
+                      paymentStatus: "all",
+                      fulfillmentStatus: "all",
+                    });
+                  }
                 }
               }}
               role="button"
               tabIndex={0}
+              aria-pressed={isActiveFilter}
               title={`Filter: ${card.label}`}
             >
               <div className={`tpsow2026-summary-icon is-${card.tone}`}>
@@ -429,6 +448,7 @@ export default function SellerOrders2026View({
               <option value="processing">{t.statusReadyToPack}</option>
               <option value="shipped">{t.statusInTransit}</option>
               <option value="delivered">{t.statusDelivered}</option>
+              <option value="cancelled">{t.statusCancelled}</option>
             </select>
           </div>
 
@@ -459,6 +479,16 @@ export default function SellerOrders2026View({
               <option value="jne">JNE</option>
               <option value="jnt">J&T</option>
               <option value="sicepat">SiCepat</option>
+              <option value="spx">SPX Express</option>
+              <option value="grab">GrabExpress</option>
+              <option value="gosend">GoSend</option>
+              <option value="anteraja">Anteraja</option>
+              <option value="pos">Pos Indonesia</option>
+              <option value="tiki">TIKI</option>
+              <option value="lion">Lion Parcel</option>
+              <option value="ninja">Ninja Xpress</option>
+              <option value="wahana">Wahana</option>
+              <option value="kurir_toko">{isIndo ? "Kurir Toko" : "Store Courier"}</option>
             </select>
           </div>
 
@@ -668,7 +698,14 @@ export default function SellerOrders2026View({
                   <header className="tpsow2026-grid-header">
                     <div>
                       <div className="tpsow2026-order-ref-row">
-                        <strong title={row.invoiceNo}>{row.reference}</strong>
+                        <strong
+                          className="tpsow2026-order-code"
+                          title={row.invoiceNo}
+                          onClick={() => handleViewInvoice(row.compactOrderNumber || row.orderNumber || row.id)}
+                          style={{ cursor: "pointer" }}
+                        >
+                          {row.reference}
+                        </strong>
                         {row.orderId ? (
                           <span className="tpsow2026-order-id-badge">#{row.orderId}</span>
                         ) : null}

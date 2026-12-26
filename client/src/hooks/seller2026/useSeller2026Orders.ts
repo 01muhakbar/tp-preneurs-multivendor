@@ -33,11 +33,7 @@ type UseSeller2026OrdersOptions = {
 const toApiStatus = (status?: string, paymentStatus?: string, fulfillmentStatus?: string) => {
   if (paymentStatus && paymentStatus !== "all") return { paymentStatus };
   if (fulfillmentStatus && fulfillmentStatus !== "all") return { fulfillmentStatus };
-  if (status === "unpaid") return { paymentStatus: "UNPAID" };
-  if (status === "pending_confirmation") return { paymentStatus: "PENDING_CONFIRMATION" };
-  if (status === "processing") return { fulfillmentStatus: "PROCESSING" };
-  if (status === "shipped") return { fulfillmentStatus: "SHIPPED" };
-  if (status === "delivered") return { fulfillmentStatus: "DELIVERED" };
+  if (status && status !== "all") return { status };
   return {};
 };
 
@@ -56,6 +52,12 @@ export function useSeller2026Orders(
         page: Number(query.page || 1),
         limit: Number(query.limit || 10),
         keyword: query.search || undefined,
+        courier:
+          query.shippingMethod && query.shippingMethod !== "all"
+            ? query.shippingMethod
+            : undefined,
+        dateFrom: query.dateFrom || undefined,
+        dateTo: query.dateTo || undefined,
         ...toApiStatus(query.status, query.paymentStatus, query.fulfillmentStatus),
       }),
     enabled,
@@ -69,34 +71,13 @@ export function useSeller2026Orders(
           ? adaptSeller2026Orders(ordersQuery.data)
           : emptySeller2026Orders;
       const channel = String(query.channel || "all").toLowerCase();
-      const shippingMethod = String(query.shippingMethod || "all").toLowerCase();
-      const dateFrom = query.dateFrom ? new Date(`${query.dateFrom}T00:00:00`) : null;
-      const dateTo = query.dateTo ? new Date(`${query.dateTo}T23:59:59`) : null;
-      const suborders = adapted.suborders.filter((order) => {
-        const orderDate = order.createdAt ? new Date(order.createdAt) : null;
-        if (channel !== "all" && String(order.channel || "").toLowerCase() !== channel) return false;
-        if (
-          shippingMethod !== "all" &&
-          !`${order.shippingMethod || ""} ${order.deliveryMethod || ""}`
-            .toLowerCase()
-            .includes(shippingMethod)
-        ) {
-          return false;
-        }
-        if (dateFrom && orderDate && orderDate < dateFrom) return false;
-        if (dateTo && orderDate && orderDate > dateTo) return false;
-        return true;
-      });
+      if (channel === "all") return adapted;
+      const suborders = adapted.suborders.filter(
+        (order) => String(order.channel || "").toLowerCase() === channel
+      );
       return { ...adapted, suborders };
     },
-    [
-      enabled,
-      ordersQuery.data,
-      query.channel,
-      query.dateFrom,
-      query.dateTo,
-      query.shippingMethod,
-    ]
+    [enabled, ordersQuery.data, query.channel]
   );
   const invalidateOrders = () => {
     void Promise.all([

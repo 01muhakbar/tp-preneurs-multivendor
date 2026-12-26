@@ -15,6 +15,7 @@ import { buildPaymentCollectionDto } from "../services/payments/paymentCollectio
 import { buildStoreShippingSetupReadiness } from "../services/sellerShippingSetup.service.js";
 import { buildSplitOperationalTruth } from "../services/splitOperationalTruth.service.js";
 import { resolveDuitkuPaymentMethodDisplay } from "../services/duitku/duitkuPaymentMethodDisplay.service.js";
+import { parseIpaymuDirectInstruction, resolveIpaymuPaymentMethodDisplay, } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
 import { getProductTypeMetadata } from "../services/productTypeMetadata.js";
 import { buildWithdrawalEligibilityMeta } from "../services/withdrawals/withdrawalEligibility.service.js";
 import { isMultistoreShipmentMvpEnabled, isMultistoreShipmentMutationEnabled, } from "../services/featureFlags.service.js";
@@ -139,6 +140,17 @@ const parseOptionalNonNegativeAmount = (value) => {
         return null;
     return Math.round(parsed);
 };
+const parseOptionalNonNegativeDecimal = (value) => {
+    if (value === null || typeof value === "undefined")
+        return null;
+    const normalized = String(value).trim().replace(",", ".");
+    if (!normalized)
+        return null;
+    const parsed = Number(normalized);
+    if (!Number.isFinite(parsed) || parsed < 0)
+        return null;
+    return Math.round(parsed * 100) / 100;
+};
 const toUpper = (value, fallback = "") => String(value || fallback)
     .toUpperCase()
     .trim();
@@ -245,46 +257,89 @@ const extractLatestPaymentCodeFromOrder = (order) => {
 };
 const paymentMethodFallback = (method) => {
     const normalized = String(method || "").trim().toUpperCase();
+    if (normalized === "IPAYMU")
+        return "iPaymu";
+    if (normalized === "PLATFORM_DIRECT")
+        return "Platform Direct Pay";
     if (normalized === "DUITKU")
         return "Duitku POP";
     if (normalized === "QRIS")
         return "Static QRIS";
-    return String(method || "").trim() || "Static QRIS";
+    if (normalized === "COD")
+        return "COD";
+    return String(method || "").trim() || "Online Payment";
 };
 const resolveSellerPaymentMethodSummary = (input) => {
     const suborderMethod = toUpper(getAttr(input.suborder, "paymentMethod"));
     const orderMethod = toUpper(getAttr(input.order, "paymentMethod"));
     const paymentChannel = toUpper(getAttr(input.latestPayment, "paymentChannel"));
     const paymentType = toUpper(getAttr(input.latestPayment, "paymentType"));
-    const hasDuitku = [suborderMethod, orderMethod, paymentChannel, paymentType].some((value) => value.includes("DUITKU"));
-    const hasQris = [suborderMethod, orderMethod, paymentChannel, paymentType].some((value) => value.includes("QRIS"));
-    const paymentMethod = hasDuitku
-        ? "DUITKU"
-        : hasQris
-            ? "QRIS"
-            : suborderMethod || orderMethod || paymentChannel || "QRIS";
+    const allTokens = [suborderMethod, orderMethod, paymentChannel, paymentType];
+    const hasIpaymu = allTokens.some((value) => value.includes("IPAYMU"));
+    const hasPlatformDirect = allTokens.some((value) => value.includes("PLATFORM_DIRECT"));
+    const hasDuitku = allTokens.some((value) => value.includes("DUITKU"));
+    const hasQris = allTokens.some((value) => value.includes("QRIS"));
+    const ipaymuDirect = parseIpaymuDirectInstruction(getAttr(input.latestPayment, "qrPayload"));
+    const paymentMethod = hasIpaymu
+        ? "IPAYMU"
+        : hasPlatformDirect
+            ? "PLATFORM_DIRECT"
+            : hasDuitku
+                ? "DUITKU"
+                : hasQris
+                    ? "QRIS"
+                    : suborderMethod || orderMethod || paymentChannel || "QRIS";
     const collection = buildPaymentCollectionDto({ order: input.order });
     const paymentCode = collection.paymentCode || extractLatestPaymentCodeFromOrder(input.order);
-    const paymentMethodLabel = collection.paymentMethodLabel ||
-        resolveDuitkuPaymentMethodDisplay({
-            paymentMethod,
-            paymentCode,
-            fallback: paymentMethodFallback(paymentMethod),
-        }) || paymentMethodFallback(paymentMethod);
+    let paymentMethodLabel = "";
+    if (paymentMethod === "IPAYMU" || ipaymuDirect) {
+        paymentMethodLabel =
+            ipaymuDirect?.channelLabel ||
+                resolveIpaymuPaymentMethodDisplay({
+                    paymentCode: paymentCode || null,
+                    fallback: "iPaymu",
+                });
+    }
+    else if (paymentMethod === "PLATFORM_DIRECT") {
+        paymentMethodLabel = collection.paymentMethodLabel || "Platform Direct Pay";
+    }
+    else {
+        paymentMethodLabel =
+            collection.paymentMethodLabel ||
+                resolveDuitkuPaymentMethodDisplay({
+                    paymentMethod,
+                    paymentCode,
+                    fallback: paymentMethodFallback(paymentMethod),
+                }) ||
+                paymentMethodFallback(paymentMethod);
+    }
     return {
         paymentMethod,
         paymentMethodLabel,
         paymentCode,
         paymentChannel: paymentChannel || paymentMethod,
         paymentType: paymentType ||
-            (paymentMethod === "DUITKU" ? "DUITKU_POP" : paymentMethod === "QRIS" ? "QRIS_STATIC" : null),
+            (paymentMethod === "IPAYMU"
+                ? ipaymuDirect
+                    ? "IPAYMU_DIRECT"
+                    : "IPAYMU_REDIRECT"
+                : paymentMethod === "DUITKU"
+                    ? "DUITKU_POP"
+                    : paymentMethod === "QRIS"
+                        ? "QRIS_STATIC"
+                        : null),
     };
 };
 const syncSellerShipmentFinancials = async (input) => {
     const currentSuborderShippingAmount = toNumber(getAttr(input.suborder, "shippingAmount"), 0);
     const currentSuborderTotalAmount = toNumber(getAttr(input.suborder, "totalAmount"), 0);
-    const nextShippingFee = Math.max(0, toNumber(input.shippingFee, 0));
-    const shippingDelta = nextShippingFee - currentSuborderShippingAmount;
+    const canMutateFee = Boolean(input.allowShippingFeeMutation &&
+        input.shippingFee !== undefined &&
+        input.shippingFee !== null);
+    const nextShippingFee = canMutateFee
+        ? Math.max(0, toNumber(input.shippingFee, currentSuborderShippingAmount))
+        : currentSuborderShippingAmount;
+    const shippingDelta = canMutateFee ? nextShippingFee - currentSuborderShippingAmount : 0;
     const currentRateSnapshot = normalizeSnapshotObject(getAttr(input.shipment, "shippingRateSnapshot"));
     const weightPatch = input.totalWeight !== undefined && input.totalWeight !== null && input.totalWeight > 0
         ? { totalWeight: input.totalWeight, weight: input.totalWeight, weightUnit: "kg" }
@@ -292,7 +347,7 @@ const syncSellerShipmentFinancials = async (input) => {
     const nextRateSnapshot = currentRateSnapshot && typeof currentRateSnapshot === "object"
         ? {
             ...currentRateSnapshot,
-            amount: nextShippingFee,
+            ...(canMutateFee ? { amount: nextShippingFee } : {}),
             ...weightPatch,
         }
         : {
@@ -301,33 +356,33 @@ const syncSellerShipmentFinancials = async (input) => {
             ...weightPatch,
         };
     await input.shipment.update({
-        shippingFee: nextShippingFee,
+        ...(canMutateFee ? { shippingFee: nextShippingFee } : {}),
         shippingRateSnapshot: nextRateSnapshot,
     }, { transaction: input.transaction });
-    if (shippingDelta !== 0) {
+    if (canMutateFee && shippingDelta !== 0) {
         await input.suborder.update({
             shippingAmount: nextShippingFee,
             totalAmount: Math.max(0, currentSuborderTotalAmount + shippingDelta),
         }, { transaction: input.transaction });
+        const scopedSuborders = await Suborder.findAll({
+            where: { orderId: input.orderId },
+            attributes: ["subtotalAmount", "shippingAmount", "serviceFeeAmount", "totalAmount"],
+            transaction: input.transaction,
+        });
+        const parentSubtotalAmount = scopedSuborders.reduce((sum, suborder) => sum + toNumber(getAttr(suborder, "subtotalAmount"), 0), 0);
+        const parentShippingAmount = scopedSuborders.reduce((sum, suborder) => sum + toNumber(getAttr(suborder, "shippingAmount"), 0), 0);
+        const parentServiceFeeAmount = scopedSuborders.reduce((sum, suborder) => sum + toNumber(getAttr(suborder, "serviceFeeAmount"), 0), 0);
+        const parentTotalAmount = scopedSuborders.reduce((sum, suborder) => sum + toNumber(getAttr(suborder, "totalAmount"), 0), 0);
+        await Order.update({
+            subtotalAmount: parentSubtotalAmount,
+            shippingAmount: parentShippingAmount,
+            serviceFeeAmount: parentServiceFeeAmount,
+            totalAmount: parentTotalAmount,
+        }, {
+            where: { id: input.orderId },
+            transaction: input.transaction,
+        });
     }
-    const scopedSuborders = await Suborder.findAll({
-        where: { orderId: input.orderId },
-        attributes: ["subtotalAmount", "shippingAmount", "serviceFeeAmount", "totalAmount"],
-        transaction: input.transaction,
-    });
-    const parentSubtotalAmount = scopedSuborders.reduce((sum, suborder) => sum + toNumber(getAttr(suborder, "subtotalAmount"), 0), 0);
-    const parentShippingAmount = scopedSuborders.reduce((sum, suborder) => sum + toNumber(getAttr(suborder, "shippingAmount"), 0), 0);
-    const parentServiceFeeAmount = scopedSuborders.reduce((sum, suborder) => sum + toNumber(getAttr(suborder, "serviceFeeAmount"), 0), 0);
-    const parentTotalAmount = scopedSuborders.reduce((sum, suborder) => sum + toNumber(getAttr(suborder, "totalAmount"), 0), 0);
-    await Order.update({
-        subtotalAmount: parentSubtotalAmount,
-        shippingAmount: parentShippingAmount,
-        serviceFeeAmount: parentServiceFeeAmount,
-        totalAmount: parentTotalAmount,
-    }, {
-        where: { id: input.orderId },
-        transaction: input.transaction,
-    });
 };
 const serializePaymentStatusMeta = (status) => ({
     code: status,
@@ -934,6 +989,7 @@ const listInclude = [
             "status",
             "paymentChannel",
             "paymentType",
+            "qrPayload",
             "expiresAt",
             "paidAt",
             "createdAt",
@@ -1651,14 +1707,64 @@ router.get("/stores/:storeId/suborders", requireSellerStoreAccess(["ORDER_VIEW"]
         const limit = parsePositiveInt(req.query.limit, 20, 1, 50);
         const offset = (page - 1) * limit;
         const keyword = String(req.query.keyword || "").trim();
+        const statusBucket = String(req.query.status || "").trim().toLowerCase();
         const paymentStatus = toUpper(req.query.paymentStatus);
         const fulfillmentStatus = toUpper(req.query.fulfillmentStatus);
+        const courierFilter = String(req.query.courier || "").trim();
+        const dateFromRaw = String(req.query.dateFrom || "").trim();
+        const dateToRaw = String(req.query.dateTo || "").trim();
         const where = { storeId };
+        const andConditions = [];
         if (allowedPaymentStatuses.has(paymentStatus)) {
             where.paymentStatus = paymentStatus;
         }
         if (allowedFulfillmentStatuses.has(fulfillmentStatus)) {
             where.fulfillmentStatus = fulfillmentStatus;
+        }
+        // Semantic status bucket filter aligned with Seller Orders KPI cards
+        if (statusBucket && statusBucket !== "all" && !allowedPaymentStatuses.has(paymentStatus) && !allowedFulfillmentStatuses.has(fulfillmentStatus)) {
+            if (statusBucket === "unpaid" || statusBucket === "pending") {
+                where.paymentStatus = { [Op.in]: ["UNPAID", "PARTIALLY_PAID", "PENDING_CONFIRMATION"] };
+            }
+            else if (statusBucket === "to_pack" || statusBucket === "processing") {
+                where.paymentStatus = "PAID";
+                where.fulfillmentStatus = { [Op.in]: ["UNFULFILLED", "PROCESSING"] };
+            }
+            else if (statusBucket === "shipping" || statusBucket === "shipped") {
+                where.fulfillmentStatus = "SHIPPED";
+            }
+            else if (statusBucket === "delivered" || statusBucket === "completed") {
+                where.fulfillmentStatus = "DELIVERED";
+            }
+            else if (statusBucket === "cancelled") {
+                andConditions.push({
+                    [Op.or]: [
+                        { fulfillmentStatus: "CANCELLED" },
+                        { paymentStatus: { [Op.in]: ["CANCELLED", "EXPIRED", "FAILED"] } },
+                    ],
+                });
+            }
+        }
+        if (courierFilter && courierFilter.toLowerCase() !== "all") {
+            const courierLike = `%${courierFilter}%`;
+            andConditions.push({
+                [Op.or]: [
+                    sqlWhere(col("shipment.courier_code"), { [Op.like]: courierLike }),
+                    sqlWhere(col("shipment.courier_service"), { [Op.like]: courierLike }),
+                ],
+            });
+        }
+        if (dateFromRaw) {
+            const fromDate = new Date(`${dateFromRaw}T00:00:00`);
+            if (!Number.isNaN(fromDate.getTime())) {
+                andConditions.push({ createdAt: { [Op.gte]: fromDate } });
+            }
+        }
+        if (dateToRaw) {
+            const toDate = new Date(`${dateToRaw}T23:59:59.999`);
+            if (!Number.isNaN(toDate.getTime())) {
+                andConditions.push({ createdAt: { [Op.lte]: toDate } });
+            }
         }
         if (keyword) {
             const cleanDigits = keyword.replace(/^#/, "").trim();
@@ -1674,7 +1780,10 @@ router.get("/stores/:storeId/suborders", requireSellerStoreAccess(["ORDER_VIEW"]
                 orConditions.push({ id: numericId });
                 orConditions.push({ orderId: numericId });
             }
-            where[Op.or] = orConditions;
+            andConditions.push({ [Op.or]: orConditions });
+        }
+        if (andConditions.length > 0) {
+            where[Op.and] = andConditions;
         }
         const loadResult = async () => Promise.all([
             Store.findByPk(storeId, {
@@ -1719,17 +1828,61 @@ router.get("/stores/:storeId/suborders", requireSellerStoreAccess(["ORDER_VIEW"]
                 distinct: true,
                 subQuery: false,
             }),
+            Suborder.findAll({
+                where: { storeId },
+                attributes: ["paymentStatus", "fulfillmentStatus", "totalAmount"],
+                raw: true,
+            }),
         ]);
-        let [store, result] = await loadResult();
+        let [store, result, allStoreSuborders] = await loadResult();
         const expired = await expireOverduePaymentsForSerializedOrders(result.rows);
         if (expired) {
-            [store, result] = await loadResult();
+            [store, result, allStoreSuborders] = await loadResult();
         }
         const storeShippingSetup = buildStoreShippingSetupReadiness(store);
+        const storeSummary = {
+            total: allStoreSuborders.length,
+            paymentPending: 0,
+            paymentPendingAmount: 0,
+            processing: 0,
+            processingAmount: 0,
+            shipped: 0,
+            shippedAmount: 0,
+            delivered: 0,
+            deliveredAmount: 0,
+            cancelled: 0,
+            cancelledAmount: 0,
+        };
+        for (const row of allStoreSuborders) {
+            const pay = toUpper(row.paymentStatus, "UNPAID");
+            const ful = toUpper(row.fulfillmentStatus, "UNFULFILLED");
+            const amt = toNumber(row.totalAmount, 0);
+            if (ful === "CANCELLED" || pay === "CANCELLED" || pay === "EXPIRED" || pay === "FAILED") {
+                storeSummary.cancelled += 1;
+                storeSummary.cancelledAmount += amt;
+            }
+            else if (pay === "UNPAID" || pay === "PARTIALLY_PAID" || pay === "PENDING_CONFIRMATION") {
+                storeSummary.paymentPending += 1;
+                storeSummary.paymentPendingAmount += amt;
+            }
+            else if (ful === "DELIVERED") {
+                storeSummary.delivered += 1;
+                storeSummary.deliveredAmount += amt;
+            }
+            else if (ful === "SHIPPED") {
+                storeSummary.shipped += 1;
+                storeSummary.shippedAmount += amt;
+            }
+            else if (pay === "PAID") {
+                storeSummary.processing += 1;
+                storeSummary.processingAmount += amt;
+            }
+        }
         return res.json({
             success: true,
             data: {
                 items: result.rows.map((suborder) => serializeListItem(suborder, req.sellerAccess)),
+                summary: storeSummary,
                 storeShippingSetup: {
                     shippingSetupStatus: storeShippingSetup.shippingSetupStatus,
                     shippingSetupMeta: storeShippingSetup.shippingSetupMeta,
@@ -1743,10 +1896,14 @@ router.get("/stores/:storeId/suborders", requireSellerStoreAccess(["ORDER_VIEW"]
                     fulfillment: buildFulfillmentGovernance(req.sellerAccess),
                 },
                 filters: {
+                    status: statusBucket || "",
                     paymentStatus: allowedPaymentStatuses.has(paymentStatus) ? paymentStatus : "",
                     fulfillmentStatus: allowedFulfillmentStatuses.has(fulfillmentStatus)
                         ? fulfillmentStatus
                         : "",
+                    courier: courierFilter,
+                    dateFrom: dateFromRaw,
+                    dateTo: dateToRaw,
                     keyword,
                 },
                 pagination: {
@@ -1838,8 +1995,10 @@ router.get("/stores/:storeId/suborders/:suborderId", requireSellerStoreAccess(["
                 "shippingAmount",
                 "serviceFeeAmount",
                 "totalAmount",
+                "paymentMethod",
                 "paymentStatus",
                 "fulfillmentStatus",
+                "internalNotes",
                 "returnStatus",
                 "returnReason",
                 "returnNotes",
@@ -1989,7 +2148,7 @@ router.patch("/stores/:storeId/suborders/:suborderId/fulfillment", requireSeller
             ? parseOptionalNonNegativeAmount(rawShippingFee)
             : null;
         const packageWeight = isShippingAction
-            ? parseOptionalNonNegativeAmount(rawPackageWeight)
+            ? parseOptionalNonNegativeDecimal(rawPackageWeight)
             : null;
         if (!whereCondition) {
             return res.status(400).json({
@@ -2139,12 +2298,14 @@ router.patch("/stores/:storeId/suborders/:suborderId/fulfillment", requireSeller
                     },
                 });
                 if ((shippingFee !== null || packageWeight !== null) && shipmentSync.shipment) {
+                    const allowShippingFeeMutation = beforeState.paymentStatus !== "PAID";
                     await syncSellerShipmentFinancials({
                         orderId: toNumber(getAttr(suborder, "orderId"), 0),
                         suborder,
                         shipment: shipmentSync.shipment,
                         shippingFee: shippingFee !== null ? shippingFee : toNumber(getAttr(shipmentSync.shipment, "shippingFee"), 0),
                         totalWeight: packageWeight,
+                        allowShippingFeeMutation,
                         transaction: tx,
                     });
                 }
@@ -2202,12 +2363,14 @@ router.patch("/stores/:storeId/suborders/:suborderId/fulfillment", requireSeller
             actionDefinition.code === "UPDATE_TRACKING") &&
             (shippingFee !== null || packageWeight !== null) &&
             shipmentSync.shipment) {
+            const allowShippingFeeMutation = beforeState.paymentStatus !== "PAID";
             await syncSellerShipmentFinancials({
                 orderId: toNumber(getAttr(suborder, "orderId"), 0),
                 suborder,
                 shipment: shipmentSync.shipment,
                 shippingFee: shippingFee !== null ? shippingFee : toNumber(getAttr(shipmentSync.shipment, "shippingFee"), 0),
                 totalWeight: packageWeight,
+                allowShippingFeeMutation,
                 transaction: tx,
             });
         }
@@ -2231,8 +2394,10 @@ router.patch("/stores/:storeId/suborders/:suborderId/fulfillment", requireSeller
                 "shippingAmount",
                 "serviceFeeAmount",
                 "totalAmount",
+                "paymentMethod",
                 "paymentStatus",
                 "fulfillmentStatus",
+                "internalNotes",
                 "paidAt",
                 "createdAt",
                 "updatedAt",

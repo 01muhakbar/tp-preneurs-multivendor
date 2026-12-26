@@ -337,6 +337,7 @@ const I18N = {
     actualShippingFee: "Biaya Pengiriman (Ongkir)",
     shippingFeePlaceholder: "0",
     shippingFeeHint: "Biaya ongkir aktual untuk pesanan ini",
+    shippingFeeLockedHint: "Ongkir dikunci karena pembayaran pesanan sudah terverifikasi lunas",
     totalPackageWeight: "Berat Total Paket",
     syncedCatalog: "Hitungan Otomatis",
     manualWeightBadge: "Disesuaikan Manual",
@@ -445,6 +446,7 @@ const I18N = {
     actualShippingFee: "Shipping Fee",
     shippingFeePlaceholder: "0",
     shippingFeeHint: "Actual shipping fee for this suborder",
+    shippingFeeLockedHint: "Shipping fee is locked because payment has been settled",
     totalPackageWeight: "Total Package Weight",
     syncedCatalog: "Auto Calculated",
     manualWeightBadge: "Manual Input",
@@ -595,6 +597,7 @@ export default function SellerSuborderDetail2026PageView({
   isLoading = false,
   error = null,
   isUpdating = false,
+  isSavingNote = false,
   LinkComponent = "a",
   fulfillmentDraft = {},
   notice = null,
@@ -942,6 +945,13 @@ export default function SellerSuborderDetail2026PageView({
     }
   };
 
+  const getCustomerInitials = (fullName) => {
+    const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return "CU";
+  };
+
   const nextStep = order.nextStep;
 
   return (
@@ -1072,16 +1082,6 @@ export default function SellerSuborderDetail2026PageView({
           {isToPack && (
             <div className="tpsodp2026-next-step-card__action-group">
               <div className="tpsodp2026-next-step-card__actions">
-                <button
-                  type="button"
-                  className="tpsodp2026-btn-accent"
-                  onClick={() => handleActionClick("MARK_SHIPPED")}
-                  disabled={isUpdating}
-                  title={t.tipShipOrder}
-                >
-                  <Truck size={15} />
-                  <span>{nextStep.primaryLabel}</span>
-                </button>
                 {order.actions?.canMarkPacked ? (
                   <button
                     type="button"
@@ -1099,6 +1099,35 @@ export default function SellerSuborderDetail2026PageView({
                     <span>{t.alreadyPacked}</span>
                   </div>
                 ) : null}
+                <button
+                  type="button"
+                  className="tpsodp2026-btn-accent"
+                  onClick={() => {
+                    if (!String(fulfillmentDraft.trackingNumber || "").trim()) {
+                      const el =
+                        trackingInputRef.current ||
+                        document.getElementById("tpsodp2026-tracking-input");
+                      if (el) {
+                        el.scrollIntoView({ behavior: "smooth", block: "center" });
+                        el.focus();
+                      }
+                      setValidationError(t.fillTrackingAlert || t.shippingRequired);
+                      return;
+                    }
+                    handleActionClick("MARK_SHIPPED");
+                  }}
+                  disabled={isUpdating}
+                  title={t.tipShipOrder}
+                >
+                  <Truck size={15} />
+                  <span>
+                    {!String(fulfillmentDraft.trackingNumber || "").trim()
+                      ? isIndo
+                        ? "Isi Resi & Kirim"
+                        : "Enter Tracking & Ship"
+                      : nextStep.primaryLabel}
+                  </span>
+                </button>
               </div>
 
               {/* Action Buttons Guidance Microcopy */}
@@ -1344,7 +1373,7 @@ export default function SellerSuborderDetail2026PageView({
                       className="tpsodp2026-btn-outline"
                       style={{ borderColor: "#ef4444", color: "#f87171", display: "inline-flex", alignItems: "center", gap: "6px" }}
                       disabled={isUpdating}
-                      onClick={() => onRunAction?.("MARK_RETURNED")}
+                      onClick={() => handleActionClick("MARK_RETURNED")}
                     >
                       <Package size={15} />
                       <span>{isIndo ? "Tandai Paket Retur Diterima" : "Confirm Returned Package"}</span>
@@ -1646,10 +1675,10 @@ export default function SellerSuborderDetail2026PageView({
                 <span className="tpsodp2026-field__hint">{t.serviceHint}</span>
               </div>
 
-              {/* Actual Shipping Fee (Biaya Pengiriman) */}
+              {/* Actual Shipping Fee (Biaya Pengiriman — locked once order is Paid) */}
               <div className="tpsodp2026-field">
                 <label className="tpsodp2026-field__label">{t.actualShippingFee}</label>
-                {canEditShipping ? (
+                {canEditShipping && !isPaid ? (
                   <div className="tpsodp2026-input-prefix-wrap">
                     <span className="tpsodp2026-input-prefix">Rp</span>
                     <input
@@ -1664,11 +1693,13 @@ export default function SellerSuborderDetail2026PageView({
                     />
                   </div>
                 ) : (
-                  <div className="tpsodp2026-field__value">
+                  <div className="tpsodp2026-field__value tpsodp2026-field__value--locked">
                     <strong>{order.totals?.shippingFeeLabel || "Rp 0"}</strong>
                   </div>
                 )}
-                <span className="tpsodp2026-field__hint">{t.shippingFeeHint}</span>
+                <span className="tpsodp2026-field__hint">
+                  {isPaid ? t.shippingFeeLockedHint : t.shippingFeeHint}
+                </span>
               </div>
 
               {/* Total Package Weight (Berat Total Paket) */}
@@ -1968,7 +1999,7 @@ export default function SellerSuborderDetail2026PageView({
                           type="button"
                           className="tpsodp2026-btn-outline"
                           style={{ borderColor: "#fe6f05", color: "#fe6f05" }}
-                          onClick={() => onRunAction?.("MARK_FAILED_DELIVERY")}
+                          onClick={() => handleActionClick("MARK_FAILED_DELIVERY")}
                           disabled={isUpdating}
                           title={isIndo ? "Laporkan Kendala Pengantaran Kurir" : "Report Delivery Failure"}
                         >
@@ -1985,7 +2016,7 @@ export default function SellerSuborderDetail2026PageView({
         )}
       </section>
 
-          {/* Internal Notes Card */}
+          {/* Order Notes Card (Buyer Note + Internal Store Note) */}
           <section className="tpsodp2026-card">
             <header className="tpsodp2026-card__header">
               <div className="tpsodp2026-card__header-title">
@@ -1993,6 +2024,13 @@ export default function SellerSuborderDetail2026PageView({
                 <h2>{t.notes}</h2>
               </div>
             </header>
+
+            {order.customer?.note ? (
+              <div className="tpsodp2026-buyer-note-box">
+                <span className="tpsodp2026-field__label">{t.buyerNote}</span>
+                <p>{order.customer.note}</p>
+              </div>
+            ) : null}
 
             <div className="tpsodp2026-notes-form">
               <label className="tpsodp2026-field__label">{t.internalNote}</label>
@@ -2002,16 +2040,16 @@ export default function SellerSuborderDetail2026PageView({
                 value={internalNoteDraft}
                 onChange={(e) => onInternalNoteChange?.(e.target.value)}
                 placeholder={t.internalNotePlaceholder}
-                disabled={isUpdating}
+                disabled={isUpdating || isSavingNote}
               />
               <div className="tpsodp2026-notes-form__footer">
                 <button
                   type="button"
                   className="tpsodp2026-btn-primary"
                   onClick={onSaveInternalNote}
-                  disabled={isUpdating}
+                  disabled={isUpdating || isSavingNote}
                 >
-                  <span>{isUpdating ? t.saving : t.saveNote}</span>
+                  <span>{isSavingNote ? t.saving : t.saveNote}</span>
                 </button>
               </div>
             </div>
@@ -2031,7 +2069,7 @@ export default function SellerSuborderDetail2026PageView({
 
             <div className="tpsodp2026-customer-box">
               <div className="tpsodp2026-customer-box__avatar">
-                <span>{order.customer?.name ? order.customer.name.slice(0, 2).toUpperCase() : "SU"}</span>
+                <span>{getCustomerInitials(order.customer?.name)}</span>
               </div>
               <div className="tpsodp2026-customer-box__details">
                 <strong className="tpsodp2026-customer-box__name">{order.customer?.name}</strong>
@@ -2165,32 +2203,53 @@ export default function SellerSuborderDetail2026PageView({
                   target="_blank"
                   rel="noopener noreferrer"
                   className="tpsodp2026-action-tile"
-                  title={t.viewPublicTracking}
+                  title={officialDirectTrackingUrl ? (isIndo ? "Lacak di Web Resmi Kurir" : "Track on Courier Site") : t.viewPublicTracking}
                 >
                   <div className="tpsodp2026-action-tile__icon">
                     <ExternalLink size={16} />
                   </div>
                   <div className="tpsodp2026-action-tile__text">
-                    <strong>{isIndo ? `Lacak di Web Resmi (${order.shipping?.courier || "Kurir"})` : t.viewPublicTracking}</strong>
-                    <span>{isIndo ? "Buka portal pelacakan resmi kurir" : t.viewPublicTrackingSub}</span>
+                    <strong>
+                      {officialDirectTrackingUrl
+                        ? isIndo
+                          ? `Lacak di Web Resmi (${order.shipping?.courier || "Kurir"})`
+                          : `Track on ${order.shipping?.courier || "Courier"} Site`
+                        : t.viewPublicTracking}
+                    </strong>
+                    <span>
+                      {officialDirectTrackingUrl
+                        ? isIndo
+                          ? "Buka portal pelacakan resmi kurir"
+                          : "Open official courier tracking portal"
+                        : t.viewPublicTrackingSub}
+                    </span>
                   </div>
                 </a>
               )}
 
-              <button
-                type="button"
-                className="tpsodp2026-action-tile"
-                onClick={onPrintLabel}
-                disabled={isUpdating || isPrintingLabel}
-              >
-                <div className="tpsodp2026-action-tile__icon">
-                  <Printer size={16} />
-                </div>
-                <div className="tpsodp2026-action-tile__text">
-                  <strong>{t.printLabel}</strong>
-                  <span>{isIndo ? "Label resi pengiriman" : "Standard courier label"}</span>
-                </div>
-              </button>
+              {!isNonPhysicalOrder && (
+                <button
+                  type="button"
+                  className="tpsodp2026-action-tile"
+                  onClick={onPrintLabel}
+                  disabled={isUpdating || isPrintingLabel}
+                  title={order.canPrintLabel ? t.printLabel : order.printLabelReason}
+                >
+                  <div className="tpsodp2026-action-tile__icon">
+                    <Printer size={16} />
+                  </div>
+                  <div className="tpsodp2026-action-tile__text">
+                    <strong>{isPrintingLabel ? t.printingLabel : t.printLabel}</strong>
+                    <span>
+                      {order.canPrintLabel
+                        ? isIndo
+                          ? "Label resi pengiriman"
+                          : "Standard courier label"
+                        : order.printLabelReason}
+                    </span>
+                  </div>
+                </button>
+              )}
 
               <button
                 type="button"

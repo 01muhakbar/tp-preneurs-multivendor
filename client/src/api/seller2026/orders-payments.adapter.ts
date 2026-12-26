@@ -23,12 +23,17 @@ export type Seller2026OrdersViewModel = {
     pending: number;
     unpaid: number;
     paymentPending: number;
+    paymentPendingAmount?: number;
     pendingConfirmation: number;
     processing: number;
+    processingAmount?: number;
     packed: number;
     shipped: number;
+    shippedAmount?: number;
     delivered: number;
+    deliveredAmount?: number;
     cancelled: number;
+    cancelledAmount?: number;
     needsAttention: number;
   };
   suborders: Array<{
@@ -468,7 +473,7 @@ const readPaymentMethodLabel = (
   fallback = "Payment"
 ) => {
   const order = object(source.order);
-  return text(
+  const raw = text(
     paymentSummary.paymentMethodLabel ??
       source.paymentMethodLabel ??
       order.paymentMethodLabel ??
@@ -479,6 +484,11 @@ const readPaymentMethodLabel = (
       paymentSummary.paymentType,
     fallback
   );
+  const upper = raw.toUpperCase();
+  if (upper === "IPAYMU") return "iPaymu";
+  if (upper === "DUITKU") return "Duitku POP";
+  if (upper === "PLATFORM_DIRECT") return "Platform Direct Pay";
+  return raw;
 };
 
 const readWithdrawalEligibility = (value: unknown) => {
@@ -594,23 +604,61 @@ const adaptOrderRow = (value: unknown) => {
 };
 
 export function adaptSeller2026Orders(value: unknown): Seller2026OrdersViewModel {
+  const payload = readPayload(value);
+  const serverSummary = object(payload.summary);
+  const hasServerSummary = Object.keys(serverSummary).length > 0;
   const suborders = readItems(value).map(adaptOrderRow);
-  const summary = {
+  const computedSummary = {
     total: suborders.length,
     pending: suborders.filter((item) => item.status === "UNPAID" || item.paymentStatus === "UNPAID").length,
     unpaid: suborders.filter((item) => item.paymentStatus === "UNPAID").length,
     paymentPending: suborders.filter((item) => ["UNPAID", "PARTIALLY_PAID", "PENDING_CONFIRMATION"].includes(item.paymentStatus)).length,
+    paymentPendingAmount: suborders
+      .filter((item) => ["UNPAID", "PARTIALLY_PAID", "PENDING_CONFIRMATION"].includes(item.paymentStatus))
+      .reduce((sum, item) => sum + item.totalAmount, 0),
     pendingConfirmation: suborders.filter((item) => item.paymentStatus === "PENDING_CONFIRMATION").length,
     processing: suborders.filter((item) => item.status === "PROCESSING" || (item.paymentStatus === "PAID" && item.fulfillmentStatus !== "SHIPPED" && item.fulfillmentStatus !== "DELIVERED" && item.fulfillmentStatus !== "CANCELLED")).length,
+    processingAmount: suborders
+      .filter((item) => item.status === "PROCESSING" || (item.paymentStatus === "PAID" && item.fulfillmentStatus !== "SHIPPED" && item.fulfillmentStatus !== "DELIVERED" && item.fulfillmentStatus !== "CANCELLED"))
+      .reduce((sum, item) => sum + item.totalAmount, 0),
     packed: suborders.filter((item) => item.status === "PROCESSING").length,
     shipped: suborders.filter((item) => item.fulfillmentStatus === "SHIPPED" || item.status === "SHIPPED").length,
+    shippedAmount: suborders
+      .filter((item) => item.fulfillmentStatus === "SHIPPED" || item.status === "SHIPPED")
+      .reduce((sum, item) => sum + item.totalAmount, 0),
     delivered: suborders.filter((item) => item.fulfillmentStatus === "DELIVERED" || item.status === "DELIVERED").length,
+    deliveredAmount: suborders
+      .filter((item) => item.fulfillmentStatus === "DELIVERED" || item.status === "DELIVERED")
+      .reduce((sum, item) => sum + item.totalAmount, 0),
     cancelled: suborders.filter((item) => item.status === "CANCELLED" || item.paymentStatus === "CANCELLED").length,
+    cancelledAmount: suborders
+      .filter((item) => item.status === "CANCELLED" || item.paymentStatus === "CANCELLED")
+      .reduce((sum, item) => sum + item.totalAmount, 0),
     needsAttention: suborders.filter((item) => item.canFulfill || item.paymentStatus === "PENDING_CONFIRMATION" || item.status === "PROCESSING").length,
   };
 
+  const summary = hasServerSummary
+    ? {
+        ...computedSummary,
+        total: number(serverSummary.total, readPagination(value).total || computedSummary.total),
+        paymentPending: number(serverSummary.paymentPending, computedSummary.paymentPending),
+        paymentPendingAmount: number(
+          serverSummary.paymentPendingAmount,
+          computedSummary.paymentPendingAmount
+        ),
+        processing: number(serverSummary.processing, computedSummary.processing),
+        processingAmount: number(serverSummary.processingAmount, computedSummary.processingAmount),
+        shipped: number(serverSummary.shipped, computedSummary.shipped),
+        shippedAmount: number(serverSummary.shippedAmount, computedSummary.shippedAmount),
+        delivered: number(serverSummary.delivered, computedSummary.delivered),
+        deliveredAmount: number(serverSummary.deliveredAmount, computedSummary.deliveredAmount),
+        cancelled: number(serverSummary.cancelled, computedSummary.cancelled),
+        cancelledAmount: number(serverSummary.cancelledAmount, computedSummary.cancelledAmount),
+      }
+    : { ...computedSummary, total: readPagination(value).total || computedSummary.total };
+
   return {
-    summary: { ...summary, total: readPagination(value).total || summary.total },
+    summary,
     suborders,
     pagination: readPagination(value, 10),
   };

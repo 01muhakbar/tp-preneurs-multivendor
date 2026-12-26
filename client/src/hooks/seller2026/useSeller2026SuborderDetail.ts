@@ -93,6 +93,7 @@ export function useSeller2026SuborderDetail(
     error: detailQuery.error,
     refetch: detailQuery.refetch,
     updatingStatusId: fulfillmentMutation.isPending ? String(suborderId) : null,
+    isSavingNote: notesMutation.isPending,
     mutationError: fulfillmentMutation.error,
     updateFulfillmentStatus: fulfillmentMutation.mutateAsync,
     updateInternalNote: notesMutation.mutateAsync,
