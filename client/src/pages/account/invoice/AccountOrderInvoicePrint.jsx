@@ -1,270 +1,478 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { AlertCircle, Download, Loader2, Printer, X } from "lucide-react";
+import toast from "react-hot-toast";
 import {
-  Barcode,
-  CalendarDays,
-  Check,
-  CircleCheckBig,
-  CreditCard,
-  Info,
-  MapPin,
-  Package,
-  QrCode,
-  ShieldCheck,
-  Store,
-  Truck,
-  User,
-} from "lucide-react";
+  downloadAccountOrderInvoicePdf,
+  generateInvoiceQrDataUrl,
+} from "./accountOrderInvoicePdf.js";
 import "./account-order-invoice.css";
-import { normalizeDashboardSettingCopy } from "../../../utils/dashboardSettingCopy.js";
 
-const BrandLogo = () => (
-  <div className="tp-invoice-brand" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ height: 24, width: 'auto', color: '#034c85' }}>
-      <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-    </svg>
-    <h1 style={{ fontSize: 18, color: '#034c85', fontWeight: 800, margin: 0, letterSpacing: '-0.5px' }}>TP<span style={{ color: '#fe6f05' }}>PRENEURS</span></h1>
-  </div>
-);
+function useDeterministicInvoiceQr(verifyUrl) {
+  const [qrState, setQrState] = useState({
+    url: "",
+    dataUrl: "",
+    status: "idle", // idle | loading | ready | error
+  });
 
-const StoreBrandLogo = ({ identity }) => {
-  if (identity.logoUrl) {
-    return (
-      <div className="tp-invoice-store-logo" style={{ display: 'flex', alignItems: 'center', gap: 12, borderLeft: '1px solid #e2e8f0', paddingLeft: 16 }}>
-        <img src={identity.logoUrl} alt={identity.name} style={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 6, border: '1px solid #e2e8f0' }} />
-        <div className="tp-invoice-store-details" style={{ textAlign: 'left' }}>
-          <h4 style={{ margin: '0 0 2px 0', color: '#034c85', fontSize: 13 }}>{identity.name}</h4>
-          <p style={{ margin: 0, color: '#fe6f05', fontWeight: 700, fontSize: 10 }}>{identity.merchantBadge}</p>
-        </div>
-      </div>
+  useEffect(() => {
+    let active = true;
+    if (!verifyUrl) {
+      setQrState({ url: "", dataUrl: "", status: "error" });
+      return () => {
+        active = false;
+      };
+    }
+    setQrState((prev) =>
+      prev.url === verifyUrl && prev.status === "ready"
+        ? prev
+        : { url: verifyUrl, dataUrl: "", status: "loading" }
     );
-  }
-  
-  return (
-    <div className="tp-invoice-store-logo" style={{ display: 'flex', alignItems: 'center', gap: 12, borderLeft: '1px solid #e2e8f0', paddingLeft: 16 }}>
-      <div className="tp-invoice-store-monogram" style={{ width: 40, height: 40, borderRadius: 6, background: 'rgba(3, 76, 133, 0.1)', color: '#034c85', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 800 }}>{identity.monogram}</div>
-      <div className="tp-invoice-store-details" style={{ textAlign: 'left' }}>
-        <h4 style={{ margin: '0 0 2px 0', color: '#034c85', fontSize: 13 }}>{identity.name}</h4>
-        <p style={{ margin: 0, color: '#fe6f05', fontWeight: 700, fontSize: 10 }}>{identity.merchantBadge}</p>
-      </div>
-    </div>
-  );
-};
 
-const HeaderSection = ({ meta, primaryIdentity }) => (
-  <header className="tp-invoice-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24, borderBottom: '1px solid #e2e8f0', paddingBottom: 16 }}>
-    <div>
-      <BrandLogo />
-      <div className="tp-invoice-meta" style={{ marginTop: 16 }}>
-        <p style={{ margin: '0 0 2px 0', color: '#64748b', fontSize: 11 }}>Order ID</p>
-        <h3 style={{ margin: '0 0 8px 0', fontSize: 14, color: '#034c85', display: 'flex', alignItems: 'center', gap: 8 }}>{meta.orderId}</h3>
-        <div className="tp-invoice-meta-dates" style={{ display: 'flex', gap: 16, color: '#64748b', fontSize: 10 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><CalendarDays size={12} /> Invoice Date: {meta.invoiceDate}</span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><CalendarDays size={12} /> Payment Date: {meta.paymentDate}</span>
-        </div>
-      </div>
-    </div>
-    <div style={{ textAlign: 'right' }}>
-      <div className="tp-invoice-title">
-        <h2 style={{ fontSize: 20, fontWeight: 800, color: '#034c85', margin: '0 0 6px 0' }}>Invoice</h2>
-        <span className={`tp-invoice-pill tp-invoice-pill--${meta.status.tone}`} style={{ fontSize: 10, padding: '2px 8px' }}>
-          {meta.status.label}
-        </span>
-      </div>
-      <div style={{ marginTop: 16 }}>
-        <StoreBrandLogo identity={primaryIdentity} />
-      </div>
-    </div>
-  </header>
-);
+    generateInvoiceQrDataUrl(verifyUrl)
+      .then((dataUrl) => {
+        if (!active) return;
+        setQrState({ url: verifyUrl, dataUrl, status: "ready" });
+      })
+      .catch((err) => {
+        console.error("[AccountOrderInvoice] QR generation failed:", err);
+        if (!active) return;
+        setQrState({ url: verifyUrl, dataUrl: "", status: "error" });
+      });
 
-const ProgressTracker = ({ tracker }) => (
-  <div className="tp-invoice-tracker">
-    {tracker.map((step, i) => (
-      <div key={i} className={`tp-invoice-step ${step.done ? "done" : ""}`}>
-        <div className="tp-invoice-step-icon">
-          {step.done ? <Check size={14} /> : null}
-        </div>
-        <h5>{step.label}</h5>
-        <p>{step.time}</p>
-      </div>
-    ))}
-  </div>
-);
+    return () => {
+      active = false;
+    };
+  }, [verifyUrl]);
 
-const SinglePageInvoice = ({ data, dashboardSettingCopy }) => {
-  const { meta, customer, addresses, primaryIdentity, payment, shipment, storeBreakdown, items, notes } = data;
+  return qrState;
+}
+
+export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
+  if (!data) return null;
+  const {
+    labels,
+    meta,
+    customer,
+    addresses,
+    primaryStoreName,
+    storeBreakdown,
+    payment,
+    shipment,
+    items,
+    notes,
+    verification,
+    footer,
+  } = data;
 
   return (
-    <div className="tp-invoice-page single-page">
-      <HeaderSection meta={meta} primaryIdentity={primaryIdentity} />
-
-      {/* Grid 4 for Payment Method, Total, Status, Shipping */}
-      <div className="tp-invoice-grid-4" style={{ marginBottom: 16 }}>
-        <div className="tp-invoice-box" style={{ padding: 12 }}>
-          <div className="tp-invoice-box-header">
-            <CreditCard /> Payment Method
-          </div>
-          <h4 style={{ fontSize: 14 }}>{payment.method}</h4>
-        </div>
-        <div className="tp-invoice-box" style={{ padding: 12 }}>
-          <div className="tp-invoice-box-header">
-            <Package /> Total
-          </div>
-          <h4 style={{ fontSize: 14 }}>{payment.total}</h4>
-        </div>
-        <div className="tp-invoice-box" style={{ padding: 12 }}>
-          <div className="tp-invoice-box-header">
-            <ShieldCheck /> Status
-          </div>
-          <h4 style={{ fontSize: 14, color: meta.status.tone === 'success' ? '#16a34a' : '#034c85' }}>{meta.status.label}</h4>
-        </div>
-        <div className="tp-invoice-box" style={{ padding: 12 }}>
-          <div className="tp-invoice-box-header">
-            <Truck /> Shipping
-          </div>
-          <h4 style={{ fontSize: 14 }}>{payment.shipping}</h4>
-        </div>
+    <article className="tp-invoice-page">
+      {/* Top restrained brand bar */}
+      <div className="tp-invoice-brand-bar" aria-hidden="true">
+        <span className="tp-invoice-brand-bar__navy" />
+        <span className="tp-invoice-brand-bar__orange" />
       </div>
 
-      {/* Grid 3 for Customer, Billing, Shipping */}
-      <div className="tp-invoice-grid-3" style={{ marginBottom: 16 }}>
-        <div className="tp-invoice-address-box" style={{ padding: 12 }}>
-          <h3 style={{ marginBottom: 8, fontSize: 12 }}>Customer</h3>
-          <div className="tp-invoice-customer-info">
-            <div className="tp-invoice-store-monogram" style={{ width: 32, height: 32, borderRadius: '50%', fontSize: 12 }}>
-              {customer.monogram}
-            </div>
-            <div>
-              <h4 style={{ fontSize: 12 }}>{customer.name}</h4>
-              <p style={{ fontSize: 10 }}>{customer.phone !== "-" ? customer.phone : ""}</p>
-            </div>
+      {/* 1. Strict Two-Column Header */}
+      <header className="tp-invoice-header">
+        <div className="tp-invoice-header__brand">
+          <div className="tp-invoice-wordmark">
+            <span className="tp-invoice-wordmark__tp">TP</span>
+            <span className="tp-invoice-wordmark__preneurs">PRENEURS</span>
           </div>
+          <p className="tp-invoice-tagline">{labels.brandTagline}</p>
+          <p className="tp-invoice-merchant-line">
+            <span>{labels.merchant}:</span> <strong>{primaryStoreName}</strong>
+          </p>
         </div>
-        <div className="tp-invoice-address-box" style={{ padding: 12 }}>
-          <h3 style={{ marginBottom: 8, fontSize: 12 }}>Billing Address</h3>
-          <div className="tp-invoice-address-text" style={{ fontSize: 11 }}>
-            <MapPin style={{ width: 14, height: 14 }} />
-            <div>
-              <strong>{customer.name}</strong><br />
-              {addresses.billing.split(', ').map((line, i) => <React.Fragment key={i}>{line}<br/></React.Fragment>)}
-            </div>
-          </div>
-        </div>
-        <div className="tp-invoice-address-box" style={{ padding: 12 }}>
-          <h3 style={{ marginBottom: 8, fontSize: 12 }}>Shipping Address</h3>
-          <div className="tp-invoice-address-text" style={{ fontSize: 11 }}>
-            <MapPin style={{ width: 14, height: 14 }} />
-            <div>
-              <strong>{customer.name}</strong><br />
-              {addresses.shipping.split(', ').map((line, i) => <React.Fragment key={i}>{line}<br/></React.Fragment>)}
-            </div>
-          </div>
-        </div>
-      </div>
 
-      {/* Items Table */}
-      <div className="tp-invoice-card" style={{ padding: 0, overflow: 'hidden', marginBottom: 16 }}>
-        <table className="tp-invoice-table" style={{ marginBottom: 0 }}>
+        <div className="tp-invoice-header__doc">
+          <h2 className="tp-invoice-doc-title">{meta.documentTitle}</h2>
+          <p className="tp-invoice-doc-no">#{meta.orderId}</p>
+          <span className={`tp-invoice-pill tp-invoice-pill--${meta.status.tone}`}>
+            {meta.status.label}
+          </span>
+        </div>
+      </header>
+
+      {/* 1b. Clean Metadata Strip (Date + Payment/Cancel Date + Grand Total) */}
+      <section className="tp-invoice-meta-strip">
+        <div className="tp-invoice-meta-cell">
+          <span className="tp-invoice-meta-cell__label">{labels.issuedDate}</span>
+          <strong className="tp-invoice-meta-cell__value">{meta.invoiceDate || "-"}</strong>
+        </div>
+
+        <div className="tp-invoice-meta-cell">
+          {meta.status.isCancelled && meta.cancelledDate ? (
+            <>
+              <span className="tp-invoice-meta-cell__label">{labels.cancelledDate}</span>
+              <strong className="tp-invoice-meta-cell__value">{meta.cancelledDate}</strong>
+            </>
+          ) : meta.paymentDate ? (
+            <>
+              <span className="tp-invoice-meta-cell__label">{labels.paymentDate}</span>
+              <strong className="tp-invoice-meta-cell__value">{meta.paymentDate}</strong>
+            </>
+          ) : (
+            <>
+              <span className="tp-invoice-meta-cell__label">{labels.paymentStatus}</span>
+              <strong className="tp-invoice-meta-cell__value">{payment.statusLabel}</strong>
+            </>
+          )}
+        </div>
+
+        <div className="tp-invoice-meta-cell tp-invoice-meta-cell--right">
+          <span className="tp-invoice-meta-cell__label">{labels.grandTotal}</span>
+          <strong className="tp-invoice-meta-cell__total">{payment.total}</strong>
+        </div>
+      </section>
+
+      {/* 2. Two-Column Info Grid (Deduped Address + Conditional Payment/Shipment Metadata) */}
+      <section className="tp-invoice-info-grid">
+        <div className="tp-invoice-info-block">
+          <h3 className="tp-invoice-section-heading">{labels.billedShippedTo}</h3>
+          <p className="tp-invoice-customer-name">{customer.name}</p>
+          {customer.phone ? <p className="tp-invoice-info-line">{customer.phone}</p> : null}
+          {customer.email ? <p className="tp-invoice-info-line">{customer.email}</p> : null}
+          {addresses.shippingLines.length > 0 ? (
+            <p className="tp-invoice-address-lines">
+              {addresses.shippingLines.join(", ")}
+            </p>
+          ) : null}
+          {addresses.isSameAddress ? (
+            <p className="tp-invoice-address-note">{labels.billingSameAsShipping}</p>
+          ) : addresses.billingLines.length > 0 ? (
+            <div className="tp-invoice-billing-separate">
+              <span className="tp-invoice-billing-separate__label">{labels.billingAddress}</span>
+              <p className="tp-invoice-address-lines">{addresses.billingLines.join(", ")}</p>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="tp-invoice-info-block">
+          <h3 className="tp-invoice-section-heading">{labels.paymentAndDelivery}</h3>
+          <dl className="tp-invoice-kv-list">
+            <div className="tp-invoice-kv-row">
+              <dt>{labels.paymentMethod}</dt>
+              <dd>{payment.method}</dd>
+            </div>
+            <div className="tp-invoice-kv-row">
+              <dt>{labels.paymentStatus}</dt>
+              <dd>{payment.statusLabel}</dd>
+            </div>
+            {payment.gatewayReference ? (
+              <div className="tp-invoice-kv-row">
+                <dt>{labels.transactionRef}</dt>
+                <dd className="tp-invoice-mono">{payment.gatewayReference}</dd>
+              </div>
+            ) : null}
+            {shipment.courier ? (
+              <div className="tp-invoice-kv-row">
+                <dt>{labels.courier}</dt>
+                <dd>{shipment.courier}</dd>
+              </div>
+            ) : null}
+            {shipment.trackingNo ? (
+              <div className="tp-invoice-kv-row">
+                <dt>{labels.trackingNo}</dt>
+                <dd className="tp-invoice-mono">{shipment.trackingNo}</dd>
+              </div>
+            ) : null}
+            {notes.buyerNote ? (
+              <div className="tp-invoice-kv-row">
+                <dt>{labels.buyerNote}</dt>
+                <dd>{notes.buyerNote}</dd>
+              </div>
+            ) : null}
+          </dl>
+        </div>
+      </section>
+
+      {/* 3. Scannable Items Table */}
+      <section className="tp-invoice-table-wrap">
+        <table className="tp-invoice-table">
           <thead>
             <tr>
-              <th style={{ padding: '8px 12px' }}>Item</th>
-              <th style={{ padding: '8px 12px' }}>Variation</th>
-              <th style={{ padding: '8px 12px' }}>Qty</th>
-              <th style={{ padding: '8px 12px' }}>Unit Price</th>
-              <th style={{ padding: '8px 12px', textAlign: 'right' }}>Total</th>
+              <th className="tp-col-item">{labels.colItem}</th>
+              <th className="tp-col-var">{labels.colVariation}</th>
+              <th className="tp-col-qty">{labels.colQty}</th>
+              <th className="tp-col-num">{labels.colUnitPrice}</th>
+              <th className="tp-col-num">{labels.colTotal}</th>
             </tr>
           </thead>
           <tbody>
             {items.map((item) => (
               <tr key={item.id}>
-                <td style={{ padding: '8px 12px' }}>
-                  <div className="tp-invoice-item-cell" style={{ gap: 8 }}>
-                    <div className="tp-invoice-item-details">
-                      <h4 style={{ fontSize: 12, margin: 0 }}>{item.name}</h4>
-                    </div>
-                  </div>
+                <td className="tp-col-item">
+                  <strong>{item.name}</strong>
                 </td>
-                <td style={{ padding: '8px 12px', color: '#64748b', fontSize: 12 }}>{item.variation}</td>
-                <td style={{ padding: '8px 12px', fontSize: 12 }}>{item.qty}</td>
-                <td style={{ padding: '8px 12px', fontSize: 12 }}>{item.unitPrice}</td>
-                <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, color: '#0f1b33', fontSize: 12 }}>{item.total}</td>
+                <td className="tp-col-var">{item.variation}</td>
+                <td className="tp-col-qty tp-tabular">{item.qty}</td>
+                <td className="tp-col-num tp-tabular">{item.unitPrice}</td>
+                <td className="tp-col-num tp-tabular tp-col-total">{item.total}</td>
               </tr>
             ))}
           </tbody>
         </table>
-      </div>
+      </section>
 
-      {/* Payment & Store Breakdown Grid */}
-      <div className="tp-invoice-grid-2" style={{ marginBottom: 16 }}>
-        <div className="tp-invoice-card" style={{ padding: 16, marginBottom: 0 }}>
-          <h3 style={{ margin: '0 0 12px 0', fontSize: 13, color: '#034c85', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <CreditCard size={14} /> Payment Summary
-          </h3>
-          <div className="tp-invoice-breakdown">
-            <div className="tp-invoice-summary-row" style={{ padding: '2px 0', fontSize: 12 }}><span>Subtotal ({payment.itemCount} items)</span><span>{payment.subtotal}</span></div>
-            <div className="tp-invoice-summary-row" style={{ padding: '2px 0', fontSize: 12 }}><span>Shipping</span><span>{payment.shipping}</span></div>
-            <div className="tp-invoice-summary-row" style={{ padding: '2px 0', fontSize: 12 }}><span>Service Fee</span><span>{payment.serviceFee}</span></div>
-            <div className="tp-invoice-summary-row" style={{ padding: '2px 0', fontSize: 12 }}><span>Discount</span><span style={{ color: '#fe6f05' }}>{payment.discount}</span></div>
-            <div className="tp-invoice-summary-row total" style={{ marginTop: 4, paddingTop: 8, fontSize: 14 }}>
-              <span>Grand Total</span>
-              <span style={{ color: '#034c85' }}>{payment.total}</span>
+      {/* 4. Summary Section (Left: Multi-store / Tax note, Right: Payment Breakdown) */}
+      <section className="tp-invoice-summary-grid">
+        <div className="tp-invoice-summary-left">
+          {meta.isMultiStore && storeBreakdown.length > 1 ? (
+            <div className="tp-invoice-store-splits">
+              <h3 className="tp-invoice-section-heading">{labels.merchant}</h3>
+              {storeBreakdown.map((st) => (
+                <div key={st.id} className="tp-invoice-store-split-row">
+                  <span>{st.name}</span>
+                  <strong className="tp-tabular">{st.total}</strong>
+                </div>
+              ))}
             </div>
-          </div>
+          ) : null}
+          <p className="tp-invoice-tax-note">{labels.taxFootNote}</p>
         </div>
 
-        <div className="tp-invoice-card" style={{ padding: 16, marginBottom: 0 }}>
-          <h3 style={{ margin: '0 0 12px 0', fontSize: 13, color: '#034c85', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Store size={14} /> Store & Shipment Info
-          </h3>
-          {storeBreakdown.map((store, idx) => (
-            <div key={store.identity.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: idx !== storeBreakdown.length - 1 ? '1px dashed #cbd5e1' : 'none' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {store.identity.logoUrl ? (
-                  <img src={store.identity.logoUrl} alt="" style={{ width: 20, height: 20, borderRadius: 4 }} />
-                ) : (
-                  <div style={{ width: 20, height: 20, borderRadius: 4, background: '#034c85', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 'bold' }}>{store.identity.monogram}</div>
-                )}
-                <span style={{ fontSize: 12, fontWeight: 600 }}>{store.identity.name}</span>
-              </div>
-              <strong style={{ fontSize: 12 }}>{store.total}</strong>
+        <div className="tp-invoice-summary-box">
+          <div className="tp-invoice-summary-row">
+            <span>
+              {labels.subtotal} ({payment.itemCount} {labels.itemsLabel})
+            </span>
+            <span className="tp-tabular">{payment.subtotal}</span>
+          </div>
+          {payment.hasShipping ? (
+            <div className="tp-invoice-summary-row">
+              <span>{labels.shipping}</span>
+              <span className="tp-tabular">{payment.shipping}</span>
             </div>
-          ))}
-          <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0' }}>
-            <p style={{ margin: 0, color: '#64748b', fontSize: 11 }}>Courier: <strong style={{ color: '#0f1b33' }}>{shipment.courier}</strong> &bull; Tracking: <strong style={{ color: '#0f1b33' }}>{shipment.trackingNo}</strong></p>
-            {notes.buyerNote && (
-              <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 11 }}>Note: <strong style={{ color: '#0f1b33' }}>{notes.buyerNote}</strong></p>
+          ) : null}
+          {payment.hasServiceFee ? (
+            <div className="tp-invoice-summary-row">
+              <span>{labels.serviceFee}</span>
+              <span className="tp-tabular">{payment.serviceFee}</span>
+            </div>
+          ) : null}
+          {payment.hasTax ? (
+            <div className="tp-invoice-summary-row">
+              <span>{labels.tax}</span>
+              <span className="tp-tabular">{payment.tax}</span>
+            </div>
+          ) : null}
+          {payment.hasDiscount ? (
+            <div className="tp-invoice-summary-row tp-invoice-summary-row--discount">
+              <span>{labels.discount}</span>
+              <span className="tp-tabular">{payment.discount}</span>
+            </div>
+          ) : null}
+          <div className="tp-invoice-summary-row tp-invoice-summary-row--grand">
+            <span>{labels.grandTotal}</span>
+            <strong className="tp-tabular">{payment.total}</strong>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Verification QR + Status-Bound Footer */}
+      <footer className="tp-invoice-footer">
+        <div className="tp-invoice-verify-block">
+          <div className="tp-invoice-qr-box">
+            {qrStatus === "ready" && qrDataUrl ? (
+              <img
+                src={qrDataUrl}
+                alt={`QR ${meta.orderId}`}
+                className="tp-invoice-qr-img"
+              />
+            ) : qrStatus === "error" ? (
+              <div className="tp-invoice-qr-fallback" aria-label="QR unavailable">
+                <AlertCircle size={20} />
+              </div>
+            ) : (
+              <div className="tp-invoice-qr-fallback">
+                <Loader2 size={18} className="tp-invoice-spin" />
+              </div>
             )}
           </div>
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 24, paddingTop: 16, borderTop: '1px solid #e2e8f0' }}>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <QrCode size={40} strokeWidth={1} color="#0f1b33" />
-          <div>
-            <p style={{ margin: '0 0 2px 0', fontSize: 11, color: '#64748b' }}>Scan to verify or visit</p>
-            <a href={`https://tpreneurs.com/verify/${meta.orderId}`} style={{ color: '#fe6f05', textDecoration: 'none', fontWeight: 600, fontSize: 12 }}>tpreneurs.com/verify</a>
+          <div className="tp-invoice-verify-copy">
+            <p className="tp-invoice-verify-copy__title">{labels.scanToVerify}</p>
+            <p className="tp-invoice-verify-copy__sub">{labels.visitLabel}</p>
+            <a
+              href={verification.verifyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tp-invoice-verify-copy__link"
+            >
+              {verification.verifyDisplayUrl}
+            </a>
           </div>
         </div>
-        <div style={{ textAlign: 'right' }}>
-          <h3 style={{ margin: '0 0 2px 0', color: '#034c85', fontSize: 14 }}>{dashboardSettingCopy.dashboard.invoiceMessageFirstPartValue}</h3>
-          <p style={{ margin: '0 0 6px 0', color: '#0f1b33', fontSize: 12, fontWeight: 500 }}>{dashboardSettingCopy.dashboard.invoiceMessageLastPartValue}</p>
-          <p style={{ margin: 0, color: '#64748b', fontSize: 11 }}>Need help? <a href="https://tpreneurs.com/support" style={{ color: '#fe6f05', textDecoration: 'none' }}>tpreneurs.com/support</a></p>
+
+        <div className="tp-invoice-footer-status">
+          <h3 className={`tp-invoice-footer-status__title tp-invoice-footer-status__title--${meta.status.tone}`}>
+            {footer.title}
+          </h3>
+          <p className="tp-invoice-footer-status__msg">{footer.message}</p>
+          <p className="tp-invoice-footer-status__help">
+            {labels.needHelp}{" "}
+            <a href={verification.supportUrl} target="_blank" rel="noopener noreferrer">
+              {verification.supportDisplayUrl}
+            </a>
+          </p>
+        </div>
+      </footer>
+    </article>
+  );
+}
+
+export function AccountOrderInvoiceModal({ isOpen, onClose, invoiceData }) {
+  const qrState = useDeterministicInvoiceQr(isOpen ? invoiceData?.verification?.verifyUrl : "");
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") onClose?.();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !invoiceData) return null;
+
+  const isIndo = Boolean(invoiceData.isIndo);
+  const isQrReady = qrState.status === "ready" && Boolean(qrState.dataUrl);
+
+  const handleDownloadPdf = async () => {
+    if (isDownloading) return;
+    if (!isQrReady) {
+      toast.error(
+        isIndo
+          ? "QR verifikasi belum siap. Mohon tunggu sebentar atau muat ulang."
+          : "Verification QR code is not ready yet. Please wait a moment."
+      );
+      return;
+    }
+    try {
+      setIsDownloading(true);
+      await downloadAccountOrderInvoicePdf(invoiceData, qrState.dataUrl);
+      toast.success(
+        isIndo ? "PDF dokumen berhasil diunduh." : "Document PDF downloaded."
+      );
+    } catch (err) {
+      console.error("[AccountOrderInvoiceModal] PDF download failed:", err);
+      toast.error(
+        err?.message ||
+          (isIndo ? "Gagal membuat file PDF." : "Failed to generate PDF document.")
+      );
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const handlePrint = () => {
+    if (!isQrReady) {
+      toast.error(
+        isIndo
+          ? "QR verifikasi belum siap untuk dicetak."
+          : "Verification QR code is not ready for printing."
+      );
+      return;
+    }
+    window.print();
+  };
+
+  const modalContent = (
+    <div
+      className="tp-invoice-modal-backdrop no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-label={invoiceData.meta.documentTitle}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      <div className="tp-invoice-modal-shell">
+        <div className="tp-invoice-modal-toolbar">
+          <div className="tp-invoice-modal-toolbar__title">
+            <strong>{invoiceData.meta.documentTitle}</strong>
+            <span>#{invoiceData.meta.orderId}</span>
+          </div>
+
+          <div className="tp-invoice-modal-toolbar__actions">
+            <button
+              type="button"
+              className="tp-invoice-toolbar-btn tp-invoice-toolbar-btn--primary"
+              onClick={handleDownloadPdf}
+              disabled={isDownloading || !isQrReady}
+            >
+              {isDownloading ? (
+                <Loader2 size={15} className="tp-invoice-spin" />
+              ) : (
+                <Download size={15} />
+              )}
+              <span>
+                {isDownloading
+                  ? isIndo
+                    ? "Membuat PDF..."
+                    : "Generating PDF..."
+                  : isIndo
+                    ? "Unduh PDF"
+                    : "Download PDF"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="tp-invoice-toolbar-btn tp-invoice-toolbar-btn--secondary"
+              onClick={handlePrint}
+              disabled={!isQrReady}
+            >
+              <Printer size={15} />
+              <span>{isIndo ? "Cetak" : "Print"}</span>
+            </button>
+
+            <button
+              type="button"
+              className="tp-invoice-toolbar-close"
+              onClick={onClose}
+              aria-label={isIndo ? "Tutup pratinjau" : "Close preview"}
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        <div className="tp-invoice-modal-viewport">
+          <div className="tp-invoice-modal-paper">
+            <InvoiceDocumentSheet
+              data={invoiceData}
+              qrDataUrl={qrState.dataUrl}
+              qrStatus={qrState.status}
+            />
+          </div>
         </div>
       </div>
     </div>
   );
-};
 
-export default function AccountOrderInvoicePrint({ invoiceData, themeMode, dashboardSettingCopy: rawCopy }) {
+  return createPortal(modalContent, document.body);
+}
+
+export default function AccountOrderInvoicePrint({ invoiceData }) {
+  const qrState = useDeterministicInvoiceQr(invoiceData?.verification?.verifyUrl || "");
+
   if (!invoiceData) return null;
-  const modeClass = themeMode === "dark" ? "dark" : "";
-  const copy = rawCopy || normalizeDashboardSettingCopy({});
 
   const content = (
-    <div className={`tp-invoice-root ${modeClass}`} aria-hidden="true">
-      <SinglePageInvoice data={invoiceData} dashboardSettingCopy={copy} />
+    <div className="tp-invoice-root" aria-hidden="true">
+      <InvoiceDocumentSheet
+        data={invoiceData}
+        qrDataUrl={qrState.dataUrl}
+        qrStatus={qrState.status}
+      />
     </div>
   );
 

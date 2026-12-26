@@ -98,6 +98,7 @@ const normalizeItem = (item) => {
     productId: asNumber(it.productId ?? it.product_id ?? it.itemId ?? it.product?.id, 0),
     name: text(it.name || it.productName || it.title || it.product?.name, "Produk"),
     image: text(it.image || it.imageSnapshot || it.imageUrl || it.product?.image, ""),
+    variantKey: text(it.variantKey || it.variant_key, ""),
     variant: text(it.variant || it.variantLabel || it.variantKey, ""),
     price: asNumber(
       it.price ||
@@ -248,7 +249,20 @@ export const resolveStoreSlug = (order, primaryStoreName = "") => {
 
   const valid = text(directSlug);
   if (valid) return valid;
-  return slugifyStoreName(primaryStoreName) || "store";
+  return slugifyStoreName(primaryStoreName) || "";
+};
+
+const formatOrderCardDate = (value, isIndo = false) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-US", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
 };
 
 const normalizeStoreNames = (order) => {
@@ -336,7 +350,16 @@ const normalizeOrder = (value, options = {}) => {
     0
   );
   const totalAmount = asNumber(order.totalAmount ?? order.total, 0);
-  const paymentMethod = text(order.paymentMethodLabel || order.paymentMethod || order.method, "-");
+  const rawPaymentMethod = text(order.paymentMethodLabel || order.paymentMethod || order.method, "-");
+  const paymentMethod =
+    rawPaymentMethod.toUpperCase() === "IPAYMU"
+      ? "iPaymu"
+      : rawPaymentMethod.toUpperCase() === "DUITKU"
+        ? "Duitku POP"
+        : rawPaymentMethod.toUpperCase() === "PLATFORM_DIRECT"
+          ? "Platform Direct Pay"
+          : rawPaymentMethod;
+  const dateDisplay = formatOrderCardDate(createdAt, isIndo);
 
   const rawItems = asArray(order.items);
   const items = rawItems.map(normalizeItem);
@@ -395,6 +418,7 @@ const normalizeOrder = (value, options = {}) => {
     detailPath,
     date: createdAt,
     createdAt,
+    dateDisplay,
     storeNames,
     primaryStoreName,
     primaryStoreSlug,

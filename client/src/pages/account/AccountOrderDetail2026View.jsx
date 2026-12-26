@@ -49,7 +49,9 @@ import {
   DUITKU_PAYMENT_METHODS,
 } from "./accountOrderDetail2026Adapter.js";
 import { buildAccountOrderInvoiceModel } from "./invoice/accountOrderInvoiceAdapter.js";
-import AccountOrderInvoicePrint from "./invoice/AccountOrderInvoicePrint.jsx";
+import AccountOrderInvoicePrint, {
+  AccountOrderInvoiceModal,
+} from "./invoice/AccountOrderInvoicePrint.jsx";
 import { useCart } from "../../hooks/useCart.ts";
 import {
   ReturnDisputeCard,
@@ -89,8 +91,8 @@ const DETAIL_I18N = {
     orderNo: "Order No.",
     copy: "Copy",
     copied: "Order number copied.",
-    gatewayOrderId: "Gateway Order ID (Duitku)",
-    gatewayOrderHint: "Matches reference in your Duitku email & transfer receipt",
+    gatewayOrderId: "Gateway Order ID",
+    gatewayOrderHint: "Matches reference in your payment gateway receipt",
     gatewayOrderCopied: "Gateway Order ID copied.",
     paymentMethod: "Payment Method",
     sellerNote: "Note to Seller",
@@ -100,6 +102,7 @@ const DETAIL_I18N = {
     paymentTime: "Payment Time",
     shippingTime: "Shipping Time",
     completedTime: "Completion Time",
+    cancelledTime: "Cancelled Time",
     viewAll: "View More",
     viewLess: "View Less",
     youMayAlsoLike: "You May Also Like",
@@ -135,7 +138,7 @@ const DETAIL_I18N = {
     changePaymentMethod: "Change Payment Method",
     changeMethod: "Change Method",
     selectPaymentMethodTitle: "Select Payment Method",
-    selectPaymentMethodDesc: "Choose one of the official payment channels provided by Duitku to complete your payment.",
+    selectPaymentMethodDesc: "Choose an official payment channel to complete your order.",
     confirmAndPay: "Confirm & Pay Now",
     currentPaymentMethod: "Current Method:",
   },
@@ -166,8 +169,8 @@ const DETAIL_I18N = {
     orderNo: "No. Pesanan",
     copy: "Salin",
     copied: "Nomor pesanan disalin.",
-    gatewayOrderId: "ID Pembayaran Gateway (Duitku)",
-    gatewayOrderHint: "Sesuai nomor referensi pada email & struk transfer Duitku",
+    gatewayOrderId: "ID Pembayaran Gateway",
+    gatewayOrderHint: "Sesuai nomor referensi pada struk payment gateway Anda",
     gatewayOrderCopied: "ID Pembayaran Gateway disalin.",
     paymentMethod: "Metode Pembayaran",
     sellerNote: "Catatan untuk Penjual",
@@ -177,6 +180,7 @@ const DETAIL_I18N = {
     paymentTime: "Waktu Pembayaran",
     shippingTime: "Waktu Pengiriman",
     completedTime: "Waktu Pesanan Selesai",
+    cancelledTime: "Waktu Dibatalkan",
     viewAll: "Lihat Semua",
     viewLess: "Lihat Lebih Sedikit",
     youMayAlsoLike: "Kamu Mungkin Juga Suka",
@@ -211,8 +215,8 @@ const DETAIL_I18N = {
     paymentReference: "Referensi Pembayaran",
     changePaymentMethod: "Ubah Metode Pembayaran",
     changeMethod: "Ubah Metode",
-    selectPaymentMethodTitle: "Pilih Metode Pembayaran Duitku",
-    selectPaymentMethodDesc: "Pilih salah satu metode pembayaran resmi yang disediakan oleh Duitku untuk menyelesaikan pesanan Anda.",
+    selectPaymentMethodTitle: "Pilih Metode Pembayaran",
+    selectPaymentMethodDesc: "Pilih salah satu saluran pembayaran resmi untuk menyelesaikan pesanan Anda.",
     confirmAndPay: "Konfirmasi & Bayar Sekarang",
     currentPaymentMethod: "Metode Saat Ini:",
   },
@@ -227,13 +231,15 @@ function ProductRecommendationGrid({ isIndo }) {
     fetchStoreProducts({ limit: 6 })
       .then((res) => {
         if (!active) return;
-        const list = Array.isArray(res?.data)
-          ? res.data
-          : Array.isArray(res?.items)
-            ? res.items
-            : Array.isArray(res)
-              ? res
-              : [];
+        const list = Array.isArray(res?.products)
+          ? res.products
+          : Array.isArray(res?.data)
+            ? res.data
+            : Array.isArray(res?.items)
+              ? res.items
+              : Array.isArray(res)
+                ? res
+                : [];
         setProducts(list.slice(0, 4));
       })
       .catch(() => { })
@@ -260,9 +266,15 @@ function ProductRecommendationGrid({ isIndo }) {
 
       <div className="tp-shopee-detail__rec-grid">
         {products.map((item) => {
-          const imageSrc = resolveAssetUrl(item.image || item.thumbnail || "");
+          const imageSrc = resolveAssetUrl(item.image || item.images?.[0] || item.thumbnail || "");
           const name = item.name || item.title || "Produk";
-          const displayPrice = Number(item.price || item.salePrice || 0);
+          const basePrice = Number(item.price || 0);
+          const salePrice = Number(item.salePrice || 0);
+          const hasRealDiscount = salePrice > 0 && basePrice > salePrice;
+          const discountPercent =
+            item.discountPercent ||
+            (hasRealDiscount ? Math.round(((basePrice - salePrice) / basePrice) * 100) : null);
+          const displayPrice = hasRealDiscount ? salePrice : basePrice;
           const slug = item.slug || item.id;
 
           return (
@@ -279,7 +291,9 @@ function ProductRecommendationGrid({ isIndo }) {
                     <Package size={24} />
                   </div>
                 )}
-                <span className="tp-shopee-detail__rec-card-badge">-5%</span>
+                {discountPercent ? (
+                  <span className="tp-shopee-detail__rec-card-badge">-{discountPercent}%</span>
+                ) : null}
               </div>
               <div className="tp-shopee-detail__rec-card-body">
                 <h4 className="tp-shopee-detail__rec-card-title">{name}</h4>
@@ -395,6 +409,7 @@ export default function AccountOrderDetail2026View({
   const [isAddressExpanded, setIsAddressExpanded] = useState(false);
   const [isBuyingAgain, setIsBuyingAgain] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [showConfirmReceiptModal, setShowConfirmReceiptModal] = useState(false);
   const [showReturnModal, setShowReturnModal] = useState(false);
   const [returnReason, setReturnReason] = useState("DAMAGED");
@@ -419,7 +434,13 @@ export default function AccountOrderDetail2026View({
 
   const [isSubmittingOffer, setIsSubmittingOffer] = useState(false);
   const [showChangePaymentModal, setShowChangePaymentModal] = useState(false);
-  const [selectedPaymentCode, setSelectedPaymentCode] = useState("SP");
+  const [selectedPaymentCode, setSelectedPaymentCode] = useState("");
+
+  useEffect(() => {
+    if (showChangePaymentModal) {
+      setSelectedPaymentCode("");
+    }
+  }, [showChangePaymentModal]);
 
   const { add: addToCart } = useCart();
 
@@ -429,7 +450,7 @@ export default function AccountOrderDetail2026View({
     orderDetail?.storeProducts?.storeSlug ||
     rawOrder?.storeSlug ||
     rawOrder?.store?.slug ||
-    "kreasi-singkong";
+    "";
 
   // Must be called unconditionally at top of component according to React Rules of Hooks
   const { data: storeIdentityData } = useQuery({
@@ -704,7 +725,13 @@ export default function AccountOrderDetail2026View({
   }
 
   const invoiceData = rawOrder
-    ? buildAccountOrderInvoiceModel({ order: rawOrder, groupedOrder, user })
+    ? buildAccountOrderInvoiceModel({
+        order: rawOrder,
+        groupedOrder,
+        user,
+        isIndo,
+        orderDetail: { ...orderDetail, ...shopee },
+      })
     : null;
 
   const banner = shopee?.banner || {
@@ -760,15 +787,20 @@ export default function AccountOrderDetail2026View({
 
   const storeProducts = shopee?.storeProducts || {
     storeName: t.store,
-    storeSlug: "kreasi-singkong",
+    storeSlug: "",
     storeBadge: "Star",
     items: orderDetail.items || [],
     summary: {
-      subtotal: orderDetail.summary?.subtotalDisplay,
-      shipping: orderDetail.summary?.shippingDisplay,
-      serviceFee: orderDetail.summary?.serviceFeeDisplay,
-      discount: orderDetail.summary?.discountDisplay,
-      total: orderDetail.summary?.totalDisplay,
+      subtotal: orderDetail.summary?.subtotal,
+      subtotalDisplay: orderDetail.summary?.subtotalDisplay,
+      shipping: orderDetail.summary?.shipping,
+      shippingDisplay: orderDetail.summary?.shippingDisplay,
+      serviceFee: orderDetail.summary?.serviceFee,
+      serviceFeeDisplay: orderDetail.summary?.serviceFeeDisplay,
+      discount: orderDetail.summary?.discount,
+      discountDisplay: orderDetail.summary?.discountDisplay,
+      total: orderDetail.summary?.total,
+      totalDisplay: orderDetail.summary?.totalDisplay,
     },
   };
 
@@ -1095,16 +1127,23 @@ export default function AccountOrderDetail2026View({
         {/* 4. Produk Pesanan yang Dipesan */}
         <section className="tp-shopee-detail__card tp-shopee-detail__card--products">
           <header className="tp-shopee-detail__store-header">
-            <Link
-              to={`/store/${storeProducts.storeSlug || "kreasi-singkong"}`}
-              className="tp-shopee-detail__store-btn"
-              title={(t.visitStore || "Kunjungi {{name}}").replace("{{name}}", storeProducts.storeName)}
-              aria-label={(t.visitStore || "Kunjungi {{name}}").replace("{{name}}", storeProducts.storeName)}
-            >
-              <span className="tp-shopee-detail__store-tag">{storeProducts.storeBadge || "Star"}</span>
-              <strong className="tp-shopee-detail__store-name">{storeProducts.storeName}</strong>
-              <ChevronRight size={14} className="tp-shopee-detail__store-chevron" />
-            </Link>
+            {storeProducts.storeSlug ? (
+              <Link
+                to={`/store/${storeProducts.storeSlug}`}
+                className="tp-shopee-detail__store-btn"
+                title={(t.visitStore || "Kunjungi {{name}}").replace("{{name}}", storeProducts.storeName)}
+                aria-label={(t.visitStore || "Kunjungi {{name}}").replace("{{name}}", storeProducts.storeName)}
+              >
+                <span className="tp-shopee-detail__store-tag">{storeProducts.storeBadge || "Star"}</span>
+                <strong className="tp-shopee-detail__store-name">{storeProducts.storeName}</strong>
+                <ChevronRight size={14} className="tp-shopee-detail__store-chevron" />
+              </Link>
+            ) : (
+              <span className="tp-shopee-detail__store-btn" style={{ cursor: "default" }}>
+                <span className="tp-shopee-detail__store-tag">{storeProducts.storeBadge || "Star"}</span>
+                <strong className="tp-shopee-detail__store-name">{storeProducts.storeName}</strong>
+              </span>
+            )}
           </header>
 
           <div className="tp-shopee-detail__items-list">
@@ -1167,7 +1206,10 @@ export default function AccountOrderDetail2026View({
                               className="tp-shopee-detail__btn-copy-asset"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleCopy(item.digitalAssetUrl);
+                                handleCopyOrderNo(
+                                  item.digitalAssetUrl,
+                                  isIndo ? "Tautan unduhan disalin." : "Download link copied."
+                                );
                               }}
                               title={isIndo ? "Salin Link Unduhan" : "Copy Download Link"}
                             >
@@ -1201,12 +1243,23 @@ export default function AccountOrderDetail2026View({
           <div className="tp-shopee-detail__total-summary">
             <div
               className="tp-shopee-detail__total-row"
+              role="button"
+              tabIndex={0}
+              aria-expanded={isPriceBreakdownOpen}
               onClick={() => setIsPriceBreakdownOpen(!isPriceBreakdownOpen)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setIsPriceBreakdownOpen((prev) => !prev);
+                }
+              }}
             >
               <div className="tp-shopee-detail__total-label">
                 <span>{t.totalOrder}:</span>
                 <strong className="tp-shopee-detail__total-amount">
-                  {storeProducts.summary?.total || orderDetail.summary?.totalDisplay}
+                  {storeProducts.summary?.totalDisplay ||
+                    orderDetail.summary?.totalDisplay ||
+                    formattedTotalPayment}
                 </strong>
               </div>
               <button
@@ -1222,32 +1275,49 @@ export default function AccountOrderDetail2026View({
               <div className="tp-shopee-detail__breakdown-box">
                 <div className="tp-shopee-detail__breakdown-line">
                   <span>{t.subtotalProducts}</span>
-                  <span>{storeProducts.summary?.subtotal || orderDetail.summary?.subtotalDisplay}</span>
+                  <span>
+                    {storeProducts.summary?.subtotalDisplay ||
+                      orderDetail.summary?.subtotalDisplay ||
+                      formatCurrency(storeProducts.summary?.subtotal || 0)}
+                  </span>
                 </div>
                 <div className="tp-shopee-detail__breakdown-line">
                   <span>{t.shippingFee}</span>
                   <span>
                     {isDigitalOrder
                       ? (isIndo ? "Rp 0 (Bebas Ongkir / Digital)" : "Rp 0 (Free / Digital)")
-                      : (storeProducts.summary?.shipping || orderDetail.summary?.shippingDisplay)}
+                      : (storeProducts.summary?.shippingDisplay ||
+                          orderDetail.summary?.shippingDisplay ||
+                          formatCurrency(storeProducts.summary?.shipping || 0))}
                   </span>
                 </div>
                 {Number(orderDetail.summary?.serviceFee || 0) > 0 && (
                   <div className="tp-shopee-detail__breakdown-line">
                     <span>{t.serviceFee}</span>
-                    <span>{storeProducts.summary?.serviceFee || orderDetail.summary?.serviceFeeDisplay}</span>
+                    <span>
+                      {storeProducts.summary?.serviceFeeDisplay ||
+                        orderDetail.summary?.serviceFeeDisplay ||
+                        formatCurrency(orderDetail.summary?.serviceFee || 0)}
+                    </span>
                   </div>
                 )}
                 {Number(orderDetail.summary?.discount || 0) > 0 && (
                   <div className="tp-shopee-detail__breakdown-line tp-shopee-detail__breakdown-line--discount">
                     <span>{t.discount}</span>
-                    <span>-{storeProducts.summary?.discount || orderDetail.summary?.discountDisplay}</span>
+                    <span>
+                      -
+                      {storeProducts.summary?.discountDisplay ||
+                        orderDetail.summary?.discountDisplay ||
+                        formatCurrency(orderDetail.summary?.discount || 0)}
+                    </span>
                   </div>
                 )}
                 <div className="tp-shopee-detail__breakdown-line tp-shopee-detail__breakdown-line--final">
                   <strong>{t.totalPayment}</strong>
                   <strong className="tp-shopee-detail__highlight-price">
-                    {storeProducts.summary?.total || orderDetail.summary?.totalDisplay}
+                    {storeProducts.summary?.totalDisplay ||
+                      orderDetail.summary?.totalDisplay ||
+                      formattedTotalPayment}
                   </strong>
                 </div>
               </div>
@@ -1558,7 +1628,9 @@ export default function AccountOrderDetail2026View({
               type="button"
               className="tp-shopee-detail__invoice-link"
               onClick={() => {
-                if (onInvoice) {
+                if (invoiceData) {
+                  setShowInvoiceModal(true);
+                } else if (onInvoice) {
                   onInvoice(orderDetail.actionability?.invoice);
                 } else if (onPrint) {
                   onPrint();
@@ -1595,6 +1667,12 @@ export default function AccountOrderDetail2026View({
                 <div className="tp-shopee-detail__meta-row">
                   <span className="tp-shopee-detail__meta-label">{t.completedTime}</span>
                   <span className="tp-shopee-detail__meta-val">{orderMeta.timeline.deliveredAt}</span>
+                </div>
+              )}
+              {orderMeta.timeline?.cancelledAt && (
+                <div className="tp-shopee-detail__meta-row">
+                  <span className="tp-shopee-detail__meta-label">{t.cancelledTime}</span>
+                  <span className="tp-shopee-detail__meta-val">{orderMeta.timeline.cancelledAt}</span>
                 </div>
               )}
             </div>
@@ -1634,18 +1712,28 @@ export default function AccountOrderDetail2026View({
                       name: it.name,
                       price: Number(it.unitPrice || it.price) || 0,
                       imageUrl: it.image || null,
+                      variantKey: it.variantKey || null,
                       variantLabel: it.variant || it.variantLabel || null,
+                      variantSelections: Array.isArray(it.variantSelections) ? it.variantSelections : undefined,
                     });
                   }
+                  toast.success(
+                    isIndo ? "Produk ditambahkan ke keranjang." : "Items added to cart."
+                  );
                   navigate("/cart");
                 } else if (itemsToBuy[0]?.slug) {
-                  navigate(`/products/${itemsToBuy[0].slug}`);
+                  navigate(`/product/${itemsToBuy[0].slug}`);
                 } else {
                   navigate("/cart");
                 }
               } catch (err) {
                 console.error("Failed to buy again:", err);
-                navigate("/cart");
+                toast.error(
+                  err?.response?.data?.message ||
+                    (isIndo
+                      ? "Produk tidak dapat ditambahkan otomatis. Silakan pilih ulang di halaman produk."
+                      : "Could not add items automatically. Please re-select on the product page.")
+                );
               } finally {
                 setIsBuyingAgain(false);
               }
@@ -1833,10 +1921,12 @@ export default function AccountOrderDetail2026View({
         </div>
       </div>
 
-      <AccountOrderInvoicePrint
+      <AccountOrderInvoicePrint invoiceData={invoiceData} />
+
+      <AccountOrderInvoiceModal
+        isOpen={showInvoiceModal}
+        onClose={() => setShowInvoiceModal(false)}
         invoiceData={invoiceData}
-        themeMode="light"
-        dashboardSettingCopy={dashboardSettingCopy}
       />
 
       {showCancelModal && (

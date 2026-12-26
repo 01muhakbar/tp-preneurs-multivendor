@@ -1406,7 +1406,7 @@ export const normalizeOrderDetailFor2026 = ({ order, payment, isIndo = false, is
     text(asArray(source.storeSplits).find((s) => asObject(s).storeSlug)?.storeSlug) ||
     text(asArray(grouped.groups).find((g) => asObject(g).storeSlug)?.storeSlug) ||
     slugifyStoreName(primaryStoreName) ||
-    "kreasi-singkong";
+    "";
 
   const primaryStoreWhatsapp =
     text(storeBreakdown[0]?.storeWhatsapp) ||
@@ -1420,13 +1420,21 @@ export const normalizeOrderDetailFor2026 = ({ order, payment, isIndo = false, is
     text(source.store?.phone) ||
     "0895800536593";
 
-  const paymentMethodDisplay = text(
+  const rawPaymentMethodDisplay = text(
     source.paymentMethodLabel ||
       grouped.paymentMethodLabel ||
       source.paymentMethod ||
       grouped.paymentMethod,
     isIndo ? "Pembayaran Online" : "Online Payment"
   );
+  const paymentMethodDisplay =
+    rawPaymentMethodDisplay.toUpperCase() === "IPAYMU"
+      ? "iPaymu"
+      : rawPaymentMethodDisplay.toUpperCase() === "DUITKU"
+        ? "Duitku POP"
+        : rawPaymentMethodDisplay.toUpperCase() === "PLATFORM_DIRECT"
+          ? "Platform Direct Pay"
+          : rawPaymentMethodDisplay;
 
   const customerNotes = text(
     source.notes || source.customerNote || source.customerNotes || source.note || ""
@@ -1441,31 +1449,38 @@ export const normalizeOrderDetailFor2026 = ({ order, payment, isIndo = false, is
     null;
 
   const realDeliveredAt =
-    primaryShipment?.deliveredOn ||
-    storeBreakdown[0]?.updatedAt ||
-    asArray(source.storeSplits).find((s) => asObject(s).updatedAt)?.updatedAt ||
-    (isDelivered ? source.updatedAt || grouped.updatedAt : null);
+    !isCancelled && (isDelivered || isCompleted)
+      ? primaryShipment?.deliveredOn ||
+        storeBreakdown[0]?.updatedAt ||
+        asArray(source.storeSplits).find((s) => asObject(s).updatedAt)?.updatedAt ||
+        source.updatedAt ||
+        grouped.updatedAt ||
+        null
+      : null;
 
   const realShippedAt =
-    primaryShipment?.createdAt ||
-    primaryShipment?.shippedAt ||
-    null;
+    !isUnpaid && !isCancelled && (isShipping || isDelivered || isCompleted)
+      ? primaryShipment?.shippedAt || primaryShipment?.createdAt || null
+      : null;
+
+  const realCancelledAt = isCancelled
+    ? source.updatedAt ||
+      storeBreakdown[0]?.updatedAt ||
+      asArray(source.storeSplits).find((s) => asObject(s).updatedAt)?.updatedAt ||
+      grouped.updatedAt ||
+      null
+    : null;
 
   const timelineDates = {
     orderPlaced: placedAt ? formatDateTime(placedAt, isIndo) : "-",
     paidAt: realPaidAt
       ? formatDateTime(realPaidAt, isIndo)
-      : isUnpaid
-        ? null
-        : placedAt
-          ? formatDateTime(placedAt, isIndo)
-          : null,
-    shippedAt: realShippedAt ? formatDateTime(realShippedAt, isIndo) : null,
-    deliveredAt: realDeliveredAt
-      ? formatDateTime(realDeliveredAt, isIndo)
-      : isDelivered && (source.updatedAt || placedAt)
-        ? formatDateTime(source.updatedAt || placedAt, isIndo)
+      : isPaid && !isCancelled && placedAt
+        ? formatDateTime(placedAt, isIndo)
         : null,
+    shippedAt: realShippedAt ? formatDateTime(realShippedAt, isIndo) : null,
+    deliveredAt: realDeliveredAt ? formatDateTime(realDeliveredAt, isIndo) : null,
+    cancelledAt: realCancelledAt ? formatDateTime(realCancelledAt, isIndo) : null,
   };
 
   const storeProducts = {
@@ -1730,13 +1745,10 @@ export const normalizeOrderDetailFor2026 = ({ order, payment, isIndo = false, is
       id,
       code: compactOrderNo,
       rawCode: rawInvoiceNo,
-      reference: compactOrderNo,
+      reference: compactOrderNo || reference,
       rawReference: rawInvoiceNo,
       placedAt,
       placedAtDisplay: formatDateTime(placedAt, isIndo),
-      reference,
-      placedAt,
-      placedAtDisplay: formatDateTime(placedAt),
       checkoutMode,
       status: orderStatus,
       statusChips: [

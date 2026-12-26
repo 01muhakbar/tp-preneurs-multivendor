@@ -113,6 +113,7 @@ export default function AccountOrdersPage() {
       totalOrders={normalized.totalOrders}
       isLoading={ordersQuery.isLoading}
       error={ordersQuery.isError ? ordersQuery.error : null}
+      onRetry={() => ordersQuery.refetch()}
       onPageChange={handlePageChange}
       isIndo={isIndo}
       activeTab={activeTab}

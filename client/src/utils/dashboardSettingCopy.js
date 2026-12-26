@@ -37,7 +37,7 @@ export const normalizeDashboardSettingCopy = (raw) => {
       ),
       invoiceMessageLastPartValue: toText(
         dashboard.invoiceMessageLastPartValue,
-        "Your order have been received !"
+        "Your order has been received!"
       ),
       printButtonLabel: toText(dashboard.printButtonLabel, "Print Button"),
       printButtonValue: toText(

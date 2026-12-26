@@ -116,10 +116,36 @@ const toNumber = (value: any) => (value == null ? null : Number(value));
 const normalizeCouponCode = (value: any) => String(value || "").trim().toUpperCase();
 const paymentMethodLabelFallback = (method: unknown) => {
   const normalized = String(method || "").trim().toUpperCase();
+  if (normalized === "IPAYMU") return "iPaymu";
+  if (normalized === "PLATFORM_DIRECT") return "Platform Direct Pay";
   if (normalized === "DUITKU") return "Duitku POP";
   if (normalized === "QRIS") return "Static QRIS";
   if (normalized === "COD" || normalized === "CASH") return "COD";
   return String(method || "").trim() || "Static QRIS";
+};
+
+const resolveBuyerPaymentMethodDisplay = (input: {
+  paymentMethod?: unknown;
+  paymentCode?: string | null;
+  ipaymuDirectLabel?: string | null;
+}) => {
+  const methodUpper = String(input.paymentMethod || "").trim().toUpperCase();
+  const code = String(input.paymentCode || "").trim();
+  if (methodUpper === "IPAYMU" || methodUpper.includes("IPAYMU") || code.includes(":")) {
+    if (input.ipaymuDirectLabel) return input.ipaymuDirectLabel;
+    return resolveIpaymuPaymentMethodDisplay({
+      paymentCode: code || null,
+      fallback: "iPaymu",
+    });
+  }
+  if (methodUpper === "PLATFORM_DIRECT") {
+    return "Platform Direct Pay";
+  }
+  return resolveDuitkuPaymentMethodDisplay({
+    paymentMethod: input.paymentMethod ? String(input.paymentMethod) : null,
+    paymentCode: code || null,
+    fallback: paymentMethodLabelFallback(input.paymentMethod),
+  });
 };
 const normalizeStoreSlug = (value: any) =>
   String(value || "")
@@ -2097,6 +2123,7 @@ router.get(
               s.payment_status AS suborderPaymentStatus,
               s.fulfillment_status AS fulfillmentStatus,
               p.status AS paymentStatus,
+              p.payment_type AS paymentType,
               p.expires_at AS paymentExpiresAt,
               sh.status AS shipmentStatus
             FROM suborders s
@@ -2155,6 +2182,7 @@ router.get(
             storeWhatsapp: String((row as any)?.storeWhatsapp || "").trim() || null,
             storePhone: String((row as any)?.storePhone || "").trim() || null,
             displayStatus,
+            paymentType: String((row as any)?.paymentType || "").trim().toUpperCase() || null,
             fulfillmentStatus:
               String((row as any)?.fulfillmentStatus || "UNFULFILLED").trim().toUpperCase() ||
               "UNFULFILLED",
@@ -2205,6 +2233,7 @@ router.get(
                 AND payment_url IS NOT NULL
                 AND payment_url <> ''
                 AND status IN ('CREATED', 'PENDING')
+                AND (expires_at IS NULL OR expires_at > NOW())
               ORDER BY id DESC
             `,
             {
@@ -2240,6 +2269,7 @@ router.get(
                 si.product_id AS productId,
                 si.product_name_snapshot AS name,
                 si.image_snapshot AS image,
+                si.variant_key AS variantKey,
                 si.variant_label AS variant,
                 si.price_snapshot AS price,
                 si.qty AS quantity,
@@ -2268,6 +2298,7 @@ router.get(
               productId: item.productId,
               name: item.name || "Product",
               image: item.image || null,
+              variantKey: item.variantKey || null,
               variant: item.variant || null,
               price: Number(item.price || 0),
               quantity: Number(item.quantity || 1),
@@ -2381,15 +2412,17 @@ router.get(
           const orderId = Number(row.id ?? 0);
           const paymentGroups = paymentGroupsByOrderId.get(orderId) ?? [];
           const displayStatuses = paymentGroups.map((group: any) => group.displayStatus);
+          const hasIpaymuDirect = paymentGroups.some(
+            (group: any) => group.paymentType === "IPAYMU_DIRECT"
+          );
           const aggregateStatusSummary = buildBuyerAggregateStatusSummary(paymentGroups);
-          const paymentUrl = paymentUrlByOrderId.get(orderId) || null;
+          const paymentUrl = hasIpaymuDirect ? null : (paymentUrlByOrderId.get(orderId) || null);
           const paymentEntry = buildBuyerPaymentEntryWithTargetPath(orderId, displayStatuses, paymentUrl);
           const paymentCode = duitkuPaymentCodeByOrderId.get(orderId) ?? null;
           const paymentMethod = row.payment_method ?? row.paymentMethod ?? null;
-          const paymentMethodLabel = resolveDuitkuPaymentMethodDisplay({
+          const paymentMethodLabel = resolveBuyerPaymentMethodDisplay({
             paymentMethod,
             paymentCode,
-            fallback: paymentMethodLabelFallback(paymentMethod),
           });
           const contract = buildBuyerOrderContractPayload({
             orderId,
@@ -2684,7 +2717,7 @@ router.get(
           {
             model: Payment,
             as: "payments",
-            attributes: ["id", "status", "expiresAt", "updatedAt"],
+            attributes: ["id", "status", "paymentType", "qrPayload", "expiresAt", "updatedAt"],
             required: false,
           },
         ],
@@ -2708,11 +2741,16 @@ router.get(
         Array.isArray(latestPaymentCodeRows) && latestPaymentCodeRows[0]?.paymentCode
           ? String(latestPaymentCodeRows[0].paymentCode).trim()
           : null;
+      const ipaymuDirectInstruction =
+        paymentGroups
+          .flatMap((sub: any) => (Array.isArray(sub?.payments) ? sub.payments : []))
+          .map((p: any) => parseIpaymuDirectInstruction(p?.qrPayload))
+          .find(Boolean) || null;
       const orderPaymentMethod = order.paymentMethod ?? "COD";
-      const orderPaymentMethodLabel = resolveDuitkuPaymentMethodDisplay({
+      const orderPaymentMethodLabel = resolveBuyerPaymentMethodDisplay({
         paymentMethod: orderPaymentMethod,
         paymentCode,
-        fallback: paymentMethodLabelFallback(orderPaymentMethod),
+        ipaymuDirectLabel: ipaymuDirectInstruction?.channelLabel || null,
       });
       const snapshotItems = mapSuborderSnapshotItemsForBuyerDetail(paymentGroups);
       const items = snapshotItems.length > 0 ? snapshotItems : legacyItems;
@@ -2788,7 +2826,15 @@ router.get(
         });
         if (latestAttempt) {
           latestMerchantOrderId = (latestAttempt as any).merchantOrderId || null;
-          if (["CREATED", "PENDING"].includes(String((latestAttempt as any).status || "").toUpperCase())) {
+          const attemptExpMs = (latestAttempt as any).expiresAt
+            ? new Date((latestAttempt as any).expiresAt).getTime()
+            : null;
+          const isNotExpired = !attemptExpMs || !Number.isFinite(attemptExpMs) || attemptExpMs > Date.now();
+          if (
+            !ipaymuDirectInstruction &&
+            isNotExpired &&
+            ["CREATED", "PENDING"].includes(String((latestAttempt as any).status || "").toUpperCase())
+          ) {
             paymentUrl = (latestAttempt as any).paymentUrl || null;
           }
         }
@@ -2852,6 +2898,7 @@ router.get(
           paymentMethod: orderPaymentMethod,
           paymentMethodLabel: orderPaymentMethodLabel,
           paymentCode,
+          ...(ipaymuDirectInstruction ? { ipaymuDirectInstruction } : {}),
           shipmentCount: shippingReadModel.shipmentCount,
           shippingStatus: shippingReadModel.shippingStatus,
           shippingStatusMeta: shippingReadModel.shippingStatusMeta,

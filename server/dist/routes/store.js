@@ -42,6 +42,10 @@ const toNumber = (value) => (value == null ? null : Number(value));
 const normalizeCouponCode = (value) => String(value || "").trim().toUpperCase();
 const paymentMethodLabelFallback = (method) => {
     const normalized = String(method || "").trim().toUpperCase();
+    if (normalized === "IPAYMU")
+        return "iPaymu";
+    if (normalized === "PLATFORM_DIRECT")
+        return "Platform Direct Pay";
     if (normalized === "DUITKU")
         return "Duitku POP";
     if (normalized === "QRIS")
@@ -49,6 +53,26 @@ const paymentMethodLabelFallback = (method) => {
     if (normalized === "COD" || normalized === "CASH")
         return "COD";
     return String(method || "").trim() || "Static QRIS";
+};
+const resolveBuyerPaymentMethodDisplay = (input) => {
+    const methodUpper = String(input.paymentMethod || "").trim().toUpperCase();
+    const code = String(input.paymentCode || "").trim();
+    if (methodUpper === "IPAYMU" || methodUpper.includes("IPAYMU") || code.includes(":")) {
+        if (input.ipaymuDirectLabel)
+            return input.ipaymuDirectLabel;
+        return resolveIpaymuPaymentMethodDisplay({
+            paymentCode: code || null,
+            fallback: "iPaymu",
+        });
+    }
+    if (methodUpper === "PLATFORM_DIRECT") {
+        return "Platform Direct Pay";
+    }
+    return resolveDuitkuPaymentMethodDisplay({
+        paymentMethod: input.paymentMethod ? String(input.paymentMethod) : null,
+        paymentCode: code || null,
+        fallback: paymentMethodLabelFallback(input.paymentMethod),
+    });
 };
 const normalizeStoreSlug = (value) => String(value || "")
     .trim()
@@ -1796,6 +1820,7 @@ router.get("/my/orders", protect, async (req, res, next) => {
               s.payment_status AS suborderPaymentStatus,
               s.fulfillment_status AS fulfillmentStatus,
               p.status AS paymentStatus,
+              p.payment_type AS paymentType,
               p.expires_at AS paymentExpiresAt,
               sh.status AS shipmentStatus
             FROM suborders s
@@ -1851,6 +1876,7 @@ router.get("/my/orders", protect, async (req, res, next) => {
                     storeWhatsapp: String(row?.storeWhatsapp || "").trim() || null,
                     storePhone: String(row?.storePhone || "").trim() || null,
                     displayStatus,
+                    paymentType: String(row?.paymentType || "").trim().toUpperCase() || null,
                     fulfillmentStatus: String(row?.fulfillmentStatus || "UNFULFILLED").trim().toUpperCase() ||
                         "UNFULFILLED",
                     operationalTruth,
@@ -1890,6 +1916,7 @@ router.get("/my/orders", protect, async (req, res, next) => {
                 AND payment_url IS NOT NULL
                 AND payment_url <> ''
                 AND status IN ('CREATED', 'PENDING')
+                AND (expires_at IS NULL OR expires_at > NOW())
               ORDER BY id DESC
             `, {
                     replacements: orderIds,
@@ -1916,6 +1943,7 @@ router.get("/my/orders", protect, async (req, res, next) => {
                 si.product_id AS productId,
                 si.product_name_snapshot AS name,
                 si.image_snapshot AS image,
+                si.variant_key AS variantKey,
                 si.variant_label AS variant,
                 si.price_snapshot AS price,
                 si.qty AS quantity,
@@ -1941,6 +1969,7 @@ router.get("/my/orders", protect, async (req, res, next) => {
                         productId: item.productId,
                         name: item.name || "Product",
                         image: item.image || null,
+                        variantKey: item.variantKey || null,
                         variant: item.variant || null,
                         price: Number(item.price || 0),
                         quantity: Number(item.quantity || 1),
@@ -2037,15 +2066,15 @@ router.get("/my/orders", protect, async (req, res, next) => {
                 const orderId = Number(row.id ?? 0);
                 const paymentGroups = paymentGroupsByOrderId.get(orderId) ?? [];
                 const displayStatuses = paymentGroups.map((group) => group.displayStatus);
+                const hasIpaymuDirect = paymentGroups.some((group) => group.paymentType === "IPAYMU_DIRECT");
                 const aggregateStatusSummary = buildBuyerAggregateStatusSummary(paymentGroups);
-                const paymentUrl = paymentUrlByOrderId.get(orderId) || null;
+                const paymentUrl = hasIpaymuDirect ? null : (paymentUrlByOrderId.get(orderId) || null);
                 const paymentEntry = buildBuyerPaymentEntryWithTargetPath(orderId, displayStatuses, paymentUrl);
                 const paymentCode = duitkuPaymentCodeByOrderId.get(orderId) ?? null;
                 const paymentMethod = row.payment_method ?? row.paymentMethod ?? null;
-                const paymentMethodLabel = resolveDuitkuPaymentMethodDisplay({
+                const paymentMethodLabel = resolveBuyerPaymentMethodDisplay({
                     paymentMethod,
                     paymentCode,
-                    fallback: paymentMethodLabelFallback(paymentMethod),
                 });
                 const contract = buildBuyerOrderContractPayload({
                     orderId,
@@ -2322,7 +2351,7 @@ router.get("/orders/my/:id", protect, async (req, res, next) => {
                 {
                     model: Payment,
                     as: "payments",
-                    attributes: ["id", "status", "expiresAt", "updatedAt"],
+                    attributes: ["id", "status", "paymentType", "qrPayload", "expiresAt", "updatedAt"],
                     required: false,
                 },
             ],
@@ -2342,11 +2371,15 @@ router.get("/orders/my/:id", protect, async (req, res, next) => {
         const paymentCode = Array.isArray(latestPaymentCodeRows) && latestPaymentCodeRows[0]?.paymentCode
             ? String(latestPaymentCodeRows[0].paymentCode).trim()
             : null;
+        const ipaymuDirectInstruction = paymentGroups
+            .flatMap((sub) => (Array.isArray(sub?.payments) ? sub.payments : []))
+            .map((p) => parseIpaymuDirectInstruction(p?.qrPayload))
+            .find(Boolean) || null;
         const orderPaymentMethod = order.paymentMethod ?? "COD";
-        const orderPaymentMethodLabel = resolveDuitkuPaymentMethodDisplay({
+        const orderPaymentMethodLabel = resolveBuyerPaymentMethodDisplay({
             paymentMethod: orderPaymentMethod,
             paymentCode,
-            fallback: paymentMethodLabelFallback(orderPaymentMethod),
+            ipaymuDirectLabel: ipaymuDirectInstruction?.channelLabel || null,
         });
         const snapshotItems = mapSuborderSnapshotItemsForBuyerDetail(paymentGroups);
         const items = snapshotItems.length > 0 ? snapshotItems : legacyItems;
@@ -2413,7 +2446,13 @@ router.get("/orders/my/:id", protect, async (req, res, next) => {
             });
             if (latestAttempt) {
                 latestMerchantOrderId = latestAttempt.merchantOrderId || null;
-                if (["CREATED", "PENDING"].includes(String(latestAttempt.status || "").toUpperCase())) {
+                const attemptExpMs = latestAttempt.expiresAt
+                    ? new Date(latestAttempt.expiresAt).getTime()
+                    : null;
+                const isNotExpired = !attemptExpMs || !Number.isFinite(attemptExpMs) || attemptExpMs > Date.now();
+                if (!ipaymuDirectInstruction &&
+                    isNotExpired &&
+                    ["CREATED", "PENDING"].includes(String(latestAttempt.status || "").toUpperCase())) {
                     paymentUrl = latestAttempt.paymentUrl || null;
                 }
             }
@@ -2468,6 +2507,7 @@ router.get("/orders/my/:id", protect, async (req, res, next) => {
                 paymentMethod: orderPaymentMethod,
                 paymentMethodLabel: orderPaymentMethodLabel,
                 paymentCode,
+                ...(ipaymuDirectInstruction ? { ipaymuDirectInstruction } : {}),
                 shipmentCount: shippingReadModel.shipmentCount,
                 shippingStatus: shippingReadModel.shippingStatus,
                 shippingStatusMeta: shippingReadModel.shippingStatusMeta,

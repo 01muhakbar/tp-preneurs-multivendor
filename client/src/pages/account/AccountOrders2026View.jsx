@@ -1,16 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
+  ChevronLeft,
   ChevronRight,
   Package,
   Search,
   Star,
   Store,
   Truck,
+  X,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
 import { fetchStoreProducts } from "../../api/storeProducts.ts";
 import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { formatCurrency } from "../../utils/format.js";
@@ -28,12 +32,19 @@ const MY_ORDERS_I18N = {
     tabCompleted: "Completed",
     tabReturns: "Returns",
     tabCancelled: "Cancelled",
-    searchPlaceholder: "Search order or product...",
+    searchPlaceholder: "Search order no., product, or store...",
     emptyTitle: "No orders yet",
+    noSearchResults: "No orders match \"{{query}}\"",
+    clearSearch: "Reset Search",
+    errorTitle: "Failed to load your orders",
+    errorDesc: "Please check your connection and try again.",
+    tryAgain: "Try Again",
     recommendationsTitle: "You May Also Like",
     totalProduct: "Total {{count}} product(s)",
     buyAgain: "Buy Again",
     addingToCart: "Adding...",
+    addedToCart: "Items added to your cart",
+    addToCartFailed: "Could not add items to cart. Please try again.",
     review: "Review",
     viewReview: "View Review",
     requestReturn: "Return",
@@ -47,6 +58,10 @@ const MY_ORDERS_I18N = {
     sold: "sold",
     rating: "Store Rating",
     back: "Back",
+    prevPage: "Previous",
+    nextPage: "Next",
+    pageOf: "Page {{page}} of {{totalPages}}",
+    ordersCount: "{{count}} orders",
   },
   id: {
     title: "Pesanan Saya",
@@ -57,12 +72,19 @@ const MY_ORDERS_I18N = {
     tabCompleted: "Selesai",
     tabReturns: "Pengembalian",
     tabCancelled: "Dibatalkan",
-    searchPlaceholder: "Cari pesanan atau produk...",
+    searchPlaceholder: "Cari no. pesanan, produk, atau toko...",
     emptyTitle: "Belum ada pesanan",
+    noSearchResults: "Tidak ada pesanan yang cocok dengan \"{{query}}\"",
+    clearSearch: "Reset Pencarian",
+    errorTitle: "Gagal memuat daftar pesanan",
+    errorDesc: "Periksa koneksi internet Anda lalu coba lagi.",
+    tryAgain: "Coba Lagi",
     recommendationsTitle: "Kamu Mungkin Juga Suka",
     totalProduct: "Total {{count}} produk",
     buyAgain: "Beli Lagi",
     addingToCart: "Menambahkan...",
+    addedToCart: "Produk ditambahkan ke keranjang",
+    addToCartFailed: "Gagal menambahkan produk ke keranjang. Silakan coba lagi.",
     review: "Nilai",
     viewReview: "Lihat Penilaian",
     requestReturn: "Ajukan Pengembalian",
@@ -76,6 +98,10 @@ const MY_ORDERS_I18N = {
     sold: "terjual",
     rating: "Penilaian Toko",
     back: "Kembali",
+    prevPage: "Sebelumnya",
+    nextPage: "Berikutnya",
+    pageOf: "Halaman {{page}} dari {{totalPages}}",
+    ordersCount: "{{count}} pesanan",
   },
 };
 
@@ -164,7 +190,7 @@ function ProductRecommendationGrid({ t }) {
           return (
             <Link
               key={product.id}
-              to={product.slug ? `/products/${product.slug}` : "/shop"}
+              to={product.slug ? `/product/${product.slug}` : "/shop"}
               className="tp-rec-card"
             >
               <div className="tp-rec-card__image-wrap">
@@ -253,18 +279,20 @@ function ShopeeOrderCard({ order, LinkComponent, t, activeTab = "all" }) {
             name: it.name,
             price: Number(it.price) || 0,
             imageUrl: it.image || null,
+            variantKey: it.variantKey || null,
             variantLabel: it.variant || null,
           });
         }
+        toast.success(t.addedToCart);
         navigate("/cart");
       } else if (items[0]?.slug) {
-        navigate(`/products/${items[0].slug}`);
+        navigate(`/product/${items[0].slug}`);
       } else {
-        navigate("/cart");
+        toast.error(t.addToCartFailed);
       }
     } catch (err) {
       console.error("Failed to re-order items:", err);
-      navigate("/cart");
+      toast.error(err?.response?.data?.message || err?.message || t.addToCartFailed);
     } finally {
       setIsBuyingAgain(false);
     }
@@ -272,27 +300,67 @@ function ShopeeOrderCard({ order, LinkComponent, t, activeTab = "all" }) {
 
   const totalCount = order.totalItemCount || items.reduce((acc, it) => acc + (it.quantity || 1), 0);
   const storeName = order.primaryStoreName || order.storeNames?.[0] || t.store;
-  const storeSlug = order.primaryStoreSlug || order.storeSlug || "kreasi-singkong";
+  const storeSlug = order.primaryStoreSlug || order.storeSlug || "";
   const visitStoreLabel = (t.visitStore || "Kunjungi {{name}}").replace("{{name}}", storeName);
   const statusLabel = order.status?.label || t.tabCompleted;
   const bucket = order.status?.bucket || "completed";
+  const orderCodeDisplay = order.compactOrderNo && order.compactOrderNo !== "-"
+    ? order.compactOrderNo
+    : order.reference || `#${order.id}`;
+  const orderDateDisplay = order.dateDisplay || "";
+  const paymentMethodDisplay =
+    order.paymentMethod && order.paymentMethod !== "-" ? order.paymentMethod : "";
+  const publicTrackingHref = `/order/${encodeURIComponent(orderCodeDisplay)}`;
 
   return (
     <article className="tp-shopee-card">
       {/* 1. Header: Store Badge + Store Name + Status */}
       <header className="tp-shopee-card__header">
-        <Link
-          to={`/store/${storeSlug}`}
-          className="tp-shopee-card__store-btn"
-          title={visitStoreLabel}
-          aria-label={visitStoreLabel}
-        >
-          <span className="tp-shopee-card__store-tag">Star</span>
-          <strong className="tp-shopee-card__store-name">{storeName}</strong>
-          <ChevronRight size={14} className="tp-shopee-card__store-chevron" aria-hidden="true" />
-        </Link>
-        <span className="tp-shopee-card__status-text">{statusLabel}</span>
+        {storeSlug ? (
+          <Link
+            to={`/store/${storeSlug}`}
+            className="tp-shopee-card__store-btn"
+            title={visitStoreLabel}
+            aria-label={visitStoreLabel}
+          >
+            <span className="tp-shopee-card__store-tag">Star</span>
+            <strong className="tp-shopee-card__store-name">{storeName}</strong>
+            <ChevronRight size={14} className="tp-shopee-card__store-chevron" aria-hidden="true" />
+          </Link>
+        ) : (
+          <div className="tp-shopee-card__store">
+            <Store size={14} className="tp-shopee-card__store-chevron" aria-hidden="true" />
+            <strong className="tp-shopee-card__store-name">{storeName}</strong>
+          </div>
+        )}
+        <span className={`tp-shopee-card__status-text tp-shopee-card__status-text--${bucket}`}>
+          {statusLabel}
+        </span>
       </header>
+
+      {/* 1b. Order Identity Meta Strip (Order No + Date + Payment Method) */}
+      <div className="tp-shopee-card__meta-strip">
+        <LinkComponent
+          to={detailHref}
+          state={navigationState}
+          onClick={handleSaveTab}
+          className="tp-shopee-card__order-no"
+        >
+          {orderCodeDisplay}
+        </LinkComponent>
+        {orderDateDisplay ? (
+          <>
+            <span className="tp-shopee-card__meta-dot" aria-hidden="true">•</span>
+            <span className="tp-shopee-card__meta-date">{orderDateDisplay}</span>
+          </>
+        ) : null}
+        {paymentMethodDisplay ? (
+          <>
+            <span className="tp-shopee-card__meta-dot" aria-hidden="true">•</span>
+            <span className="tp-shopee-card__meta-payment">{paymentMethodDisplay}</span>
+          </>
+        ) : null}
+      </div>
 
       {/* 2. Product Items */}
       <div className="tp-shopee-card__items">
@@ -350,6 +418,22 @@ function ShopeeOrderCard({ order, LinkComponent, t, activeTab = "all" }) {
       <footer className="tp-shopee-card__actions">
         {bucket === "completed" && (
           <>
+            <button
+              type="button"
+              onClick={handleBuyAgain}
+              disabled={isBuyingAgain}
+              className="tp-shopee-btn tp-shopee-btn--secondary"
+            >
+              {isBuyingAgain ? t.addingToCart : t.buyAgain}
+            </button>
+            <LinkComponent
+              to={detailHref}
+              state={navigationState}
+              onClick={handleSaveTab}
+              className="tp-shopee-btn tp-shopee-btn--secondary"
+            >
+              {t.viewDetails}
+            </LinkComponent>
             {(() => {
               const targetPid =
                 items.find((it) => !it.isReviewed && Number(it.productId) > 0)?.productId ||
@@ -436,9 +520,7 @@ function ShopeeOrderCard({ order, LinkComponent, t, activeTab = "all" }) {
         {bucket === "shipping" && (
           <>
             <LinkComponent
-              to={detailHref}
-              state={navigationState}
-              onClick={handleSaveTab}
+              to={publicTrackingHref}
               className="tp-shopee-btn tp-shopee-btn--secondary"
             >
               {t.track}
@@ -494,12 +576,13 @@ export default function AccountOrders2026View({
   LinkComponent = Link,
   orders,
   counts,
-  page,
+  page = 1,
   pageSize,
-  totalPages,
-  totalOrders,
+  totalPages = 1,
+  totalOrders = 0,
   isLoading,
   error,
+  onRetry,
   onPageChange,
   isIndo: isIndoProp,
   activeTab: activeTabProp,
@@ -609,8 +692,10 @@ export default function AccountOrders2026View({
         }
         if (normalizedSearch) {
           const searchable = [
+            order.compactOrderNo,
             order.displayId,
             order.reference,
+            order.dateDisplay,
             order.primaryStoreName,
             order.status?.label,
             order.paymentMethod,
@@ -658,7 +743,7 @@ export default function AccountOrders2026View({
       {isSearchOpen && (
         <div className="tp-shopee-search-bar">
           <div className="tp-shopee-search-bar__inner">
-            <Search size={16} className="text-slate-400" />
+            <Search size={16} className="tp-shopee-search-bar__icon" />
             <input
               type="search"
               value={searchQuery}
@@ -666,6 +751,16 @@ export default function AccountOrders2026View({
               placeholder={t.searchPlaceholder}
               autoFocus
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                className="tp-shopee-search-bar__clear"
+                onClick={() => setSearchQuery("")}
+                aria-label={t.clearSearch}
+              >
+                <X size={15} />
+              </button>
+            ) : null}
           </div>
         </div>
       )}
@@ -684,7 +779,7 @@ export default function AccountOrders2026View({
                 onClick={() => handleSelectTab(tab.code)}
               >
                 <span>{tab.label}</span>
-                {count > 0 && activeTab !== tab.code ? (
+                {count > 0 ? (
                   <small className="tp-shopee-tab__count">({count})</small>
                 ) : null}
               </button>
@@ -693,7 +788,7 @@ export default function AccountOrders2026View({
         </div>
       </nav>
 
-      {/* 3. Main Content: Orders List OR Empty State + Recommendations */}
+      {/* 3. Main Content: Orders List OR Error / Empty State + Recommendations */}
       <main className="tp-shopee-orders-content">
         {isLoading ? (
           <div className="tp-shopee-loading" aria-label="Memuat pesanan">
@@ -701,17 +796,85 @@ export default function AccountOrders2026View({
               <div key={idx} className="tp-shopee-loading__skeleton" />
             ))}
           </div>
+        ) : error ? (
+          <div className="tp-orders-error-card" role="alert">
+            <AlertTriangle size={32} className="tp-orders-error-card__icon" />
+            <h2 className="tp-orders-error-card__title">{t.errorTitle}</h2>
+            <p className="tp-orders-error-card__desc">
+              {error?.response?.data?.message || error?.message || t.errorDesc}
+            </p>
+            {onRetry ? (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="tp-shopee-btn tp-shopee-btn--primary"
+              >
+                {t.tryAgain}
+              </button>
+            ) : null}
+          </div>
         ) : filteredOrders.length > 0 ? (
-          <div className="tp-shopee-card-list">
-            {filteredOrders.map((order) => (
-              <ShopeeOrderCard
-                key={order.id || order.displayId || order.reference}
-                order={order}
-                LinkComponent={LinkComponent}
-                t={t}
-                activeTab={activeTab}
-              />
-            ))}
+          <>
+            <div className="tp-shopee-card-list">
+              {filteredOrders.map((order) => (
+                <ShopeeOrderCard
+                  key={order.id || order.displayId || order.reference}
+                  order={order}
+                  LinkComponent={LinkComponent}
+                  t={t}
+                  activeTab={activeTab}
+                />
+              ))}
+            </div>
+
+            {totalPages > 1 && typeof onPageChange === "function" ? (
+              <nav className="tp-shopee-pagination" aria-label="Pagination">
+                <button
+                  type="button"
+                  className="tp-shopee-pagination__btn"
+                  disabled={page <= 1}
+                  onClick={() => onPageChange(page - 1)}
+                >
+                  <ChevronLeft size={16} />
+                  <span>{t.prevPage}</span>
+                </button>
+                <div className="tp-shopee-pagination__info">
+                  <strong>
+                    {t.pageOf
+                      .replace("{{page}}", String(page))
+                      .replace("{{totalPages}}", String(totalPages))}
+                  </strong>
+                  {totalOrders > 0 ? (
+                    <span className="tp-shopee-pagination__total">
+                      ({t.ordersCount.replace("{{count}}", String(totalOrders))})
+                    </span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="tp-shopee-pagination__btn"
+                  disabled={page >= totalPages}
+                  onClick={() => onPageChange(page + 1)}
+                >
+                  <span>{t.nextPage}</span>
+                  <ChevronRight size={16} />
+                </button>
+              </nav>
+            ) : null}
+          </>
+        ) : normalizedSearch ? (
+          <div className="tp-empty-orders">
+            <Search size={42} className="tp-empty-orders__search-icon" />
+            <p className="tp-empty-orders__title">
+              {t.noSearchResults.replace("{{query}}", searchQuery.trim())}
+            </p>
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="tp-shopee-btn tp-shopee-btn--secondary tp-empty-orders__reset-btn"
+            >
+              {t.clearSearch}
+            </button>
           </div>
         ) : (
           /* Empty State + Recommendations as in Reference Images 2, 3, 4 */

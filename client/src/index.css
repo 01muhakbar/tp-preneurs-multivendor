@@ -228,9 +228,9 @@ button:disabled,
     margin: 8mm;
   }
 
-  header,
-  nav,
-  footer,
+  header:not(.tp-invoice-header),
+  nav:not(.tp-invoice-nav),
+  footer:not(.tp-invoice-footer),
   .no-print {
     display: none !important;
   }

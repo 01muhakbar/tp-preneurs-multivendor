@@ -1,0 +1,509 @@
+import { jsPDF } from "jspdf";
+import QRCode from "qrcode";
+
+const COLORS = {
+  navy: [3, 76, 133],        // #034c85
+  orange: [254, 111, 5],     // #fe6f05
+  ink: [15, 27, 51],         // #0f1b33
+  slate: [71, 85, 105],      // #475569
+  muted: [100, 116, 139],    // #64748b
+  border: [226, 232, 240],   // #e2e8f0
+  subtleBg: [248, 250, 252], // #f8fafc
+  white: [255, 255, 255],
+  danger: [220, 38, 38],     // #dc2626
+  dangerBg: [254, 242, 242],
+  warning: [180, 83, 9],     // #b45309
+  warningBg: [255, 251, 235],
+  success: [5, 150, 105],    // #059669
+  successBg: [236, 253, 245],
+  purple: [124, 58, 237],    // #7c3aed
+  purpleBg: [245, 243, 255],
+  blueBg: [239, 246, 255],
+};
+
+const getStatusPalette = (tone) => {
+  switch (tone) {
+    case "danger":
+      return { text: COLORS.danger, bg: COLORS.dangerBg };
+    case "warning":
+      return { text: COLORS.warning, bg: COLORS.warningBg };
+    case "success":
+      return { text: COLORS.success, bg: COLORS.successBg };
+    case "purple":
+      return { text: COLORS.purple, bg: COLORS.purpleBg };
+    default:
+      return { text: COLORS.navy, bg: COLORS.blueBg };
+  }
+};
+
+export async function generateInvoiceQrDataUrl(url) {
+  const safeUrl = String(url || "").trim();
+  if (!safeUrl) {
+    throw new Error("Verification URL is missing for QR code generation.");
+  }
+  const dataUrl = await QRCode.toDataURL(safeUrl, {
+    width: 220,
+    margin: 1,
+    errorCorrectionLevel: "M",
+    color: {
+      dark: "#0f1b33",
+      light: "#ffffff",
+    },
+  });
+  if (!dataUrl || !dataUrl.startsWith("data:image/png;base64,")) {
+    throw new Error("Failed to generate deterministic QR code image.");
+  }
+  return dataUrl;
+}
+
+export async function downloadAccountOrderInvoicePdf(invoiceData, existingQrDataUrl = "") {
+  if (!invoiceData) {
+    throw new Error("Invoice data is not available.");
+  }
+
+  // Deterministic asset guard: block PDF render if QR asset cannot be generated
+  const qrDataUrl =
+    existingQrDataUrl && existingQrDataUrl.startsWith("data:image/")
+      ? existingQrDataUrl
+      : await generateInvoiceQrDataUrl(invoiceData.verification?.verifyUrl);
+
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "mm",
+    format: "a4",
+    compress: true,
+  });
+
+  const pageWidth = 210;
+  const pageHeight = 297;
+  const marginX = 15;
+  const contentWidth = pageWidth - marginX * 2;
+  const rightEdge = pageWidth - marginX;
+  const labels = invoiceData.labels;
+  const { meta, customer, addresses, payment, shipment, items, notes, verification, footer } =
+    invoiceData;
+
+  let y = 16;
+
+  // Top restrained brand bar (navy main + short orange accent)
+  doc.setFillColor(...COLORS.navy);
+  doc.rect(marginX, 10, contentWidth - 28, 1.4, "F");
+  doc.setFillColor(...COLORS.orange);
+  doc.rect(rightEdge - 26, 10, 26, 1.4, "F");
+
+  // === 1. TWO-COLUMN HEADER ===
+  // Left Column: TP PRENEURS wordmark + tagline + store name
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(19);
+  doc.setTextColor(...COLORS.navy);
+  doc.text("TP", marginX, y + 4);
+  const tpWidth = doc.getTextWidth("TP");
+  doc.setTextColor(...COLORS.orange);
+  doc.text("PRENEURS", marginX + tpWidth + 1.2, y + 4);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...COLORS.muted);
+  doc.text(labels.brandTagline, marginX, y + 9.5);
+
+  // Merchant identity line under brand
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(...COLORS.ink);
+  doc.text(`${labels.merchant}: ${invoiceData.primaryStoreName}`, marginX, y + 16);
+
+  // Right Column: Document Title + Invoice No + Status Badge + Dates + Grand Total
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(15);
+  doc.setTextColor(...COLORS.navy);
+  doc.text(meta.documentTitle, rightEdge, y + 3.5, { align: "right" });
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10.5);
+  doc.setTextColor(...COLORS.ink);
+  doc.text(`#${meta.orderId}`, rightEdge, y + 9.5, { align: "right" });
+
+  // Semantic Status Pill
+  const statusPalette = getStatusPalette(meta.status.tone);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  const badgeText = meta.status.label.toUpperCase();
+  const badgeW = doc.getTextWidth(badgeText) + 7;
+  const badgeH = 5.5;
+  const badgeX = rightEdge - badgeW;
+  const badgeY = y + 12;
+  doc.setFillColor(...statusPalette.bg);
+  doc.setDrawColor(...statusPalette.text);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 1.5, 1.5, "FD");
+  doc.setTextColor(...statusPalette.text);
+  doc.text(badgeText, badgeX + badgeW / 2, badgeY + 3.8, { align: "center" });
+
+  y += 22;
+
+  // Metadata Strip (Issued Date, Payment/Cancelled Date, Grand Total)
+  doc.setDrawColor(...COLORS.border);
+  doc.setLineWidth(0.3);
+  doc.line(marginX, y, rightEdge, y);
+  y += 5;
+
+  const metaCols = [
+    { label: labels.issuedDate, value: meta.invoiceDate || "-" },
+    meta.status.isCancelled && meta.cancelledDate
+      ? { label: labels.cancelledDate, value: meta.cancelledDate }
+      : meta.paymentDate
+        ? { label: labels.paymentDate, value: meta.paymentDate }
+        : { label: labels.paymentStatus, value: payment.statusLabel },
+    { label: labels.grandTotal, value: payment.total, highlight: true },
+  ];
+
+  const colW = contentWidth / 3;
+  metaCols.forEach((col, idx) => {
+    const cx = marginX + idx * colW;
+    const isLast = idx === 2;
+    const align = isLast ? "right" : "left";
+    const textX = isLast ? rightEdge : cx;
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...COLORS.muted);
+    doc.text(col.label, textX, y, { align });
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(col.highlight ? 12 : 9.5);
+    doc.setTextColor(...(col.highlight ? COLORS.navy : COLORS.ink));
+    doc.text(col.value, textX, y + 5, { align });
+  });
+
+  y += 9;
+  doc.setDrawColor(...COLORS.border);
+  doc.line(marginX, y, rightEdge, y);
+  y += 7;
+
+  // === 2. TWO-COLUMN CUSTOMER & PAYMENT/SHIPMENT DETAILS (NO AVATAR, DEDUPED ADDRESS) ===
+  const infoGap = 8;
+  const infoColW = (contentWidth - infoGap) / 2;
+  const leftX = marginX;
+  const rightX = marginX + infoColW + infoGap;
+
+  let leftY = y;
+  let rightY = y;
+
+  // Left: Customer & Delivery Address
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...COLORS.navy);
+  doc.text(labels.billedShippedTo.toUpperCase(), leftX, leftY);
+  leftY += 5;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(...COLORS.ink);
+  doc.text(customer.name, leftX, leftY);
+  leftY += 4.5;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.8);
+  doc.setTextColor(...COLORS.slate);
+  if (customer.phone) {
+    doc.text(customer.phone, leftX, leftY);
+    leftY += 4.2;
+  }
+  if (customer.email) {
+    doc.text(customer.email, leftX, leftY);
+    leftY += 4.2;
+  }
+  if (addresses.shippingLines.length > 0) {
+    const joinedAddr = addresses.shippingLines.join(", ");
+    const wrappedAddr = doc.splitTextToSize(joinedAddr, infoColW);
+    doc.text(wrappedAddr, leftX, leftY);
+    leftY += wrappedAddr.length * 4 + 1.5;
+  }
+  if (addresses.isSameAddress) {
+    doc.setFont("helvetica", "italic");
+    doc.setFontSize(7.8);
+    doc.setTextColor(...COLORS.muted);
+    doc.text(labels.billingSameAsShipping, leftX, leftY);
+    leftY += 4;
+  } else if (addresses.billingLines.length > 0) {
+    leftY += 1.5;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(labels.billingAddress, leftX, leftY);
+    leftY += 4;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...COLORS.slate);
+    const wrappedBilling = doc.splitTextToSize(addresses.billingLines.join(", "), infoColW);
+    doc.text(wrappedBilling, leftX, leftY);
+    leftY += wrappedBilling.length * 4;
+  }
+
+  // Right: Payment & Shipment Metadata (conditional rendering — no empty noise)
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...COLORS.navy);
+  doc.text(labels.paymentAndDelivery.toUpperCase(), rightX, rightY);
+  rightY += 5;
+
+  const detailRows = [
+    { label: labels.paymentMethod, value: payment.method },
+    { label: labels.paymentStatus, value: payment.statusLabel },
+  ];
+  if (payment.gatewayReference) {
+    detailRows.push({ label: labels.transactionRef, value: payment.gatewayReference });
+  }
+  if (shipment.courier) {
+    detailRows.push({ label: labels.courier, value: shipment.courier });
+  }
+  if (shipment.trackingNo) {
+    detailRows.push({ label: labels.trackingNo, value: shipment.trackingNo });
+  }
+  if (notes.buyerNote) {
+    detailRows.push({ label: labels.buyerNote, value: notes.buyerNote });
+  }
+
+  const labelColW = 34;
+  detailRows.forEach((row) => {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...COLORS.muted);
+    doc.text(row.label, rightX, rightY);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...COLORS.ink);
+    const wrappedVal = doc.splitTextToSize(String(row.value), infoColW - labelColW);
+    doc.text(wrappedVal, rightX + labelColW, rightY);
+    rightY += Math.max(4.6, wrappedVal.length * 4 + 0.8);
+  });
+
+  y = Math.max(leftY, rightY) + 6;
+
+  // === 3. CLEAN SCANNABLE ITEMS TABLE ===
+  const colItemX = marginX + 2;
+  const colVarX = marginX + 76;
+  const colQtyX = marginX + 118;
+  const colUnitX = marginX + 148;
+  const colTotalX = rightEdge - 2;
+
+  const drawTableHeader = (startY) => {
+    doc.setFillColor(...COLORS.subtleBg);
+    doc.rect(marginX, startY, contentWidth, 8, "F");
+    doc.setDrawColor(...COLORS.navy);
+    doc.setLineWidth(0.45);
+    doc.line(marginX, startY, rightEdge, startY);
+    doc.setDrawColor(...COLORS.border);
+    doc.setLineWidth(0.3);
+    doc.line(marginX, startY + 8, rightEdge, startY + 8);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.2);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(labels.colItem, colItemX, startY + 5.3);
+    doc.text(labels.colVariation, colVarX, startY + 5.3);
+    doc.text(labels.colQty, colQtyX, startY + 5.3, { align: "center" });
+    doc.text(labels.colUnitPrice, colUnitX, startY + 5.3, { align: "right" });
+    doc.text(labels.colTotal, colTotalX, startY + 5.3, { align: "right" });
+    return startY + 8;
+  };
+
+  y = drawTableHeader(y);
+
+  items.forEach((item) => {
+    const nameLines = doc.splitTextToSize(item.name, 70);
+    const varLines = doc.splitTextToSize(item.variation || labels.standardOption, 34);
+    const lineCount = Math.max(nameLines.length, varLines.length);
+    const rowH = Math.max(9.5, lineCount * 4.2 + 4.5);
+
+    if (y + rowH > pageHeight - 75) {
+      doc.addPage();
+      y = 18;
+      y = drawTableHeader(y);
+    }
+
+    const textBaseY = y + 5.5;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...COLORS.ink);
+    doc.text(nameLines, colItemX, textBaseY);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...COLORS.muted);
+    doc.text(varLines, colVarX, textBaseY);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(...COLORS.ink);
+    doc.text(String(item.qty), colQtyX, textBaseY, { align: "center" });
+    doc.text(item.unitPrice, colUnitX, textBaseY, { align: "right" });
+
+    doc.setFont("helvetica", "bold");
+    doc.text(item.total, colTotalX, textBaseY, { align: "right" });
+
+    y += rowH;
+    doc.setDrawColor(...COLORS.border);
+    doc.setLineWidth(0.2);
+    doc.line(marginX, y, rightEdge, y);
+  });
+
+  y += 6;
+
+  // Ensure summary & footer fit comfortably on current page
+  if (y > pageHeight - 82) {
+    doc.addPage();
+    y = 20;
+  }
+
+  // === 4. SUMMARY ROW (LEFT: MULTI-STORE/TAX NOTE, RIGHT: PAYMENT SUMMARY) ===
+  const summaryW = 82;
+  const summaryX = rightEdge - summaryW;
+  let leftSummaryY = y + 2;
+
+  if (meta.isMultiStore && invoiceData.storeBreakdown.length > 1) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(labels.merchant.toUpperCase(), marginX, leftSummaryY);
+    leftSummaryY += 5;
+
+    invoiceData.storeBreakdown.forEach((st) => {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(...COLORS.slate);
+      doc.text(st.name, marginX, leftSummaryY);
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(...COLORS.ink);
+      doc.text(st.total, marginX + 86, leftSummaryY, { align: "right" });
+      leftSummaryY += 4.8;
+    });
+    leftSummaryY += 2;
+  }
+
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(7.8);
+  doc.setTextColor(...COLORS.muted);
+  const taxNoteLines = doc.splitTextToSize(labels.taxFootNote, contentWidth - summaryW - 10);
+  doc.text(taxNoteLines, marginX, leftSummaryY);
+
+  // Payment Summary Right Box
+  let sumY = y;
+  const summaryRows = [
+    {
+      label: `${labels.subtotal} (${payment.itemCount} ${labels.itemsLabel})`,
+      value: payment.subtotal,
+    },
+  ];
+  if (payment.hasShipping) {
+    summaryRows.push({ label: labels.shipping, value: payment.shipping });
+  }
+  if (payment.hasServiceFee) {
+    summaryRows.push({ label: labels.serviceFee, value: payment.serviceFee });
+  }
+  if (payment.hasTax) {
+    summaryRows.push({ label: labels.tax, value: payment.tax });
+  }
+  if (payment.hasDiscount) {
+    summaryRows.push({ label: labels.discount, value: payment.discount, accent: true });
+  }
+
+  summaryRows.forEach((row) => {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.8);
+    doc.setTextColor(...COLORS.slate);
+    doc.text(row.label, summaryX + 2, sumY + 3.5);
+
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(...(row.accent ? COLORS.orange : COLORS.ink));
+    doc.text(row.value, rightEdge - 2, sumY + 3.5, { align: "right" });
+    sumY += 6;
+  });
+
+  // Highlighted Grand Total row
+  sumY += 2;
+  doc.setFillColor(...COLORS.subtleBg);
+  doc.setDrawColor(...COLORS.navy);
+  doc.setLineWidth(0.45);
+  doc.rect(summaryX, sumY, summaryW, 10, "F");
+  doc.line(summaryX, sumY, rightEdge, sumY);
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(...COLORS.navy);
+  doc.text(labels.grandTotal, summaryX + 3, sumY + 6.5);
+  doc.setFontSize(11);
+  doc.text(payment.total, rightEdge - 3, sumY + 6.5, { align: "right" });
+
+  // === 5. VERIFICATION QR + STATUS-BOUND FOOTER (ANCHORED NEAR BOTTOM) ===
+  const footerY = Math.max(sumY + 22, pageHeight - 48);
+
+  doc.setDrawColor(...COLORS.border);
+  doc.setLineWidth(0.3);
+  doc.line(marginX, footerY, rightEdge, footerY);
+
+  const qrSize = 22;
+  const qrY = footerY + 5;
+  doc.addImage(qrDataUrl, "PNG", marginX, qrY, qrSize, qrSize);
+
+  const qrTextX = marginX + qrSize + 4;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...COLORS.ink);
+  doc.text(labels.scanToVerify, qrTextX, qrY + 6);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.8);
+  doc.setTextColor(...COLORS.muted);
+  doc.text(labels.visitLabel, qrTextX, qrY + 11.5);
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.2);
+  doc.setTextColor(...COLORS.navy);
+  doc.textWithLink(verification.verifyDisplayUrl, qrTextX, qrY + 16.5, {
+    url: verification.verifyUrl,
+  });
+
+  // Status-bound Footer Message (Right column)
+  const footerRightW = 92;
+  const footerTitleColor = meta.status.isCancelled
+    ? COLORS.danger
+    : meta.status.isUnpaid
+      ? COLORS.warning
+      : COLORS.navy;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(...footerTitleColor);
+  doc.text(footer.title, rightEdge, qrY + 5.5, { align: "right" });
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(...COLORS.slate);
+  const footerMsgLines = doc.splitTextToSize(footer.message, footerRightW);
+  doc.text(footerMsgLines, rightEdge, qrY + 10.5, { align: "right" });
+
+  const helpY = qrY + 10.5 + footerMsgLines.length * 3.8 + 2.5;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.8);
+  doc.setTextColor(...COLORS.muted);
+  const helpPrefix = `${labels.needHelp} `;
+  const fullHelpW =
+    doc.getTextWidth(helpPrefix) + doc.getTextWidth(verification.supportDisplayUrl);
+  const helpStartX = rightEdge - fullHelpW;
+  doc.text(helpPrefix, helpStartX, helpY);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...COLORS.orange);
+  doc.textWithLink(
+    verification.supportDisplayUrl,
+    helpStartX + doc.getTextWidth(helpPrefix),
+    helpY,
+    { url: verification.supportUrl }
+  );
+
+  // Clean filename
+  const safeOrderSlug = String(meta.orderId || "order").replace(/[^A-Za-z0-9_-]/g, "");
+  const filePrefix = meta.status.isCancelled ? "Order-Summary" : "Invoice";
+  doc.save(`TP-PRENEURS-${filePrefix}-${safeOrderSlug}.pdf`);
+}
