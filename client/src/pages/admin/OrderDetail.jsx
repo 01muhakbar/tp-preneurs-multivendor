@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,12 @@ import {
 } from "../../lib/adminApi.js";
 import QueryState from "../../components/primitives/ui/QueryState.jsx";
 import AdminOrderDetail2026View from "../../components/admin/orders/AdminOrderDetail2026View.jsx";
+import AccountOrderInvoicePrint, {
+  AccountOrderInvoiceModal,
+} from "../account/invoice/AccountOrderInvoicePrint.jsx";
+import { buildAccountOrderInvoiceModel } from "../account/invoice/accountOrderInvoiceAdapter.js";
+import useStoreBranding from "../../hooks/useStoreBranding.js";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 
 const formatCompactOrderNumber = (invoiceNo, orderId, createdAt) => {
   const raw = String(invoiceNo || "").trim();
@@ -34,10 +40,11 @@ export default function OrderDetail() {
   const qc = useQueryClient();
   const { i18n } = useTranslation("admin");
 
-  const shouldAutoPrint = searchParams.get("print") === "1";
-  const [noticeMessage, setNoticeMessage] = useState("");
+  const shouldOpenInvoice = searchParams.get("print") === "1";
+  const [notice, setNotice] = useState(null);
+  const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
   const noticeTimerRef = useRef(null);
-  const autoPrintDoneRef = useRef(false);
+  const autoOpenInvoiceDoneRef = useRef(false);
   const [, setLangSyncCounter] = useState(0);
 
   // Sync language with navbar and local storage
@@ -86,6 +93,22 @@ export default function OrderDetail() {
     orderQuery.data?.data?.order ??
     null;
 
+  const { branding } = useStoreBranding({ enabled: Boolean(isInvoiceModalOpen && order) });
+
+  const adminInvoiceData = useMemo(() => {
+    if (!order) return null;
+    const headerLogo = branding?.headerLogoUrl
+      ? resolveAssetUrl(branding.headerLogoUrl)
+      : branding?.adminLogoUrl
+        ? resolveAssetUrl(branding.adminLogoUrl)
+        : "";
+    return buildAccountOrderInvoiceModel({
+      order,
+      isIndo,
+      brandLogoUrl: headerLogo,
+    });
+  }, [order, branding, isIndo]);
+
   const updateMutation = useMutation({
     mutationFn: ({ orderId, payload }) => updateAdminOrderStatus(orderId, payload),
     onSuccess: () => {
@@ -93,11 +116,14 @@ export default function OrderDetail() {
       qc.invalidateQueries({ queryKey: ["admin-orders"], exact: false });
       orderQuery.refetch();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-      setNoticeMessage(isIndo ? "Status pesanan berhasil diperbarui." : "Order status updated successfully.");
+      setNotice({
+        type: "success",
+        text: isIndo ? "Status pesanan berhasil diperbarui." : "Order status updated successfully.",
+      });
       noticeTimerRef.current = setTimeout(() => {
-        setNoticeMessage("");
+        setNotice(null);
         noticeTimerRef.current = null;
-      }, 3000);
+      }, 3500);
     },
     onError: (err) => {
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
@@ -105,11 +131,11 @@ export default function OrderDetail() {
         err?.response?.data?.message ||
         err?.message ||
         (isIndo ? "Gagal memperbarui status pesanan." : "Failed to update order status.");
-      setNoticeMessage(msg);
+      setNotice({ type: "error", text: msg });
       noticeTimerRef.current = setTimeout(() => {
-        setNoticeMessage("");
+        setNotice(null);
         noticeTimerRef.current = null;
-      }, 3500);
+      }, 5000);
     },
   });
 
@@ -120,21 +146,18 @@ export default function OrderDetail() {
     const rawInvoice = order.invoiceNo || order.invoice || invoiceNo;
     const createdAt = order.createdAt || order.orderTime || null;
     const compactNo = formatCompactOrderNumber(rawInvoice, orderId, createdAt);
-    if (compactNo && compactNo !== "-" && invoiceNo !== compactNo && !shouldAutoPrint) {
+    if (compactNo && compactNo !== "-" && invoiceNo !== compactNo && !shouldOpenInvoice) {
       navigate(`/admin/orders/${compactNo}`, { replace: true });
     }
-  }, [order, invoiceNo, shouldAutoPrint, navigate]);
+  }, [order, invoiceNo, shouldOpenInvoice, navigate]);
 
-  // Handle auto-print if ?print=1
+  // Open clean Invoice Modal if accessed with ?print=1
   useEffect(() => {
-    if (!shouldAutoPrint || autoPrintDoneRef.current) return;
+    if (!shouldOpenInvoice || autoOpenInvoiceDoneRef.current) return;
     if (orderQuery.isLoading || orderQuery.isError || !order) return;
-    autoPrintDoneRef.current = true;
-    const timer = setTimeout(() => {
-      window.print();
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [shouldAutoPrint, orderQuery.isLoading, orderQuery.isError, order]);
+    autoOpenInvoiceDoneRef.current = true;
+    setIsInvoiceModalOpen(true);
+  }, [shouldOpenInvoice, orderQuery.isLoading, orderQuery.isError, order]);
 
   const handleUpdateStatus = (newStatus) => {
     const orderId = order?.id || order?.orderId;
@@ -142,8 +165,8 @@ export default function OrderDetail() {
     updateMutation.mutate({ orderId, payload: { status: newStatus } });
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handleOpenInvoice = () => {
+    setIsInvoiceModalOpen(true);
   };
 
   const isEmpty = !orderQuery.isLoading && !orderQuery.isError && !order;
@@ -159,18 +182,30 @@ export default function OrderDetail() {
       onRetry={() => orderQuery.refetch()}
     >
       {order && (
-        <AdminOrderDetail2026View
-          order={order}
-          isIndo={isIndo}
-          onUpdateStatus={handleUpdateStatus}
-          isUpdating={updateMutation.isPending}
-          onPrint={handlePrint}
-          onRefreshOrder={() => {
-            qc.invalidateQueries({ queryKey: ["admin", "shipping-reconciliation"] });
-            orderQuery.refetch();
-          }}
-          noticeMessage={noticeMessage}
-        />
+        <>
+          <AdminOrderDetail2026View
+            order={order}
+            isIndo={isIndo}
+            onUpdateStatus={handleUpdateStatus}
+            isUpdating={updateMutation.isPending}
+            onPrint={handleOpenInvoice}
+            onRefreshOrder={() => {
+              qc.invalidateQueries({ queryKey: ["admin", "shipping-reconciliation"] });
+              orderQuery.refetch();
+            }}
+            noticeMessage={notice}
+          />
+          {isInvoiceModalOpen && adminInvoiceData ? (
+            <>
+              <AccountOrderInvoiceModal
+                isOpen={isInvoiceModalOpen}
+                onClose={() => setIsInvoiceModalOpen(false)}
+                invoiceData={adminInvoiceData}
+              />
+              <AccountOrderInvoicePrint invoiceData={adminInvoiceData} />
+            </>
+          ) : null}
+        </>
       )}
     </QueryState>
   );

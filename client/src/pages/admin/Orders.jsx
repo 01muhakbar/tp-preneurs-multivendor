@@ -4,14 +4,19 @@ import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import {
-  assignAdminOrdersDelivery,
   bulkActionAdminOrders,
   bulkDeleteAdminOrders,
   exportAdminOrders,
+  fetchAdminOrderByInvoice,
   fetchAdminOrders,
-  unassignAdminOrdersDelivery,
   updateAdminOrderStatus,
 } from "../../lib/adminApi.js";
+import AccountOrderInvoicePrint, {
+  AccountOrderInvoiceModal,
+} from "../account/invoice/AccountOrderInvoicePrint.jsx";
+import { buildAccountOrderInvoiceModel } from "../account/invoice/accountOrderInvoiceAdapter.js";
+import useStoreBranding from "../../hooks/useStoreBranding.js";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { prevData } from "../../lib/rq.ts";
 import useAdminLocale from "../../hooks/useAdminLocale.js";
 import {
@@ -62,8 +67,8 @@ const daysAgoInput = (days) => {
 };
 
 const DEFAULT_FILTERS = {
-  startDate: daysAgoInput(7),
-  endDate: todayInput(),
+  startDate: "",
+  endDate: "",
   customer: "",
   paymentStatus: "",
   paymentMethod: "",
@@ -72,6 +77,7 @@ const DEFAULT_FILTERS = {
 
 const getPaymentStatusOptions = (isId) => [
   { value: "", label: isId ? "Semua Status Pembayaran" : "All Payment Statuses" },
+  { value: "ISSUES", label: isId ? "Masalah Pembayaran (Aktif)" : "Payment Issues (Active)" },
   { value: "PAID", label: isId ? "Lunas" : "Paid" },
   { value: "UNPAID", label: isId ? "Belum Bayar" : "Unpaid" },
   { value: "PENDING_CONFIRMATION", label: isId ? "Menunggu Konfirmasi" : "Pending confirmation" },
@@ -82,8 +88,10 @@ const getPaymentStatusOptions = (isId) => [
 
 const getPaymentMethodOptions = (isId) => [
   { value: "", label: isId ? "Semua Metode Pembayaran" : "All Payment Methods" },
-  { value: "qris", label: isId ? "QRIS Statis" : "Static QRIS" },
+  { value: "ipaymu", label: "iPaymu" },
   { value: "duitku", label: "Duitku POP" },
+  { value: "platform_direct", label: isId ? "Pembayaran Langsung Platform" : "Platform Direct Pay" },
+  { value: "qris", label: isId ? "QRIS Statis" : "Static QRIS" },
 ];
 
 const getDeliveryStatusOptions = (isId) => [
@@ -109,6 +117,18 @@ const getColumnDefs = (isId) => [
 
 const getBulkActions = (isId) => [
   {
+    action: "MARK_PROCESSING",
+    label: isId ? "Tandai Diproses" : "Mark as Processing",
+    tone: "info",
+    icon: Clock3,
+  },
+  {
+    action: "MARK_SHIPPED",
+    label: isId ? "Tandai Dikirim" : "Mark as Shipped",
+    tone: "info",
+    icon: Truck,
+  },
+  {
     action: "MARK_DELIVERED",
     label: isId ? "Tandai Terkirim" : "Mark as Delivered",
     tone: "success",
@@ -117,14 +137,8 @@ const getBulkActions = (isId) => [
   {
     action: "MARK_CANCELLED",
     label: isId ? "Tandai Dibatalkan" : "Mark as Cancelled",
-    tone: "muted",
-    icon: Ban,
-  },
-  {
-    action: "MARK_FAILED",
-    label: isId ? "Tandai Gagal" : "Mark as Failed",
     tone: "danger",
-    icon: X,
+    icon: Ban,
   },
 ];
 
@@ -240,6 +254,14 @@ const getLocalizedActionLabel = (value, isId) => {
   return map[value] || value;
 };
 
+const getPaymentBadgeClasses = (paymentStatus) => {
+  const token = normalizeToken(paymentStatus);
+  if (token === "PAID") return { badge: "orders-badge--green", dot: "is-green" };
+  if (["FAILED", "EXPIRED"].includes(token)) return { badge: "orders-badge--red", dot: "is-red" };
+  if (["CANCELLED", "CANCELED"].includes(token)) return { badge: "orders-badge--neutral", dot: "is-neutral" };
+  return { badge: "orders-badge--orange", dot: "is-orange" };
+};
+
 const getPaymentMethodLabel = (view, order) => {
   const raw = toText(
     view?.paymentMethodLabel ||
@@ -253,6 +275,10 @@ const getPaymentMethodLabel = (view, order) => {
       order?.method
   );
   const normalized = raw.toLowerCase();
+  if (normalized === "ipaymu") return "iPaymu";
+  if (normalized.includes("ipaymu")) return raw;
+  if (normalized === "platform_direct" || normalized === "direct_pay") return "Platform Direct Pay";
+  if (normalized.includes("direct pay")) return raw;
   if (normalized === "duitku") return "Duitku POP";
   if (normalized.includes("duitku")) return raw || "Duitku POP";
   if (normalized === "qris") return "Static QRIS";
@@ -364,6 +390,9 @@ export default function Orders() {
   });
   const [pendingUpdateId, setPendingUpdateId] = useState(null);
   const [copiedInvoice, setCopiedInvoice] = useState(null);
+  const [invoicePreviewOrder, setInvoicePreviewOrder] = useState(null);
+  const [loadingInvoiceRef, setLoadingInvoiceRef] = useState("");
+  const { branding } = useStoreBranding({ enabled: Boolean(invoicePreviewOrder) });
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -444,16 +473,6 @@ export default function Orders() {
     ...mutationOptions,
   });
 
-  const assignMutation = useMutation({
-    mutationFn: assignAdminOrdersDelivery,
-    ...mutationOptions,
-  });
-
-  const unassignMutation = useMutation({
-    mutationFn: unassignAdminOrdersDelivery,
-    ...mutationOptions,
-  });
-
   const deleteMutation = useMutation({
     mutationFn: bulkDeleteAdminOrders,
     ...mutationOptions,
@@ -478,7 +497,11 @@ export default function Orders() {
     totalOrders: Number(meta.total || 0),
     processing: rows.filter(({ order }) => getTone(getOrderStatus(order)) === "blue").length,
     delivered: rows.filter(({ order }) => getTone(getOrderStatus(order)) === "green").length,
-    paymentIssues: rows.filter(({ order }) => getTone(getPaymentStatus(order)) !== "green").length,
+    paymentIssues: rows.filter(({ order }) => {
+      const st = normalizeToken(getOrderStatus(order));
+      if (["CANCELLED", "CANCELED", "DELIVERED", "COMPLETE", "COMPLETED"].includes(st)) return false;
+      return getTone(getPaymentStatus(order)) !== "green";
+    }).length,
   };
 
   useEffect(() => {
@@ -499,8 +522,6 @@ export default function Orders() {
   const isBusy =
     updateMutation.isPending ||
     bulkMutation.isPending ||
-    assignMutation.isPending ||
-    unassignMutation.isPending ||
     deleteMutation.isPending;
   const isInitialLoading = ordersQuery.isLoading && !ordersQuery.data;
   const isErrorState = ordersQuery.isError && !ordersQuery.data;
@@ -552,21 +573,15 @@ export default function Orders() {
       toast.error(isId ? "Pilih minimal satu pesanan terlebih dahulu." : "Select at least one order first.");
       return;
     }
+    if (action === "MARK_CANCELLED") {
+      const confirmed = window.confirm(
+        isId
+          ? `Batalkan ${selectedCount} pesanan terpilih? Tindakan ini tidak dapat dikembalikan.`
+          : `Cancel ${selectedCount} selected order(s)? This cannot be undone.`
+      );
+      if (!confirmed) return;
+    }
     bulkMutation.mutate({ ...selectedPayload(), action });
-  };
-
-  const runAssign = () => {
-    if (selectedCount === 0) {
-      return toast.error(isId ? "Pilih minimal satu pesanan terlebih dahulu." : "Select at least one order first.");
-    }
-    assignMutation.mutate(selectedPayload());
-  };
-
-  const runUnassign = () => {
-    if (selectedCount === 0) {
-      return toast.error(isId ? "Pilih minimal satu pesanan terlebih dahulu." : "Select at least one order first.");
-    }
-    unassignMutation.mutate(selectedPayload());
   };
 
   const runDelete = () => {
@@ -595,12 +610,21 @@ export default function Orders() {
   };
 
   const onUpdateStatus = (order, view, status) => {
-    const target = getInvoiceParam(order, view) || view?.id || order?.id;
+    const target = view?.id || order?.id || getInvoiceParam(order, view);
     if (!target || !status) return;
+    if (status === "cancel" || status === "cancelled") {
+      const compactNo = formatCompactOrderNumber(getInvoiceParam(order, view), view?.id || order?.id, getOrderDateValue(order, view));
+      const confirmed = window.confirm(
+        isId
+          ? `Batalkan pesanan ${compactNo}? Status pembayaran dan pengiriman terkait juga akan dibatalkan.`
+          : `Cancel order ${compactNo}? Linked unpaid suborders and shipments will also be cancelled.`
+      );
+      if (!confirmed) return;
+    }
     updateMutation.mutate({ target, status });
   };
 
-  const onPrintInvoice = (order, view) => {
+  const onPrintInvoice = async (order, view) => {
     const invoiceParam = getInvoiceParam(order, view);
     const rowId = Number(view?.id || order?.id || 0);
     const orderDateValue = getOrderDateValue(order, view);
@@ -609,11 +633,35 @@ export default function Orders() {
     if (!targetRef) {
       return toast.error(isId ? "Detail pesanan tidak tersedia." : "Order detail unavailable.");
     }
-    const printWindow = window.open(`/admin/orders/${encodeURIComponent(targetRef)}?print=1`, "_blank");
-    if (!printWindow) {
-      toast.error(isId ? "Pop-up diblokir. Izinkan pop-up untuk mencetak invoice." : "Pop-up blocked. Allow pop-ups to print invoice.");
+    try {
+      setLoadingInvoiceRef(targetRef);
+      const res = await fetchAdminOrderByInvoice(targetRef);
+      const detailOrder = res?.data || null;
+      if (!detailOrder) {
+        toast.error(isId ? "Gagal memuat data invoice pesanan." : "Failed to load invoice data.");
+        return;
+      }
+      setInvoicePreviewOrder(detailOrder);
+    } catch (err) {
+      toast.error(getErrorMessage(err, isId ? "Gagal memuat invoice." : "Failed to load invoice."));
+    } finally {
+      setLoadingInvoiceRef("");
     }
   };
+
+  const activeInvoiceData = useMemo(() => {
+    if (!invoicePreviewOrder) return null;
+    const headerLogo = branding?.headerLogoUrl
+      ? resolveAssetUrl(branding.headerLogoUrl)
+      : branding?.adminLogoUrl
+        ? resolveAssetUrl(branding.adminLogoUrl)
+        : "";
+    return buildAccountOrderInvoiceModel({
+      order: invoicePreviewOrder,
+      isIndo: isId,
+      brandLogoUrl: headerLogo,
+    });
+  }, [invoicePreviewOrder, branding, isId]);
 
   const copyInvoice = (invoiceParam) => {
     if (!invoiceParam) return;
@@ -649,7 +697,7 @@ export default function Orders() {
           <div className="orders-title-text">
             <div className="orders-title-row">
               <h1>{isId ? "Pesanan" : "Orders"}</h1>
-              <span className="orders-badge-count">{meta.total || rows.length}</span>
+              <span className="orders-badge-count">{summary.totalOrders ?? meta.total ?? rows.length}</span>
             </div>
             <p>{isId ? "Kelola pesanan pelanggan" : "Manage customer orders"}</p>
           </div>
@@ -693,24 +741,6 @@ export default function Orders() {
             <span>{isId ? "pesanan dipilih" : "orders selected"}</span>
           </div>
           <div className="orders-floating-actions">
-            <button
-              type="button"
-              className="orders-floating-btn"
-              onClick={runAssign}
-              disabled={isBusy}
-            >
-              <Truck size={14} />
-              {isId ? "Tugaskan" : "Assign"}
-            </button>
-            <button
-              type="button"
-              className="orders-floating-btn"
-              onClick={runUnassign}
-              disabled={isBusy}
-            >
-              <UserRound size={14} />
-              {isId ? "Lepas Kurir" : "Unassign"}
-            </button>
             <div className="orders-menu-wrap" data-admin-orders-menu>
               <button
                 type="button"
@@ -722,7 +752,7 @@ export default function Orders() {
                 disabled={isBusy}
               >
                 <FileText size={14} />
-                {isId ? "Status" : "Status"} <ChevronDown size={13} />
+                {isId ? "Ubah Status Massal" : "Bulk Update Status"} <ChevronDown size={13} />
               </button>
               {bulkMenuOpen && (
                 <div className="orders-dropdown">
@@ -760,9 +790,18 @@ export default function Orders() {
         </section>
       )}
 
-      {/* METRICS SUMMARY CARDS */}
+      {/* INTERACTIVE METRICS SUMMARY CARDS */}
       <section className="orders-metrics" aria-label="Order summary">
-        <div className="orders-metric-card is-blue">
+        <button
+          type="button"
+          onClick={() => {
+            setFilters((current) => ({ ...current, paymentStatus: "", deliveryStatus: "" }));
+            setPage(1);
+          }}
+          className={`orders-metric-card is-blue is-interactive ${
+            !filters.paymentStatus && !filters.deliveryStatus ? "is-active-metric" : ""
+          }`}
+        >
           <div className="orders-metric-top">
             <span className="orders-metric-title">{isId ? "Total Pesanan" : "Total Orders"}</span>
             <div className="orders-metric-icon">
@@ -771,11 +810,20 @@ export default function Orders() {
           </div>
           <div className="orders-metric-val-row">
             <span className="orders-metric-val">{summary.totalOrders}</span>
-            <span className="orders-metric-sub">Total</span>
+            <span className="orders-metric-sub">{isId ? "Semua" : "All"}</span>
           </div>
-        </div>
+        </button>
 
-        <div className="orders-metric-card is-blue">
+        <button
+          type="button"
+          onClick={() => {
+            setFilters((current) => ({ ...current, paymentStatus: "", deliveryStatus: "processing" }));
+            setPage(1);
+          }}
+          className={`orders-metric-card is-blue is-interactive ${
+            filters.deliveryStatus === "processing" ? "is-active-metric" : ""
+          }`}
+        >
           <div className="orders-metric-top">
             <span className="orders-metric-title">{isId ? "Sedang Diproses" : "Processing"}</span>
             <div className="orders-metric-icon">
@@ -786,9 +834,18 @@ export default function Orders() {
             <span className="orders-metric-val">{summary.processing}</span>
             <span className="orders-metric-sub">{isId ? "Pemrosesan" : "Fulfillment"}</span>
           </div>
-        </div>
+        </button>
 
-        <div className="orders-metric-card is-orange">
+        <button
+          type="button"
+          onClick={() => {
+            setFilters((current) => ({ ...current, paymentStatus: "ISSUES", deliveryStatus: "" }));
+            setPage(1);
+          }}
+          className={`orders-metric-card is-orange is-interactive ${
+            filters.paymentStatus === "ISSUES" ? "is-active-metric" : ""
+          }`}
+        >
           <div className="orders-metric-top">
             <span className="orders-metric-title">{isId ? "Masalah Pembayaran" : "Payment Issues"}</span>
             <div className="orders-metric-icon">
@@ -797,11 +854,20 @@ export default function Orders() {
           </div>
           <div className="orders-metric-val-row">
             <span className="orders-metric-val">{summary.paymentIssues}</span>
-            <span className="orders-metric-sub">{isId ? "Perhatian" : "Attention"}</span>
+            <span className="orders-metric-sub">{isId ? "Perlu Tindakan" : "Needs Attention"}</span>
           </div>
-        </div>
+        </button>
 
-        <div className="orders-metric-card is-green">
+        <button
+          type="button"
+          onClick={() => {
+            setFilters((current) => ({ ...current, paymentStatus: "", deliveryStatus: "delivered" }));
+            setPage(1);
+          }}
+          className={`orders-metric-card is-green is-interactive ${
+            filters.deliveryStatus === "delivered" ? "is-active-metric" : ""
+          }`}
+        >
           <div className="orders-metric-top">
             <span className="orders-metric-title">{isId ? "Terkirim" : "Delivered"}</span>
             <div className="orders-metric-icon">
@@ -812,56 +878,46 @@ export default function Orders() {
             <span className="orders-metric-val">{summary.delivered}</span>
             <span className="orders-metric-sub">{isId ? "Selesai" : "Completed"}</span>
           </div>
-        </div>
+        </button>
       </section>
 
       {/* FILTER & SEARCH TOOLBAR */}
       <section className="orders-filter-card">
-        {/* Quick Filter Chips */}
+        {/* Date Quick Presets */}
         <div className="orders-quick-chips">
           <button
             type="button"
             onClick={() => {
-              updateFilter("paymentStatus", "");
-              updateFilter("deliveryStatus", "");
+              setFilters((c) => ({ ...c, startDate: "", endDate: "" }));
+              setPage(1);
             }}
-            className={`orders-quick-chip ${!filters.paymentStatus && !filters.deliveryStatus ? "is-active" : ""}`}
+            className={`orders-quick-chip ${!filters.startDate && !filters.endDate ? "is-active" : ""}`}
           >
-            {isId ? "Semua" : "All"}
-            <span className="orders-quick-count">{meta.total || rows.length}</span>
+            {isId ? "Semua Waktu" : "All Time"}
           </button>
           <button
             type="button"
             onClick={() => {
-              updateFilter("paymentStatus", "UNPAID");
-              updateFilter("deliveryStatus", "");
+              setFilters((c) => ({ ...c, startDate: daysAgoInput(7), endDate: todayInput() }));
+              setPage(1);
             }}
-            className={`orders-quick-chip ${filters.paymentStatus === "UNPAID" ? "is-active is-orange" : ""}`}
+            className={`orders-quick-chip ${
+              filters.startDate === daysAgoInput(7) && filters.endDate === todayInput() ? "is-active" : ""
+            }`}
           >
-            {isId ? "Masalah Pembayaran" : "Payment Issues"}
-            <span className="orders-quick-count">{summary.paymentIssues}</span>
+            {isId ? "7 Hari Terakhir" : "Last 7 Days"}
           </button>
           <button
             type="button"
             onClick={() => {
-              updateFilter("paymentStatus", "");
-              updateFilter("deliveryStatus", "processing");
+              setFilters((c) => ({ ...c, startDate: daysAgoInput(30), endDate: todayInput() }));
+              setPage(1);
             }}
-            className={`orders-quick-chip ${filters.deliveryStatus === "processing" ? "is-active" : ""}`}
+            className={`orders-quick-chip ${
+              filters.startDate === daysAgoInput(30) && filters.endDate === todayInput() ? "is-active" : ""
+            }`}
           >
-            {isId ? "Sedang Diproses" : "Processing"}
-            <span className="orders-quick-count">{summary.processing}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              updateFilter("paymentStatus", "");
-              updateFilter("deliveryStatus", "delivered");
-            }}
-            className={`orders-quick-chip ${filters.deliveryStatus === "delivered" ? "is-active is-green" : ""}`}
-          >
-            {isId ? "Terkirim" : "Delivered"}
-            <span className="orders-quick-count">{summary.delivered}</span>
+            {isId ? "30 Hari Terakhir" : "Last 30 Days"}
           </button>
         </div>
 
@@ -1132,11 +1188,11 @@ export default function Orders() {
                                   </Link>
                                   <button
                                     type="button"
-                                    onClick={() => copyInvoice(invoiceParam)}
+                                    onClick={() => copyInvoice(targetOrderRef)}
                                     className="orders-copy-icon"
-                                    title={isId ? `Salin ${invoiceParam}` : `Copy ${invoiceParam}`}
+                                    title={isId ? `Salin ${targetOrderRef}` : `Copy ${targetOrderRef}`}
                                   >
-                                    {copiedInvoice === invoiceParam ? (
+                                    {copiedInvoice === targetOrderRef ? (
                                       <Check size={12} style={{ color: "#10b981" }} />
                                     ) : (
                                       <Copy size={12} />
@@ -1173,40 +1229,78 @@ export default function Orders() {
                               </div>
                             </td>
                           )}
-                          {visibleColumns.paymentStatus && (
-                            <td>
-                              <span className={`orders-badge ${paymentStatus === "PAID" ? "orders-badge--green" : "orders-badge--orange"}`}>
-                                <span className={`orders-badge-dot ${paymentStatus === "PAID" ? "is-green" : "is-orange"}`} />
-                                {getLocalizedPaymentStatus(paymentStatus, isId)}
-                              </span>
-                            </td>
-                          )}
-                          {visibleColumns.orderStatus && (
-                            <td>
-                              <div className="orders-status-stack">
-                                <select
-                                  className="orders-status-select"
-                                  value={actionStatus}
-                                  disabled={isUpdating}
-                                  onChange={(e) => onUpdateStatus(order, view, e.target.value)}
-                                  aria-label={isId ? "Ubah status pesanan" : "Change order status"}
-                                >
-                                  {actionOptions.map((opt) => (
-                                    <option
-                                      key={opt.code || opt.value}
-                                      value={opt.code || opt.value}
-                                      disabled={opt.enabled === false}
-                                    >
-                                      {getLocalizedActionLabel(opt.code || opt.value, isId)}
-                                    </option>
-                                  ))}
-                                </select>
-                                <span className="orders-delivery-indicator" title={getLocalizedDeliveryStatus(deliveryStatus, isId)}>
-                                  {getLocalizedDeliveryStatus(deliveryStatus, isId)}
+                          {visibleColumns.paymentStatus && (() => {
+                            const pStyle = getPaymentBadgeClasses(paymentStatus);
+                            return (
+                              <td>
+                                <span className={`orders-badge ${pStyle.badge}`}>
+                                  <span className={`orders-badge-dot ${pStyle.dot}`} />
+                                  {getLocalizedPaymentStatus(paymentStatus, isId)}
                                 </span>
-                              </div>
-                            </td>
-                          )}
+                              </td>
+                            );
+                          })()}
+                          {visibleColumns.orderStatus && (() => {
+                            const hasEnabledTransition = actionOptions.some(
+                              (opt) => (opt.code || opt.value) !== actionStatus && opt.enabled !== false
+                            );
+                            const actionLabel = getLocalizedActionLabel(actionStatus, isId);
+                            const deliveryLabel = getLocalizedDeliveryStatus(deliveryStatus, isId);
+                            const showSubIndicator =
+                              deliveryLabel &&
+                              deliveryLabel.toLowerCase() !== actionLabel.toLowerCase();
+                            return (
+                              <td>
+                                <div className="orders-status-stack">
+                                  {hasEnabledTransition ? (
+                                    <select
+                                      className="orders-status-select"
+                                      value={actionStatus}
+                                      disabled={isUpdating}
+                                      onChange={(e) => onUpdateStatus(order, view, e.target.value)}
+                                      aria-label={isId ? "Ubah status pesanan" : "Change order status"}
+                                    >
+                                      {actionOptions.map((opt) => (
+                                        <option
+                                          key={opt.code || opt.value}
+                                          value={opt.code || opt.value}
+                                          disabled={opt.enabled === false}
+                                        >
+                                          {getLocalizedActionLabel(opt.code || opt.value, isId)}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  ) : (
+                                    <span
+                                      className={`orders-badge ${
+                                        actionStatus === "delivered"
+                                          ? "orders-badge--green"
+                                          : actionStatus === "cancel"
+                                            ? "orders-badge--red"
+                                            : "orders-badge--neutral"
+                                      }`}
+                                    >
+                                      <span
+                                        className={`orders-badge-dot ${
+                                          actionStatus === "delivered"
+                                            ? "is-green"
+                                            : actionStatus === "cancel"
+                                              ? "is-red"
+                                              : "is-neutral"
+                                        }`}
+                                      />
+                                      {actionLabel}
+                                    </span>
+                                  )}
+                                  {showSubIndicator && (
+                                    <span className="orders-delivery-indicator" title={deliveryLabel}>
+                                      {deliveryLabel}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                            );
+                          })()}
                           <td style={{ textAlign: "right" }}>
                             <div className="orders-row-actions">
                               <button
@@ -1220,8 +1314,9 @@ export default function Orders() {
                               <button
                                 type="button"
                                 onClick={() => onPrintInvoice(order, view)}
+                                disabled={loadingInvoiceRef === targetOrderRef}
                                 className="orders-action-btn"
-                                title={isId ? "Cetak Invoice" : "Print Invoice"}
+                                title={isId ? "Pratinjau & Cetak Invoice" : "Preview & Print Invoice"}
                               >
                                 <Printer size={15} />
                               </button>
@@ -1264,10 +1359,15 @@ export default function Orders() {
                             {formatOrderDateTime(orderDateValue, isId)}
                           </span>
                         </div>
-                        <span className={`orders-badge ${paymentStatus === "PAID" ? "orders-badge--green" : "orders-badge--orange"}`}>
-                          <span className={`orders-badge-dot ${paymentStatus === "PAID" ? "is-green" : "is-orange"}`} />
-                          {getLocalizedPaymentStatus(paymentStatus, isId)}
-                        </span>
+                        {(() => {
+                          const pStyle = getPaymentBadgeClasses(paymentStatus);
+                          return (
+                            <span className={`orders-badge ${pStyle.badge}`}>
+                              <span className={`orders-badge-dot ${pStyle.dot}`} />
+                              {getLocalizedPaymentStatus(paymentStatus, isId)}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <div className="orders-mobile-mid">
@@ -1295,16 +1395,16 @@ export default function Orders() {
                       <div className="orders-mobile-actions">
                         <button
                           type="button"
-                          onClick={() => copyInvoice(invoiceParam)}
+                          onClick={() => copyInvoice(targetOrderRef)}
                           className="orders-btn orders-btn--sm"
                           title={isId ? "Salin Invoice" : "Copy Invoice"}
                         >
-                          {copiedInvoice === invoiceParam ? (
+                          {copiedInvoice === targetOrderRef ? (
                             <Check size={13} style={{ color: "#10b981" }} />
                           ) : (
                             <Copy size={13} />
                           )}
-                          {copiedInvoice === invoiceParam
+                          {copiedInvoice === targetOrderRef
                             ? isId
                               ? "Tersalin"
                               : "Copied"
@@ -1315,11 +1415,12 @@ export default function Orders() {
                         <button
                           type="button"
                           onClick={() => onPrintInvoice(order, view)}
+                          disabled={loadingInvoiceRef === targetOrderRef}
                           className="orders-btn orders-btn--sm"
-                          title={isId ? "Cetak Invoice" : "Print Invoice"}
+                          title={isId ? "Pratinjau & Cetak Invoice" : "Preview & Print Invoice"}
                         >
                           <Printer size={13} />
-                          {isId ? "Cetak" : "Print"}
+                          {isId ? "Invoice" : "Invoice"}
                         </button>
                         <button
                           type="button"
@@ -1397,6 +1498,17 @@ export default function Orders() {
           </div>
         </section>
       )}
+
+      {invoicePreviewOrder && activeInvoiceData ? (
+        <>
+          <AccountOrderInvoiceModal
+            isOpen={Boolean(invoicePreviewOrder)}
+            onClose={() => setInvoicePreviewOrder(null)}
+            invoiceData={activeInvoiceData}
+          />
+          <AccountOrderInvoicePrint invoiceData={activeInvoiceData} />
+        </>
+      ) : null}
     </div>
   );
 }

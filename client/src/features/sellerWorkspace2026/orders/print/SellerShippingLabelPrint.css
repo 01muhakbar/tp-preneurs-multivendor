@@ -1,278 +1,558 @@
+/* ==========================================================================
+   Seller Thermal Shipping Label (100x150 mm) — Brand #034c85 | Accent #fe6f05
+   Thermal-first crisp contrast + Preview Modal + Clean @media print
+   ========================================================================== */
+
 .seller-shipping-label-root {
   display: none;
   background: #ffffff;
-  color: #111827;
-  font-family: Arial, Helvetica, sans-serif;
+  color: #0f172a;
+  font-family: "Inter", Arial, Helvetica, sans-serif;
 }
 
+.slabel-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.slabel-modal-shell {
+  width: min(560px, 100%);
+  max-height: 92vh;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.slabel-modal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: #0b1629;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  color: #f8fafc;
+}
+
+.slabel-modal-toolbar__title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.slabel-modal-toolbar__title strong {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.slabel-modal-toolbar__title span {
+  font-size: 0.76rem;
+  color: #94a3b8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.slabel-modal-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slabel-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s ease;
+}
+
+.slabel-toolbar-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.slabel-toolbar-btn--primary {
+  background: #034c85;
+  color: #ffffff;
+  border-color: #034c85;
+}
+
+.slabel-toolbar-btn--primary:hover:not(:disabled) {
+  background: #023b68;
+}
+
+.slabel-toolbar-btn--secondary {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+.slabel-toolbar-btn--secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.slabel-toolbar-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.slabel-toolbar-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+.slabel-modal-viewport {
+  flex: 1;
+  overflow: auto;
+  padding: 20px 16px;
+  background: #1e293b;
+  display: flex;
+  justify-content: center;
+}
+
+.slabel-modal-paper {
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #ffffff;
+  height: fit-content;
+}
+
+.slabel-spin {
+  animation: slabelSpin 0.8s linear infinite;
+}
+
+@keyframes slabelSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+   100 x 150 mm Thermal Label Sheet
+   ========================================================================== */
 .slabel-page {
   box-sizing: border-box;
   width: 100mm;
   min-height: 150mm;
   margin: 0 auto;
-  padding: 4mm;
-  border: 1px solid #111827;
+  padding: 0 3.5mm 3.5mm;
+  border: 1px solid #0f172a;
   background: #ffffff;
+  color: #0f172a;
+  font-family: Arial, Helvetica, sans-serif;
+  overflow-wrap: anywhere;
 }
 
 .slabel-page * {
   box-sizing: border-box;
 }
 
-.slabel-top {
+.slabel-accent-bar {
   display: grid;
-  grid-template-columns: 1.15fr 1fr .75fr;
-  gap: 3mm;
-  align-items: center;
-  border-bottom: 2px dotted #111827;
-  padding-bottom: 2mm;
+  grid-template-columns: 3fr 1fr;
+  height: 2mm;
+  margin: 0 -3.5mm 2.5mm;
 }
 
-.slabel-brand {
+.slabel-accent-bar__navy {
+  background: #034c85;
+}
+
+.slabel-accent-bar__orange {
+  background: #fe6f05;
+}
+
+/* ZONE 1: Header */
+.slabel-header {
+  display: grid;
+  grid-template-columns: 1.35fr 0.85fr;
+  gap: 2.5mm;
+  align-items: stretch;
+  padding-bottom: 2.2mm;
+  border-bottom: 1.5px solid #034c85;
+}
+
+.slabel-header__left {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1.2mm;
+  min-width: 0;
+}
+
+.slabel-brand__logo {
+  display: block;
+  max-height: 8.5mm;
+  max-width: 38mm;
+  width: auto;
+  object-fit: contain;
+}
+
+.slabel-brand__wordmark {
+  font-size: 12pt;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.slabel-brand__tp {
+  color: #034c85;
+}
+
+.slabel-brand__preneurs {
+  color: #fe6f05;
+  margin-left: 1mm;
+}
+
+.slabel-courier-line {
   display: flex;
   align-items: center;
-  gap: 2mm;
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: 1.5mm;
+  font-size: 8pt;
+  color: #0f172a;
 }
 
-.slabel-brand img {
-  width: 12mm;
-  height: 12mm;
-  object-fit: contain;
-}
-
-.slabel-brand strong,
-.slabel-courier strong {
-  display: block;
+.slabel-service-pill {
+  display: inline-block;
+  padding: 0.4mm 1.5mm;
+  border: 1px solid #034c85;
+  border-radius: 2px;
+  font-size: 6.5pt;
+  font-weight: 800;
   color: #034c85;
-  font-size: 11pt;
-  line-height: 1;
-  font-weight: 900;
 }
 
-.slabel-brand span,
-.slabel-courier span {
+.slabel-order-ref {
+  font-size: 7pt;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  gap: 1mm;
+}
+
+.slabel-order-ref code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.slabel-header__right {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2mm;
+}
+
+.slabel-priority-badge {
+  text-align: center;
+  padding: 1mm 1.5mm;
+  border-radius: 2.5px;
+  font-size: 8.5pt;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  background: #fe6f05;
+}
+
+.slabel-pickup-box {
+  border: 1.5px solid #034c85;
+  border-radius: 2.5px;
+  padding: 1mm 1.2mm;
+  text-align: center;
+  background: #f8fafc;
+}
+
+.slabel-pickup-box span {
   display: block;
-  margin-top: 1mm;
-  color: #111827;
   font-size: 5.5pt;
   font-weight: 700;
-  letter-spacing: .6pt;
+  letter-spacing: 0.05em;
+  color: #475569;
 }
 
-.slabel-service {
-  text-align: center;
-  font-size: 18pt;
-  line-height: 1;
+.slabel-pickup-box strong {
+  display: block;
+  margin-top: 0.4mm;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14pt;
+  line-height: 1.05;
   font-weight: 900;
-  text-decoration: underline;
+  color: #0f172a;
 }
 
-.slabel-courier {
-  text-align: right;
-  min-width: 0;
-}
-
-.slabel-courier img {
-  display: block;
-  max-width: 23mm;
-  max-height: 11mm;
-  margin-left: auto;
-  object-fit: contain;
-}
-
-.slabel-courier strong {
-  color: #ef4444;
-  font-size: 20pt;
-}
-
-.slabel-row {
-  border-bottom: 2px dotted #111827;
-  font-size: 9pt;
-}
-
-.slabel-row--split {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-
-.slabel-row--split > div {
-  padding: 2mm;
-  border-right: 1px solid #111827;
-}
-
-.slabel-row--split > div:last-child {
-  border-right: 0;
-}
-
-.slabel-row span {
-  font-weight: 700;
-}
-
-.slabel-row strong {
-  margin-left: 1mm;
-  font-weight: 900;
-}
-
-.slabel-barcode {
-  padding: 2mm 0 1.5mm;
-  border-bottom: 2px dotted #111827;
-  text-align: center;
-}
-
-.slabel-barcode svg {
-  display: block;
-  width: 88mm;
-  height: 22mm;
-  margin: 0 auto;
-}
-
-.slabel-barcode strong {
-  display: block;
-  margin-top: 1mm;
-  font-size: 8pt;
-}
-
-.slabel-parties {
-  display: grid;
-  grid-template-columns: 1.05fr .95fr;
-  gap: 2mm;
-  padding: 2mm 0;
-  border-bottom: 1px solid #111827;
-}
-
-.slabel-parties h3 {
-  margin: 0 0 1mm;
-  font-size: 10pt;
-  line-height: 1.15;
-}
-
-.slabel-parties p {
-  margin: 0;
-  font-size: 8pt;
-  line-height: 1.16;
-}
-
+/* ZONE 2: Sortation Route + Barcode */
 .slabel-destination {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 1mm;
-  padding: 1.5mm 0;
+  gap: 1.5mm;
+  padding: 2mm 0 1.5mm;
 }
 
 .slabel-destination strong {
-  display: block;
-  border: 1px solid #111827;
-  padding: 1mm;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 9mm;
+  border: 1.2px solid #0f172a;
+  background: #f8fafc;
+  padding: 1mm 1.5mm;
   text-align: center;
-  font-size: 14pt;
-  line-height: 1;
-}
-
-.slabel-payment {
-  display: grid;
-  grid-template-columns: 32mm 1fr;
-  border: 1px solid #111827;
   font-size: 10pt;
-  line-height: 1;
-}
-
-.slabel-payment strong,
-.slabel-payment span {
-  display: block;
-  padding: 1.5mm;
-}
-
-.slabel-payment strong {
-  border-right: 1px solid #111827;
-  text-align: center;
-  font-size: 13pt;
-}
-
-.slabel-payment span {
-  text-align: center;
-  font-style: italic;
-}
-
-.slabel-meta {
-  display: grid;
-  grid-template-columns: 1fr .78fr 18mm;
-  gap: 2mm;
-  padding: 2mm 0;
-  border-bottom: 1px solid #111827;
-}
-
-.slabel-meta p {
-  margin: 0 0 1mm;
-  font-size: 9pt;
   line-height: 1.1;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.slabel-barcode {
+  padding: 1.2mm 0 1.8mm;
+  border-bottom: 1px solid #cbd5e1;
+  text-align: center;
+}
+
+.slabel-barcode__img {
+  display: block;
+  width: 84mm;
+  height: 15mm;
+  margin: 0 auto;
+  object-fit: contain;
+}
+
+.slabel-barcode__text {
+  display: block;
+  margin-top: 1mm;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 8.5pt;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #0f172a;
+}
+
+/* ZONE 3: Parties + QR */
+.slabel-parties {
+  display: grid;
+  grid-template-columns: 1.35fr 0.95fr;
+  gap: 2.5mm;
+  padding: 2mm 0;
+  border-bottom: 1.5px solid #034c85;
+}
+
+.slabel-party {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slabel-party__eyebrow {
+  display: inline-block;
+  font-size: 6.2pt;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #034c85;
+  margin-bottom: 0.8mm;
+}
+
+.slabel-party--sender .slabel-party__eyebrow {
+  color: #475569;
+}
+
+.slabel-party--recipient h3 {
+  margin: 0 0 0.8mm;
+  font-size: 10pt;
+  line-height: 1.15;
+  font-weight: 900;
+  color: #0f172a;
+}
+
+.slabel-party--sender h4 {
+  margin: 0 0 0.8mm;
+  font-size: 8.2pt;
+  line-height: 1.15;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.slabel-party__phone {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 7.8pt;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 0.8mm;
+}
+
+.slabel-party--sender .slabel-party__phone {
+  font-size: 7pt;
+  font-weight: 600;
+}
+
+.slabel-party__address {
+  margin: 0 0 1mm;
+  font-size: 7.6pt;
+  line-height: 1.25;
+  color: #1e293b;
+}
+
+.slabel-party--sender .slabel-party__address {
+  font-size: 6.8pt;
+  color: #475569;
 }
 
 .slabel-qr {
-  display: grid;
-  place-items: center;
+  margin-top: 1mm;
+  display: flex;
+  justify-content: flex-end;
 }
 
 .slabel-qr img {
-  width: 17mm;
-  height: 17mm;
+  width: 18mm;
+  height: 18mm;
+  display: block;
+  border: 1px solid #e2e8f0;
+  padding: 0.5mm;
 }
 
+/* ZONE 4: Meta Strip */
+.slabel-meta-strip {
+  margin: 2mm 0;
+  padding: 1.6mm 2mm;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 2px;
+}
+
+.slabel-meta-strip__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2mm;
+  font-size: 7.2pt;
+  color: #0f172a;
+}
+
+.slabel-meta-strip__note {
+  margin-top: 1mm;
+  font-size: 6.8pt;
+  font-style: italic;
+  color: #475569;
+}
+
+.slabel-meta-strip__note.is-cod {
+  color: #c2410c;
+  font-weight: 700;
+  font-style: normal;
+}
+
+/* ZONE 5: Compact Product Table */
 .slabel-items {
   width: 100%;
   border-collapse: collapse;
-  margin-top: 2mm;
+  margin-top: 1.5mm;
+  table-layout: fixed;
+}
+
+.slabel-items thead tr {
+  background: #034c85;
+  color: #ffffff;
 }
 
 .slabel-items th,
 .slabel-items td {
-  border-bottom: 1px dotted #111827;
-  padding: 1mm;
-  font-size: 7.5pt;
-  line-height: 1.05;
+  padding: 1.2mm 1mm;
+  font-size: 7pt;
+  line-height: 1.15;
   text-align: left;
   vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
-.slabel-items th {
-  font-weight: 900;
+.slabel-items td {
+  border-bottom: 1px solid #e2e8f0;
+  color: #0f172a;
 }
 
-.slabel-items th:first-child,
-.slabel-items td:first-child,
-.slabel-items th:last-child,
-.slabel-items td:last-child {
-  width: 7mm;
+.slabel-items .col-num {
+  width: 5.5mm;
   text-align: center;
+}
+
+.slabel-items .col-name {
+  font-weight: 700;
+}
+
+.slabel-items .col-sku {
+  width: 26mm;
+}
+
+.slabel-items .col-sku code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 6.6pt;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.slabel-items .col-qty {
+  width: 8mm;
+  text-align: right;
+  font-weight: 800;
 }
 
 .slabel-note {
   margin: 1.5mm 0 0;
-  font-size: 7pt;
-  line-height: 1.15;
+  font-size: 6.4pt;
+  color: #64748b;
+  font-style: italic;
 }
 
 @media print {
-  body > :not(.seller-shipping-label-root) {
+  body.tp-printing-shipping-label > :not(.seller-shipping-label-root) {
     display: none !important;
   }
 
-  body {
+  .no-print {
+    display: none !important;
+  }
+
+  body.tp-printing-shipping-label {
     margin: 0;
     padding: 0;
     background: #ffffff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
-  @page {
-    size: 100mm 150mm;
-    margin: 0;
+  body.tp-printing-shipping-label .seller-shipping-label-root {
+    display: block !important;
   }
 
-  .seller-shipping-label-root {
-    display: block;
-  }
-
-  .slabel-page {
+  body.tp-printing-shipping-label .slabel-page {
     width: 100mm;
     min-height: 150mm;
     margin: 0;

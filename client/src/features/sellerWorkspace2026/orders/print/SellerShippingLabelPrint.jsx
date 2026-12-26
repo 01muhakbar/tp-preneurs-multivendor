@@ -1,63 +1,339 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import JsBarcode from "jsbarcode";
-import QRCode from "qrcode";
+import { Download, Loader2, Printer, X } from "lucide-react";
+import toast from "react-hot-toast";
 import useStoreBranding from "../../../../hooks/useStoreBranding.js";
 import { getWorkspaceLogoUrl } from "../../../../lib/branding.js";
+import {
+  buildShippingLabelViewModel,
+  downloadSellerShippingLabelPdf,
+  generateShippingBarcodeDataUrl,
+  generateShippingQrDataUrl,
+} from "./sellerShippingLabelPdf.js";
 import "./SellerShippingLabelPrint.css";
 
-const text = (value, fallback = "") => {
-  const normalized = String(value ?? "").trim();
-  return normalized || fallback;
-};
+function ShippingLabelSheet({ vm, logoSrc, barcodeUrl, qrDataUrl, isIndo }) {
+  const [logoFailed, setLogoFailed] = useState(false);
 
-const formatDate = (value) => {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(date);
-};
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoSrc]);
 
-const clip = (value, max = 90) => {
-  const normalized = text(value);
-  return normalized.length > max ? `${normalized.slice(0, max - 3)}...` : normalized;
-};
+  if (!vm) return null;
 
-function PlatformLogo({ logoSrc, name }) {
   return (
-    <div className="slabel-brand">
-      <img src={logoSrc} alt={name} />
-      <div>
-        <strong>TP PRENEURS</strong>
-        <span>RUANG KERJA PENJUAL</span>
+    <section className="slabel-page">
+      {/* Top Brand Accent Bar */}
+      <div className="slabel-accent-bar" aria-hidden="true">
+        <span className="slabel-accent-bar__navy" />
+        <span className="slabel-accent-bar__orange" />
       </div>
-    </div>
+
+      {/* ZONE 1: Brand + Courier (left) | Priority Badge + Giant Pickup Code (right) */}
+      <header className="slabel-header">
+        <div className="slabel-header__left">
+          <div className="slabel-brand">
+            {logoSrc && !logoFailed ? (
+              <img
+                src={logoSrc}
+                alt="TP PRENEURS"
+                className="slabel-brand__logo"
+                onError={() => setLogoFailed(true)}
+              />
+            ) : (
+              <div className="slabel-brand__wordmark">
+                <span className="slabel-brand__tp">TP</span>
+                <span className="slabel-brand__preneurs">PRENEURS</span>
+              </div>
+            )}
+          </div>
+          <div className="slabel-courier-line">
+            <strong>{vm.courierName.toUpperCase()}</strong>
+            <span className="slabel-service-pill">{vm.serviceLabel}</span>
+          </div>
+          <div className="slabel-order-ref">
+            <span>{isIndo ? "No. Pesanan:" : "Order No:"}</span>
+            <code>{vm.orderNo}</code>
+          </div>
+        </div>
+
+        <div className="slabel-header__right">
+          <div className={`slabel-priority-badge ${vm.isCod ? "is-cod" : "is-cashless"}`}>
+            {vm.cashBadge}
+          </div>
+          <div className="slabel-pickup-box">
+            <span>{isIndo ? "KODE PENGAMBILAN" : "PICKUP CODE"}</span>
+            <strong>{vm.pickupCode}</strong>
+          </div>
+        </div>
+      </header>
+
+      {/* ZONE 2: Sortation Route + Crisp Short Barcode */}
+      <div className="slabel-destination">
+        <strong>{vm.city}</strong>
+        <strong>{vm.routeDistrictLine}</strong>
+      </div>
+
+      <div className="slabel-barcode">
+        {barcodeUrl ? (
+          <img src={barcodeUrl} alt={vm.barcodeValue} className="slabel-barcode__img" />
+        ) : (
+          <div className="slabel-barcode__fallback">{vm.barcodeValue}</div>
+        )}
+        <code className="slabel-barcode__text">{vm.barcodeValue}</code>
+      </div>
+
+      {/* ZONE 3: Recipient (dominant) | Sender + QR */}
+      <div className="slabel-parties">
+        <div className="slabel-party slabel-party--recipient">
+          <span className="slabel-party__eyebrow">{isIndo ? "PENERIMA" : "RECIPIENT"}</span>
+          <h3>{vm.recipient.name}</h3>
+          <code className="slabel-party__phone">{vm.recipient.phone}</code>
+          <p className="slabel-party__address">{vm.recipient.address}</p>
+        </div>
+
+        <div className="slabel-party slabel-party--sender">
+          <span className="slabel-party__eyebrow">{isIndo ? "PENGIRIM" : "SENDER"}</span>
+          <h4>{vm.sender.name}</h4>
+          <p className="slabel-party__address">{vm.sender.address}</p>
+          <code className="slabel-party__phone">{vm.sender.phone}</code>
+          <div className="slabel-qr">
+            {qrDataUrl ? <img src={qrDataUrl} alt="QR Verification" /> : null}
+          </div>
+        </div>
+      </div>
+
+      {/* ZONE 4: Compact Meta Strip (Weight | Ship-By SLA | Qty + Cashless/COD Note) */}
+      <div className="slabel-meta-strip">
+        <div className="slabel-meta-strip__row">
+          <span>
+            <b>{isIndo ? "Berat:" : "Weight:"}</b> {vm.weightLabel}
+          </span>
+          <span>
+            <b>{isIndo ? "Batas Kirim:" : "Ship By:"}</b> {vm.deadlineLabel}
+          </span>
+          <span>
+            <b>Qty:</b> {vm.totalQty}
+          </span>
+        </div>
+        <div className={`slabel-meta-strip__note ${vm.isCod ? "is-cod" : ""}`}>
+          {vm.cashNote}
+        </div>
+      </div>
+
+      {/* ZONE 5: Compact Product Table (Monospace SKU, Conditional Variasi) */}
+      <table className="slabel-items">
+        <thead>
+          <tr>
+            <th className="col-num">#</th>
+            <th>{isIndo ? "Nama Produk" : "Product"}</th>
+            <th className="col-sku">SKU</th>
+            {vm.showVariantCol ? <th>{isIndo ? "Variasi" : "Variant"}</th> : null}
+            <th className="col-qty">Qty</th>
+          </tr>
+        </thead>
+        <tbody>
+          {vm.items.map((item) => (
+            <tr key={item.index}>
+              <td className="col-num">{item.index}</td>
+              <td className="col-name">{item.name}</td>
+              <td className="col-sku">
+                <code>{item.sku}</code>
+              </td>
+              {vm.showVariantCol ? <td className="col-var">{item.variant}</td> : null}
+              <td className="col-qty">{item.qty}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {vm.hasNonPhysicalItems ? (
+        <p className="slabel-note">
+          {isIndo
+            ? "*Label ini hanya memuat item fisik dari pesanan."
+            : "*This shipping label lists physical items only."}
+        </p>
+      ) : null}
+    </section>
   );
 }
 
-function CourierLogo({ courier }) {
-  return (
-    <div className="slabel-courier">
-      {courier?.logoUrl ? <img src={courier.logoUrl} alt={courier.name} /> : null}
-      <strong>{text(courier?.logoText, "TP")}</strong>
-      <span>{text(courier?.name, "Courier")}</span>
-    </div>
+export function SellerShippingLabelModal({ isOpen, onClose, label, isIndo = true }) {
+  const { branding } = useStoreBranding({ enabled: Boolean(isOpen && label) });
+  const logoSrc = useMemo(
+    () => getWorkspaceLogoUrl("seller", branding?.sellerLogoUrl || branding?.headerLogoUrl),
+    [branding?.sellerLogoUrl, branding?.headerLogoUrl]
   );
-}
-
-export default function SellerShippingLabelPrint({ label, printToken, onReady }) {
-  const barcodeRef = useRef(null);
-  const readyTokenRef = useRef(null);
+  const vm = useMemo(() => buildShippingLabelViewModel(label, isIndo), [label, isIndo]);
+  const [barcodeUrl, setBarcodeUrl] = useState("");
   const [qrDataUrl, setQrDataUrl] = useState("");
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !vm) return;
+    let active = true;
+    try {
+      setBarcodeUrl(generateShippingBarcodeDataUrl(vm.barcodeValue));
+    } catch {
+      setBarcodeUrl("");
+    }
+    generateShippingQrDataUrl(vm.qrValue)
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl("");
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, vm]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    document.body.classList.add("tp-printing-shipping-label");
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.classList.remove("tp-printing-shipping-label");
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen || !vm) return null;
+
+  const isAssetsReady = Boolean(barcodeUrl && qrDataUrl);
+
+  const handleDownloadPdf = async () => {
+    if (isDownloading || !isAssetsReady) return;
+    try {
+      setIsDownloading(true);
+      await downloadSellerShippingLabelPdf(label, { logoUrl: logoSrc, isIndo });
+      toast.success(
+        isIndo
+          ? "PDF Label Pengiriman (100×150 mm) berhasil diunduh."
+          : "Thermal Shipping Label PDF (100×150 mm) downloaded."
+      );
+    } catch (err) {
+      toast.error(
+        err?.message ||
+          (isIndo ? "Gagal mengunduh PDF label pengiriman." : "Failed to download shipping label PDF.")
+      );
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const handlePrint = () => {
+    if (!isAssetsReady) return;
+    window.print();
+  };
+
+  const content = (
+    <>
+      <div
+        className="slabel-modal-backdrop no-print"
+        role="dialog"
+        aria-modal="true"
+        aria-label={isIndo ? "Pratinjau Label Pengiriman" : "Shipping Label Preview"}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose?.();
+        }}
+      >
+        <div className="slabel-modal-shell">
+          <div className="slabel-modal-toolbar">
+            <div className="slabel-modal-toolbar__title">
+              <strong>
+                {isIndo ? "Label Pengiriman (100×150 mm)" : "Shipping Label (100×150 mm)"}
+              </strong>
+              <span>
+                #{vm.orderNo} • {vm.pickupCode}
+              </span>
+            </div>
+
+            <div className="slabel-modal-toolbar__actions">
+              <button
+                type="button"
+                className="slabel-toolbar-btn slabel-toolbar-btn--primary"
+                onClick={handleDownloadPdf}
+                disabled={isDownloading || !isAssetsReady}
+              >
+                {isDownloading ? <Loader2 size={15} className="slabel-spin" /> : <Download size={15} />}
+                <span>
+                  {isDownloading
+                    ? isIndo
+                      ? "Membuat PDF..."
+                      : "Generating..."
+                    : isIndo
+                      ? "Unduh PDF (100×150)"
+                      : "Download PDF (100×150)"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="slabel-toolbar-btn slabel-toolbar-btn--secondary"
+                onClick={handlePrint}
+                disabled={!isAssetsReady}
+              >
+                <Printer size={15} />
+                <span>{isIndo ? "Cetak Thermal" : "Print Thermal"}</span>
+              </button>
+
+              <button
+                type="button"
+                className="slabel-toolbar-close"
+                onClick={onClose}
+                aria-label={isIndo ? "Tutup" : "Close"}
+              >
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+
+          <div className="slabel-modal-viewport">
+            <div className="slabel-modal-paper">
+              <ShippingLabelSheet
+                vm={vm}
+                logoSrc={logoSrc}
+                barcodeUrl={barcodeUrl}
+                qrDataUrl={qrDataUrl}
+                isIndo={isIndo}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Dedicated clean print portal mounted ONLY while modal is open */}
+      <div className="seller-shipping-label-root" aria-hidden="true">
+        <ShippingLabelSheet
+          vm={vm}
+          logoSrc={logoSrc}
+          barcodeUrl={barcodeUrl}
+          qrDataUrl={qrDataUrl}
+          isIndo={isIndo}
+        />
+      </div>
+    </>
+  );
+
+  return createPortal(content, document.body);
+}
+
+// Backward-compatible default export
+export default function SellerShippingLabelPrint({ label, printToken, onReady, isIndo = true }) {
+  const readyTokenRef = useRef(null);
   const { branding } = useStoreBranding({ enabled: Boolean(label) });
   const logoSrc = useMemo(
-    () => getWorkspaceLogoUrl("seller", branding?.sellerLogoUrl),
-    [branding?.sellerLogoUrl]
+    () => getWorkspaceLogoUrl("seller", branding?.sellerLogoUrl || branding?.headerLogoUrl),
+    [branding?.sellerLogoUrl, branding?.headerLogoUrl]
   );
+  const vm = useMemo(() => buildShippingLabelViewModel(label, isIndo), [label, isIndo]);
+  const [barcodeUrl, setBarcodeUrl] = useState("");
+  const [qrDataUrl, setQrDataUrl] = useState("");
 
   useEffect(() => {
     readyTokenRef.current = null;
@@ -65,147 +341,44 @@ export default function SellerShippingLabelPrint({ label, printToken, onReady })
   }, [printToken]);
 
   useEffect(() => {
-    if (!label || !barcodeRef.current) return;
-
+    if (!vm) return;
+    let active = true;
     try {
-      JsBarcode(barcodeRef.current, text(label.shipment?.barcodeValue, label.order?.suborderNumber), {
-        format: "CODE128",
-        displayValue: false,
-        margin: 0,
-        height: 76,
-        width: 2,
-      });
+      setBarcodeUrl(generateShippingBarcodeDataUrl(vm.barcodeValue));
     } catch {
-      barcodeRef.current.textContent = "";
+      setBarcodeUrl("");
     }
-
-    let cancelled = false;
-    QRCode.toDataURL(text(label.shipment?.qrValue, label.order?.suborderNumber), {
-      margin: 0,
-      width: 116,
-      errorCorrectionLevel: "M",
-    })
+    generateShippingQrDataUrl(vm.qrValue)
       .then((url) => {
-        if (!cancelled) setQrDataUrl(url);
+        if (active) setQrDataUrl(url);
       })
       .catch(() => {
-        if (!cancelled) setQrDataUrl("");
+        if (active) setQrDataUrl("");
       });
-
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [label, printToken]);
+  }, [vm, printToken]);
 
   useEffect(() => {
-    if (!label || !printToken || readyTokenRef.current === printToken) return;
-    if (!barcodeRef.current) return;
-    if (!qrDataUrl) return;
+    if (!vm || !printToken || readyTokenRef.current === printToken) return;
+    if (!barcodeUrl || !qrDataUrl) return;
     readyTokenRef.current = printToken;
     onReady?.();
-  }, [label, onReady, printToken, qrDataUrl]);
+  }, [vm, printToken, barcodeUrl, qrDataUrl, onReady]);
 
-  if (!label) return null;
+  if (!vm) return null;
 
-  const destinationCity = text(label.recipient?.city, "KOTA TUJUAN").toUpperCase();
-  const destinationDistrict = text(label.recipient?.district, "KECAMATAN").toUpperCase();
-  const serviceLabel = text(label.serviceLabel, "STANDARD").toUpperCase();
-  const cashLabel = label.order?.cod ? "COD" : "CASHLESS";
-
-  const content = (
+  return createPortal(
     <div className="seller-shipping-label-root" aria-hidden="true">
-      <section className="slabel-page">
-        <header className="slabel-top">
-          <PlatformLogo logoSrc={logoSrc} name={label.platform?.name || "TP PRENEURS"} />
-          <div className="slabel-service">{serviceLabel}</div>
-          <CourierLogo courier={label.courier} />
-        </header>
-
-        <div className="slabel-row slabel-row--split">
-          <div>
-            <span>No. Pesanan:</span>
-            <strong>{text(label.order?.orderNumber, "-")}</strong>
-          </div>
-          <div>
-            <span>Kode Pengambilan:</span>
-            <strong>{text(label.shipment?.pickupCode, "-")}</strong>
-          </div>
-        </div>
-
-        <div className="slabel-barcode">
-          <svg ref={barcodeRef} />
-          <strong>{text(label.shipment?.barcodeValue, label.order?.suborderNumber)}</strong>
-        </div>
-
-        <div className="slabel-parties">
-          <div>
-            <h3>Penerima: {clip(label.recipient?.name, 32)}</h3>
-            <p>{clip(label.recipient?.address, 168)}</p>
-            <p>{text(label.recipient?.phone)}</p>
-          </div>
-          <div>
-            <h3>Pengirim: {clip(label.sender?.name, 34)}</h3>
-            <p>{clip(label.sender?.address, 138)}</p>
-            <p>{text(label.sender?.phone)}</p>
-          </div>
-        </div>
-
-        <div className="slabel-destination">
-          <strong>{destinationCity}</strong>
-          <strong>{destinationDistrict}</strong>
-        </div>
-
-        <div className="slabel-payment">
-          <strong>{cashLabel}</strong>
-          <span>Penjual tidak perlu bayar ongkir ke Kurir</span>
-        </div>
-
-        <div className="slabel-meta">
-          <div>
-            <p><b>Berat:</b> {text(label.package?.weightLabel, "-")}</p>
-            <p><b>Batas Kirim:</b> {formatDate(label.shipment?.estimatedDelivery)}</p>
-            <p><b>No. Pesanan:</b> {text(label.order?.orderNumber, "-")}</p>
-          </div>
-          <div>
-            <p><b>COD Cek Dulu:</b> Tidak</p>
-            <p><b>COD:</b> {label.order?.cod ? "Ya" : "Tidak"}</p>
-          </div>
-          <div className="slabel-qr">
-            {qrDataUrl ? <img src={qrDataUrl} alt="" /> : null}
-          </div>
-        </div>
-
-        <table className="slabel-items">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Nama Produk</th>
-              <th>SKU</th>
-              <th>Variasi</th>
-              <th>Qty</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(label.items || []).slice(0, 6).map((item, index) => (
-              <tr key={item.id || index}>
-                <td>{index + 1}</td>
-                <td>{clip(item.productName, 72)}</td>
-                <td>{clip(item.sku || "-", 24)}</td>
-                <td>{clip(item.variantLabel || "-", 24)}</td>
-                <td>{item.qty}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-
-        {label.meta?.hasNonPhysicalItems ? (
-          <p className="slabel-note">
-            Catatan: label ini hanya mencetak item Physical dari subpesanan ini.
-          </p>
-        ) : null}
-      </section>
-    </div>
+      <ShippingLabelSheet
+        vm={vm}
+        logoSrc={logoSrc}
+        barcodeUrl={barcodeUrl}
+        qrDataUrl={qrDataUrl}
+        isIndo={isIndo}
+      />
+    </div>,
+    document.body
   );
-
-  return createPortal(content, document.body);
 }

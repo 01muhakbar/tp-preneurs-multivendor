@@ -1,9 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import SellerSuborderDetail2026PageView from "./SellerSuborderDetail2026PageView.jsx";
-import SellerShippingLabelPrint from "../../../features/sellerWorkspace2026/orders/print/SellerShippingLabelPrint.jsx";
+import { SellerShippingLabelModal } from "../../../features/sellerWorkspace2026/orders/print/SellerShippingLabelPrint.jsx";
+import AccountOrderInvoicePrint, {
+  AccountOrderInvoiceModal,
+} from "../../account/invoice/AccountOrderInvoicePrint.jsx";
+import { buildAccountOrderInvoiceModel } from "../../account/invoice/accountOrderInvoiceAdapter.js";
+import useStoreBranding from "../../../hooks/useStoreBranding.js";
+import { resolveAssetUrl } from "../../../lib/assetUrl.js";
 import {
   getSellerSuborderShippingLabel,
   respondSellerSuborderReturn,
@@ -87,8 +93,10 @@ export default function Seller2026LiveSuborderDetailPage() {
   const canFulfill = can("ORDER_FULFILLMENT_UPDATE");
   const [notice, setNotice] = useState(null);
   const [shippingLabel, setShippingLabel] = useState(null);
-  const [shippingLabelPrintToken, setShippingLabelPrintToken] = useState(null);
+  const [isShippingLabelOpen, setIsShippingLabelOpen] = useState(false);
+  const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
   const [printingLabelId, setPrintingLabelId] = useState(null);
+  const { branding } = useStoreBranding({ enabled: Boolean(isInvoiceModalOpen || isShippingLabelOpen) });
   const [fulfillmentDraft, setFulfillmentDraft] = useState({
     trackingNumber: "",
     shippingProvider: "",
@@ -141,15 +149,71 @@ export default function Seller2026LiveSuborderDetailPage() {
     }
   }, [orderDetail2026?.reference, suborderId, workspaceRoutes, navigate]);
 
-  useEffect(() => {
-    if (!shippingLabel) return undefined;
-    const clearPrintedLabel = () => {
-      setShippingLabel(null);
-      setShippingLabelPrintToken(null);
-    };
-    window.addEventListener("afterprint", clearPrintedLabel);
-    return () => window.removeEventListener("afterprint", clearPrintedLabel);
-  }, [shippingLabel]);
+  const sellerInvoiceData = useMemo(() => {
+    if (!orderDetail2026 || !detailQuery.data) return null;
+    const rawDetail = detailQuery.data;
+    const sub = rawDetail.suborder || rawDetail;
+    const parent = rawDetail.order || {};
+    const storeName = sellerContext?.store?.name || sub?.store?.name || "TP PRENEURS";
+    const items = Array.isArray(orderDetail2026.items)
+      ? orderDetail2026.items.map((it) => ({
+          id: it.id,
+          productId: it.productId,
+          productName: it.name || it.productName,
+          variantLabel: it.variant || it.variantLabel || "",
+          qty: Number(it.qty || it.quantity || 1),
+          price: Number(it.unitPrice ?? it.price ?? 0),
+          lineTotal: Number(it.lineTotal ?? it.totalPrice ?? 0),
+        }))
+      : [];
+    const headerLogo = branding?.headerLogoUrl
+      ? resolveAssetUrl(branding.headerLogoUrl)
+      : branding?.sellerLogoUrl
+        ? resolveAssetUrl(branding.sellerLogoUrl)
+        : "";
+    return buildAccountOrderInvoiceModel({
+      order: {
+        id: orderDetail2026.orderId || parent.id || orderDetail2026.id,
+        invoiceNo: orderDetail2026.reference || parent.invoiceNo || sub.suborderNumber,
+        status: orderDetail2026.fulfillmentStatus || parent.status || "pending",
+        paymentStatus: orderDetail2026.paymentStatus || sub.paymentStatus || parent.paymentStatus || "UNPAID",
+        paymentMethod: orderDetail2026.paymentMethod || sub.paymentMethod || parent.paymentMethod,
+        paymentMethodLabel: orderDetail2026.paymentMethodLabel || sub.paymentMethodLabel,
+        gatewayTransactionRef:
+          sub?.collection?.ipaymuDirectInstruction?.transactionId ||
+          rawDetail?.collection?.ipaymuDirectInstruction?.transactionId ||
+          null,
+        createdAt: orderDetail2026.createdAt || parent.createdAt,
+        updatedAt: sub?.updatedAt || parent.updatedAt,
+        paidAt: sub?.payment?.paidAt || null,
+        customerName: orderDetail2026.customer?.name || parent.customerName,
+        customerEmail: orderDetail2026.customer?.email || parent.customerEmail,
+        customerPhone: orderDetail2026.customer?.phone || parent.customerPhone,
+        customerAddress: orderDetail2026.customer?.address || parent.customerAddress,
+        subtotalAmount: Number(orderDetail2026.subtotalAmount ?? sub.subtotalAmount ?? 0),
+        shippingAmount: Number(orderDetail2026.shippingAmount ?? sub.shippingAmount ?? 0),
+        serviceFeeAmount: Number(orderDetail2026.serviceFeeAmount ?? sub.serviceFeeAmount ?? 0),
+        discountAmount: Number(orderDetail2026.discountAmount ?? 0),
+        totalAmount: Number(orderDetail2026.totalAmount ?? sub.totalAmount ?? 0),
+        courierCode: orderDetail2026.shipping?.courier || "",
+        courierService: orderDetail2026.shipping?.service || "",
+        trackingNumber: orderDetail2026.shipping?.trackingNumber || "",
+        note: orderDetail2026.customerNote || parent.customerNotes || "",
+        groups: [
+          {
+            storeName,
+            subtotalAmount: Number(orderDetail2026.subtotalAmount ?? sub.subtotalAmount ?? 0),
+            shippingAmount: Number(orderDetail2026.shippingAmount ?? sub.shippingAmount ?? 0),
+            totalAmount: Number(orderDetail2026.totalAmount ?? sub.totalAmount ?? 0),
+            items,
+          },
+        ],
+        items,
+      },
+      isIndo,
+      brandLogoUrl: headerLogo,
+    });
+  }, [orderDetail2026, detailQuery.data, sellerContext?.store?.name, branding, isIndo]);
 
   const handleBack = () => {
     navigate(workspaceRoutes.orders());
@@ -188,7 +252,7 @@ export default function Seller2026LiveSuborderDetailPage() {
       }
       setNotice(null);
       setShippingLabel(label);
-      setShippingLabelPrintToken(`${suborderId}-${Date.now()}`);
+      setIsShippingLabelOpen(true);
     } catch (err) {
       setNotice({
         type: "error",
@@ -357,6 +421,7 @@ export default function Seller2026LiveSuborderDetailPage() {
         onCopyText={handleCopyText}
         onBack={handleBack}
         onPrintLabel={handlePrintLabel}
+        onOpenInvoice={() => setIsInvoiceModalOpen(true)}
         isPrintingLabel={Boolean(printingLabelId)}
         onMessageBuyer={handleMessageBuyer}
         onFulfillmentDraftChange={handleFulfillmentDraftChange}
@@ -380,13 +445,25 @@ export default function Seller2026LiveSuborderDetailPage() {
         onInternalNoteChange={setInternalNoteDraft}
         onSaveInternalNote={handleSaveInternalNote}
       />
-      <SellerShippingLabelPrint
-        label={shippingLabel}
-        printToken={shippingLabelPrintToken}
-        onReady={() => {
-          window.setTimeout(() => window.print(), 50);
+      <SellerShippingLabelModal
+        isOpen={isShippingLabelOpen}
+        onClose={() => {
+          setIsShippingLabelOpen(false);
+          setShippingLabel(null);
         }}
+        label={shippingLabel}
+        isIndo={isIndo}
       />
+      {isInvoiceModalOpen && sellerInvoiceData ? (
+        <>
+          <AccountOrderInvoiceModal
+            isOpen={isInvoiceModalOpen}
+            onClose={() => setIsInvoiceModalOpen(false)}
+            invoiceData={sellerInvoiceData}
+          />
+          <AccountOrderInvoicePrint invoiceData={sellerInvoiceData} />
+        </>
+      ) : null}
     </>
   );
 }

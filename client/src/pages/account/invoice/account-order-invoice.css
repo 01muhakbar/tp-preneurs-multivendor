@@ -29,11 +29,11 @@
     color: #0f1b33 !important;
   }
 
-  body > :not(.tp-invoice-root) {
+  body:not(.tp-printing-shipping-label) > :not(.tp-invoice-root) {
     display: none !important;
   }
 
-  .tp-invoice-root {
+  body:not(.tp-printing-shipping-label) .tp-invoice-root {
     display: block !important;
     width: 100%;
     margin: 0;

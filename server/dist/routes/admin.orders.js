@@ -23,8 +23,9 @@ import { listAdminShippingReconciliationReport } from "../services/shippingRecon
 import { resolveDuitkuPaymentMethodDisplay } from "../services/duitku/duitkuPaymentMethodDisplay.service.js";
 import { buildWithdrawalEligibilityMeta, summarizeWithdrawalEligibility, } from "../services/withdrawals/withdrawalEligibility.service.js";
 import { assertAdminOrderDeletionAllowed, deleteOrderCascade, } from "../services/orderDeletion.service.js";
-import { DuitkuCallbackInbox, OrderCollectionClaim, OrderPaymentAttempt, } from "../models/index.js";
+import { DuitkuCallbackInbox, IpaymuCallbackInbox, OrderCollectionClaim, OrderPaymentAttempt, OrderPaymentAttemptEvent, } from "../models/index.js";
 import { buildPaymentCollectionDto } from "../services/payments/paymentCollectionDto.service.js";
+import { parseIpaymuDirectInstruction, resolveIpaymuPaymentMethodDisplay, } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
 import sequelize from "../config/database.js";
 const router = Router();
 const asSingle = (v) => (Array.isArray(v) ? v[0] : v);
@@ -262,6 +263,10 @@ const buildAdminContractForOrder = async (input) => {
 };
 const methodLabelFallback = (method) => {
     const normalized = String(method || "").trim().toUpperCase();
+    if (normalized === "IPAYMU")
+        return "iPaymu";
+    if (normalized === "PLATFORM_DIRECT")
+        return "Platform Direct Pay";
     if (normalized === "DUITKU")
         return "Duitku POP";
     if (normalized === "QRIS")
@@ -270,39 +275,155 @@ const methodLabelFallback = (method) => {
         return "COD";
     return String(method || "").trim() || "Static QRIS";
 };
-const resolveAdminPaymentMethodLabel = (method, paymentCode) => resolveDuitkuPaymentMethodDisplay({
-    paymentMethod: method,
-    paymentCode,
-    fallback: methodLabelFallback(method),
-}) || methodLabelFallback(method);
-const loadLatestDuitkuPaymentCodes = async (orderIds) => {
+const resolveAdminPaymentMethodLabel = (method, paymentCode, resolvedLabel) => {
+    const preResolved = String(resolvedLabel || "").trim();
+    if (preResolved)
+        return preResolved;
+    const normalized = String(method || "").trim().toUpperCase();
+    if (normalized === "IPAYMU") {
+        return (resolveIpaymuPaymentMethodDisplay({
+            paymentCode: paymentCode ? String(paymentCode) : null,
+            fallback: "iPaymu",
+        }) || "iPaymu");
+    }
+    if (normalized === "PLATFORM_DIRECT") {
+        return "Platform Direct Pay";
+    }
+    return (resolveDuitkuPaymentMethodDisplay({
+        paymentMethod: method,
+        paymentCode,
+        fallback: methodLabelFallback(method),
+    }) || methodLabelFallback(method));
+};
+const loadLatestOrderPaymentDisplayMeta = async (orderIds) => {
     const normalizedIds = Array.from(new Set(orderIds.filter((id) => Number.isFinite(id) && id > 0)));
-    const paymentCodeByOrderId = new Map();
+    const metaByOrderId = new Map();
     if (normalizedIds.length === 0)
-        return paymentCodeByOrderId;
+        return metaByOrderId;
     const placeholders = normalizedIds.map(() => "?").join(",");
-    const rows = (await sequelize.query(`
+    // 1. Latest payment attempt + events (works for DUITKU, IPAYMU, PLATFORM_DIRECT)
+    const eventRows = (await sequelize.query(`
       SELECT
         opa.order_id AS orderId,
+        opa.provider AS provider,
+        opa.provider_last_message AS providerLastMessage,
         opae.payment_code AS paymentCode
-      FROM order_payment_attempt_events opae
-      INNER JOIN order_payment_attempts opa ON opa.id = opae.payment_attempt_id
+      FROM order_payment_attempts opa
+      LEFT JOIN order_payment_attempt_events opae ON opae.payment_attempt_id = opa.id
       WHERE opa.order_id IN (${placeholders})
-        AND opae.payment_code IS NOT NULL
-        AND opae.payment_code <> ''
-      ORDER BY opa.order_id ASC, opae.last_received_at DESC, opae.updated_at DESC, opae.id DESC
+      ORDER BY opa.order_id ASC, opa.updated_at DESC, opa.id DESC, opae.last_received_at DESC, opae.id DESC
     `, {
         replacements: normalizedIds,
         type: QueryTypes.SELECT,
     }));
-    for (const row of rows) {
+    // 2. Latest iPaymu callback channel info (viaRaw / channelRaw)
+    let ipaymuCbRows = [];
+    try {
+        ipaymuCbRows = (await sequelize.query(`
+        SELECT
+          opa.order_id AS orderId,
+          icb.via_raw AS viaRaw,
+          icb.channel_raw AS channelRaw
+        FROM ipaymu_callback_inbox icb
+        INNER JOIN order_payment_attempts opa
+          ON opa.id = COALESCE(icb.resolved_payment_attempt_id, icb.payment_attempt_id)
+        WHERE opa.order_id IN (${placeholders})
+        ORDER BY opa.order_id ASC, icb.last_received_at DESC, icb.id DESC
+      `, {
+            replacements: normalizedIds,
+            type: QueryTypes.SELECT,
+        }));
+    }
+    catch {
+        ipaymuCbRows = [];
+    }
+    // 3. Suborder payment qrPayload (contains ipaymuDirectInstruction channelLabel/via/channel)
+    const suborderPayments = await Payment.findAll({
+        attributes: ["id", "qrPayload", "paymentChannel", "updatedAt"],
+        include: [
+            {
+                model: Suborder,
+                as: "suborder",
+                attributes: ["orderId"],
+                where: { orderId: { [Op.in]: normalizedIds } },
+                required: true,
+            },
+        ],
+        order: [["updatedAt", "DESC"], ["id", "DESC"]],
+    });
+    const ipaymuInstructionByOrderId = new Map();
+    for (const paymentRow of suborderPayments) {
+        const orderId = Number(getAttr(paymentRow?.suborder, "orderId") || 0);
+        if (!orderId || ipaymuInstructionByOrderId.has(orderId))
+            continue;
+        const parsed = parseIpaymuDirectInstruction(getAttr(paymentRow, "qrPayload"));
+        if (parsed)
+            ipaymuInstructionByOrderId.set(orderId, parsed);
+    }
+    const ipaymuCbByOrderId = new Map();
+    for (const row of ipaymuCbRows) {
         const orderId = Number(row?.orderId || 0);
-        if (!Number.isFinite(orderId) || orderId <= 0 || paymentCodeByOrderId.has(orderId)) {
+        if (!orderId || ipaymuCbByOrderId.has(orderId))
+            continue;
+        ipaymuCbByOrderId.set(orderId, {
+            via: String(row?.viaRaw || "").trim() || null,
+            channel: String(row?.channelRaw || "").trim() || null,
+        });
+    }
+    for (const row of eventRows) {
+        const orderId = Number(row?.orderId || 0);
+        if (!Number.isFinite(orderId) || orderId <= 0 || metaByOrderId.has(orderId)) {
             continue;
         }
-        paymentCodeByOrderId.set(orderId, String(row?.paymentCode || "").trim() || null);
+        const provider = String(row?.provider || "").trim().toUpperCase();
+        const rawCode = String(row?.paymentCode || "").trim() || null;
+        const instruction = ipaymuInstructionByOrderId.get(orderId) || null;
+        const cb = ipaymuCbByOrderId.get(orderId) || null;
+        if (provider === "IPAYMU") {
+            const paymentCode = rawCode ||
+                (cb?.via && cb?.channel ? `${cb.via}:${cb.channel}` : cb?.channel) ||
+                (instruction?.via && instruction?.channel ? `${instruction.via}:${instruction.channel}` : null);
+            const label = resolveIpaymuPaymentMethodDisplay({
+                paymentCode,
+                via: cb?.via || instruction?.via || null,
+                channel: cb?.channel || instruction?.channel || null,
+                fallback: instruction?.channelLabel || "iPaymu",
+            });
+            metaByOrderId.set(orderId, { paymentCode, paymentMethodLabel: label || "iPaymu" });
+        }
+        else if (provider === "PLATFORM_DIRECT") {
+            const msg = String(row?.providerLastMessage || "").trim();
+            metaByOrderId.set(orderId, {
+                paymentCode: rawCode,
+                paymentMethodLabel: msg ? `Direct Pay - ${msg}` : "Platform Direct Pay",
+            });
+        }
+        else if (provider === "DUITKU") {
+            const label = resolveDuitkuPaymentMethodDisplay({
+                paymentMethod: "DUITKU",
+                paymentCode: rawCode,
+                fallback: "Duitku POP",
+            });
+            metaByOrderId.set(orderId, { paymentCode: rawCode, paymentMethodLabel: label });
+        }
+        else {
+            metaByOrderId.set(orderId, { paymentCode: rawCode, paymentMethodLabel: null });
+        }
     }
-    return paymentCodeByOrderId;
+    // Fallback for orders that have an iPaymu direct instruction on Payment even without attempt rows
+    for (const [orderId, instruction] of ipaymuInstructionByOrderId.entries()) {
+        if (metaByOrderId.has(orderId))
+            continue;
+        const paymentCode = instruction?.via && instruction?.channel ? `${instruction.via}:${instruction.channel}` : null;
+        const label = resolveIpaymuPaymentMethodDisplay({
+            paymentCode,
+            via: instruction?.via || null,
+            channel: instruction?.channel || null,
+            fallback: instruction?.channelLabel || "iPaymu",
+        });
+        metaByOrderId.set(orderId, { paymentCode, paymentMethodLabel: label || "iPaymu" });
+    }
+    return metaByOrderId;
 };
 const inspectAdminOrderTransitionEligibility = async (orderId, targetStatus) => {
     const snapshot = await loadAdminOrderTransitionSnapshot(orderId);
@@ -406,6 +527,8 @@ const inspectAdminOrderTransitionEligibility = async (orderId, targetStatus) => 
 const methodPatternMap = {
     qris: ["QRIS"],
     duitku: ["DUITKU"],
+    ipaymu: ["IPAYMU"],
+    platform_direct: ["PLATFORM_DIRECT", "DIRECT_PAY"],
     cash: ["cod", "cash"],
     card: ["card", "debit", "credit card", "credit_card", "visa", "master"],
     credit: ["credit", "paylater", "installment"],
@@ -414,6 +537,11 @@ const normalizeMethodInput = (raw) => {
     const value = String(raw || "").toLowerCase().trim();
     if (!value)
         return "";
+    if (["ipaymu", "ipaymu_direct", "ipaymu direct"].includes(value))
+        return "ipaymu";
+    if (["platform_direct", "platform direct", "direct_pay", "direct pay"].includes(value)) {
+        return "platform_direct";
+    }
     if (["duitku", "duitku_pop", "duitku pop"].includes(value))
         return "duitku";
     if (["qris", "static_qris", "static qris"].includes(value))
@@ -438,6 +566,9 @@ const normalizePaymentStatusInput = (raw) => {
         EXPIRED: "EXPIRED",
         CANCELLED: "CANCELLED",
         CANCELED: "CANCELLED",
+        ISSUES: "ISSUES",
+        ATTENTION: "ISSUES",
+        PAYMENT_ISSUES: "ISSUES",
     };
     return aliases[value] || "";
 };
@@ -467,6 +598,10 @@ const normalizeMethodOutput = (raw) => {
     const value = String(raw || "").toLowerCase().trim();
     if (!value)
         return "qris";
+    if (value.includes("ipaymu"))
+        return "ipaymu";
+    if (value.includes("platform_direct") || value.includes("direct_pay"))
+        return "platform_direct";
     if (value.includes("duitku"))
         return "duitku";
     if (value.includes("qris"))
@@ -486,6 +621,10 @@ const normalizeMethodOutput = (raw) => {
     return "qris";
 };
 const toMethodLabel = (method) => {
+    if (method === "ipaymu")
+        return "iPaymu";
+    if (method === "platform_direct")
+        return "Platform Direct Pay";
     if (method === "duitku")
         return "Duitku POP";
     if (method === "qris")
@@ -548,7 +687,20 @@ const buildOrdersWhere = (filters) => {
     if (filters.status) {
         where.status = filters.status;
     }
-    if (filters.paymentStatus) {
+    if (filters.paymentStatus === "ISSUES") {
+        where[Op.and] = [
+            ...(where[Op.and] || []),
+            { status: { [Op.notIn]: ["cancelled", "canceled", "cancel", "delivered", "completed", "complete"] } },
+            {
+                [Op.or]: [
+                    { paymentStatus: { [Op.in]: ["UNPAID", "PENDING_CONFIRMATION", "FAILED", "EXPIRED"] } },
+                    { paymentStatus: null },
+                    { paymentStatus: "" },
+                ],
+            },
+        ];
+    }
+    else if (filters.paymentStatus) {
         where.paymentStatus = filters.paymentStatus;
     }
     if (filters.method) {
@@ -611,11 +763,22 @@ const parseOrdersQuery = (query) => {
         endDate,
         userId,
     });
+    const baseSummaryWhere = buildOrdersWhere({
+        search,
+        status: "",
+        paymentStatus: "",
+        method,
+        limitDays,
+        startDate,
+        endDate,
+        userId,
+    });
     return {
         page,
         pageSize,
         offset: (page - 1) * pageSize,
         where,
+        baseSummaryWhere,
         filters: {
             search,
             status,
@@ -694,6 +857,14 @@ const summarizeAdminOrders = async (where) => {
     const rows = await Order.findAll({
         where,
         attributes: ["status", "paymentStatus"],
+        include: [
+            {
+                model: User,
+                as: "customer",
+                attributes: [],
+                required: false,
+            },
+        ],
     });
     return rows.reduce((summary, row) => {
         const status = toUiStatus(getAttr(row, "status"));
@@ -703,7 +874,10 @@ const summarizeAdminOrders = async (where) => {
             summary.processing += 1;
         if (status === "complete")
             summary.delivered += 1;
-        if (!paymentStatus || ["UNPAID", "FAILED", "EXPIRED", "CANCELLED"].includes(paymentStatus)) {
+        // Only active (non-cancelled, non-completed) orders with unpaid/pending/failed/expired payment need attention
+        const isCancelledOrComplete = status === "cancelled" || status === "complete";
+        if (!isCancelledOrComplete &&
+            (!paymentStatus || ["UNPAID", "PENDING_CONFIRMATION", "FAILED", "EXPIRED"].includes(paymentStatus))) {
             summary.paymentIssues += 1;
         }
         return summary;
@@ -740,13 +914,41 @@ const orderDetailInclude = [
     {
         model: OrderPaymentAttempt,
         as: "paymentAttempts",
-        attributes: ["id", "orderId", "provider", "status", "manualReviewReason", "merchantOrderId", "providerReference", "paymentUrl", "amount", "currency", "expiresAt", "paidAt"],
+        attributes: [
+            "id",
+            "orderId",
+            "provider",
+            "status",
+            "manualReviewReason",
+            "merchantOrderId",
+            "providerReference",
+            "providerLastMessage",
+            "paymentUrl",
+            "amount",
+            "currency",
+            "expiresAt",
+            "paidAt",
+            "createdAt",
+            "updatedAt",
+        ],
         required: false,
         include: [
             {
                 model: DuitkuCallbackInbox,
                 as: "callbackInboxRows",
-                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "bindingState", "processingResult", "lastReceivedAt"],
+                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "paymentCodeRaw", "bindingState", "processingResult", "lastReceivedAt", "updatedAt"],
+                required: false,
+            },
+            {
+                model: IpaymuCallbackInbox,
+                as: "ipaymuCallbackInboxRows",
+                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "trxIdRaw", "viaRaw", "channelRaw", "bindingState", "processingResult", "lastReceivedAt", "updatedAt"],
+                required: false,
+            },
+            {
+                model: OrderPaymentAttemptEvent,
+                as: "events",
+                attributes: ["id", "paymentAttemptId", "paymentCode", "lastReceivedAt", "updatedAt"],
                 required: false,
             },
         ],
@@ -770,7 +972,7 @@ const orderDetailInclude = [
             {
                 model: Product,
                 as: "product",
-                attributes: ["id", "name"],
+                attributes: ["id", "name", "weight"],
             },
         ],
     },
@@ -845,7 +1047,7 @@ const orderDetailInclude = [
                     {
                         model: Product,
                         as: "product",
-                        attributes: ["id", "name", "slug"],
+                        attributes: ["id", "name", "slug", "weight"],
                         required: false,
                     },
                 ],
@@ -855,9 +1057,13 @@ const orderDetailInclude = [
                 as: "payments",
                 attributes: [
                     "id",
+                    "suborderId",
+                    "storeId",
+                    "amount",
                     "status",
                     "paymentChannel",
                     "paymentType",
+                    "qrPayload",
                     "expiresAt",
                     "paidAt",
                     "updatedAt",
@@ -909,7 +1115,8 @@ const orderDetailInclude = [
         ],
     },
 ];
-const toOrderDetailPayload = (orderItem, paymentCode = null) => {
+const toOrderDetailPayload = (orderItem, paymentDisplayMeta = null) => {
+    const paymentCode = paymentDisplayMeta?.paymentCode ?? null;
     const legacyItems = (orderItem.items ?? []).map((item) => ({
         id: getAttr(item, "id"),
         productId: getAttr(item, "productId") ?? item.get?.("productId") ?? item.product_id,
@@ -917,6 +1124,7 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
         price: Number(getAttr(item, "price") || 0),
         lineTotal: Number(getAttr(item, "price") || 0) *
             Number(getAttr(item, "quantity") || 0),
+        weight: Number(getAttr(item?.product, "weight") || 0) || null,
         variantKey: String(getAttr(item, "variantKey") || "").trim() || null,
         variantLabel: String(getAttr(item, "variantLabel") || "").trim() || null,
         variantSelections: normalizeVariantSelectionsSnapshot(getAttr(item, "variantSelections")),
@@ -927,11 +1135,19 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
             ? {
                 id: getAttr(item.product, "id"),
                 name: getAttr(item.product, "name"),
+                weight: Number(getAttr(item.product, "weight") || 0) || null,
             }
             : null,
     }));
     const customer = orderItem.customer ?? null;
     const suborders = Array.isArray(orderItem.suborders) ? orderItem.suborders : [];
+    const allSuborderPayments = suborders.flatMap((suborder) => Array.isArray(suborder?.payments) ? suborder.payments : []);
+    const collection = buildPaymentCollectionDto({
+        order: orderItem,
+        payments: allSuborderPayments,
+    });
+    const effectivePaymentCode = collection.paymentCode || paymentCode;
+    const preResolvedLabel = collection.paymentMethodLabel || paymentDisplayMeta?.paymentMethodLabel || null;
     const shippingReadModel = buildOrderShippingReadModel(suborders);
     const groups = suborders.map((suborder) => {
         const payments = Array.isArray(suborder?.payments)
@@ -947,7 +1163,7 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
         const paymentStatus = normalizeSuborderPaymentStatus(getAttr(suborder, "paymentStatus"));
         const paymentMethodRaw = getAttr(suborder, "paymentMethod") ?? getAttr(orderItem, "paymentMethod") ?? "QRIS";
         const paymentMethod = normalizeMethodOutput(paymentMethodRaw);
-        const paymentMethodLabel = resolveAdminPaymentMethodLabel(paymentMethodRaw, paymentCode);
+        const paymentMethodLabel = resolveAdminPaymentMethodLabel(paymentMethodRaw, effectivePaymentCode, preResolvedLabel);
         const fulfillmentStatus = normalizeSuborderFulfillmentStatus(getAttr(suborder, "fulfillmentStatus"));
         const shippingSummary = shippingReadModel.suborders.get(Number(getAttr(suborder, "id") || 0)) ?? null;
         const withdrawalEligibility = buildWithdrawalEligibilityMeta({
@@ -1063,6 +1279,7 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
                 }),
             items: (Array.isArray(suborder?.items) ? suborder.items : []).map((item) => {
                 const itemProductType = String(getAttr(item, "productTypeSnapshot") || "physical").trim().toLowerCase();
+                const itemWeight = Number(getAttr(item?.product, "weight") || 0) || null;
                 return {
                     id: Number(getAttr(item, "id") || 0) || null,
                     productId: Number(getAttr(item, "productId") || 0) || null,
@@ -1073,6 +1290,7 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
                     qty: Number(getAttr(item, "qty") || 0),
                     price: Number(getAttr(item, "priceSnapshot") || 0),
                     lineTotal: Number(getAttr(item, "totalPrice") || 0),
+                    weight: itemWeight,
                     image: String(getAttr(item, "imageSnapshot") || "").trim() || null,
                     variantKey: String(getAttr(item, "variantKey") || "").trim() || null,
                     variantLabel: String(getAttr(item, "variantLabel") || "").trim() || null,
@@ -1092,12 +1310,14 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
         id: item.id,
         productId: item.productId,
         storeId: group.storeId,
+        storeName: group.storeName,
         name: item.productName,
         productName: item.productName,
         quantity: item.qty,
         qty: item.qty,
         price: item.price,
         lineTotal: item.lineTotal,
+        weight: item.weight,
         variantKey: item.variantKey,
         variantLabel: item.variantLabel,
         variantSelections: item.variantSelections,
@@ -1114,10 +1334,19 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
                 id: item.productId,
                 name: item.productName,
                 slug: item.slug,
+                weight: item.weight,
             }
             : null,
     })));
     const items = splitSnapshotItems.length > 0 ? splitSnapshotItems : legacyItems;
+    const totalPackageWeight = items.reduce((sum, item) => {
+        const isNonPhysical = Boolean(item.isDigital || item.isService);
+        if (isNonPhysical)
+            return sum;
+        const w = Number(item.weight || 0);
+        const q = Number(item.qty || item.quantity || 1);
+        return sum + (w > 0 ? w * q : 0);
+    }, 0);
     const computedSubtotal = items.reduce((sum, item) => {
         return sum + Number(item.lineTotal || 0);
     }, 0);
@@ -1133,13 +1362,19 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
         : Math.max(0, subtotal + shipping + serviceFeeAmount - discount);
     const paymentMethodRaw = getAttr(orderItem, "paymentMethod") ?? "QRIS";
     const paymentMethod = normalizeMethodOutput(paymentMethodRaw);
-    const paymentMethodLabel = resolveAdminPaymentMethodLabel(paymentMethodRaw, paymentCode);
+    const paymentMethodLabel = resolveAdminPaymentMethodLabel(paymentMethodRaw, effectivePaymentCode, preResolvedLabel);
     const withdrawalEligibilitySummary = summarizeWithdrawalEligibility(groups.map((group) => group.withdrawalEligibility).filter(Boolean));
-    const allSuborderPayments = suborders.flatMap((suborder) => Array.isArray(suborder?.payments) ? suborder.payments : []);
-    const collection = buildPaymentCollectionDto({
-        order: orderItem,
-        payments: allSuborderPayments,
-    });
+    const attemptsList = Array.isArray(orderItem.paymentAttempts)
+        ? orderItem.paymentAttempts
+        : [];
+    const latestAttempt = [...attemptsList].sort((left, right) => {
+        const leftTime = new Date(getAttr(left, "updatedAt") || getAttr(left, "createdAt") || 0).getTime();
+        const rightTime = new Date(getAttr(right, "updatedAt") || getAttr(right, "createdAt") || 0).getTime();
+        return rightTime - leftTime;
+    })[0] ?? null;
+    const gatewayTransactionRef = String(collection?.ipaymuDirectInstruction?.transactionId ||
+        getAttr(latestAttempt, "providerReference") ||
+        "").trim() || null;
     return {
         id: getAttr(orderItem, "id"),
         ref: getAttr(orderItem, "invoiceNo") ?? String(getAttr(orderItem, "id") ?? ""),
@@ -1151,6 +1386,7 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
         callbackState: collection.callbackState,
         manualReviewReason: collection.manualReviewReason,
         paymentUrl: collection.paymentUrl,
+        gatewayTransactionRef,
         checkoutMode: String(getAttr(orderItem, "checkoutMode") || "").toUpperCase().trim() || "LEGACY",
         rawStatus: String(getAttr(orderItem, "status") || "pending"),
         status: toUiStatus(getAttr(orderItem, "status")),
@@ -1164,6 +1400,7 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
         subtotalAmount: subtotal,
         discount,
         shipping,
+        packageWeight: totalPackageWeight > 0 ? Number(totalPackageWeight.toFixed(2)) : null,
         shippingDetails: {
             courier: groups[0]?.courierName ||
                 groups[0]?.courierCode ||
@@ -1192,6 +1429,7 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
                 (Array.isArray(shippingReadModel?.shipments) && shippingReadModel.shipments[0]?.trackingNumber) ||
                 null,
             shippingFee: shipping,
+            totalWeight: totalPackageWeight > 0 ? Number(totalPackageWeight.toFixed(2)) : null,
         },
         serviceFeeAmount,
         total: totalAmount,
@@ -1199,6 +1437,7 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
         createdAt: getAttr(orderItem, "createdAt"),
         updatedAt: getAttr(orderItem, "updatedAt"),
         customerName: getAttr(orderItem, "customerName") ?? customer?.name ?? null,
+        customerEmail: getAttr(customer, "email") ?? null,
         customerPhone: getAttr(orderItem, "customerPhone") ?? null,
         customerAddress: getAttr(orderItem, "customerAddress") ?? null,
         customerNotes: getAttr(orderItem, "customerNotes") ?? null,
@@ -1206,7 +1445,7 @@ const toOrderDetailPayload = (orderItem, paymentCode = null) => {
         method: paymentMethod,
         paymentMethodLabel,
         methodLabel: paymentMethodLabel,
-        paymentCode,
+        paymentCode: effectivePaymentCode,
         shipmentCount: shippingReadModel.shipmentCount,
         shippingStatus: shippingReadModel.shippingStatus,
         shippingStatusMeta: shippingReadModel.shippingStatusMeta,
@@ -1255,7 +1494,7 @@ router.get("/", requireStaffOrAdmin, async (req, res) => {
             distinct: true,
             col: "id",
         });
-        const paymentCodeByOrderId = await loadLatestDuitkuPaymentCodes(rows.map((orderRow) => Number(getAttr(orderRow, "id") || 0)));
+        const paymentMetaByOrderId = await loadLatestOrderPaymentDisplayMeta(rows.map((orderRow) => Number(getAttr(orderRow, "id") || 0)));
         const items = await Promise.all(rows.map(async (orderRow) => {
             const customer = orderRow?.customer ??
                 orderRow?.get?.("customer") ??
@@ -1269,8 +1508,9 @@ router.get("/", requireStaffOrAdmin, async (req, res) => {
                 0);
             const methodRaw = getAttr(orderRow, "paymentMethod") ?? "COD";
             const method = normalizeMethodOutput(methodRaw);
-            const paymentCode = paymentCodeByOrderId.get(id) ?? null;
-            const paymentMethodLabel = resolveAdminPaymentMethodLabel(methodRaw, paymentCode);
+            const paymentMeta = paymentMetaByOrderId.get(id) ?? null;
+            const paymentCode = paymentMeta?.paymentCode ?? null;
+            const paymentMethodLabel = resolveAdminPaymentMethodLabel(methodRaw, paymentCode, paymentMeta?.paymentMethodLabel ?? null);
             const customerName = getAttr(orderRow, "customerName") ??
                 getAttr(orderRow, "shippingName") ??
                 customer?.name ??
@@ -1371,7 +1611,7 @@ router.get("/", requireStaffOrAdmin, async (req, res) => {
             };
         }));
         const totalPages = Math.max(1, Math.ceil(count / pageSize));
-        const summary = await summarizeAdminOrders(filteredWhere);
+        const summary = await summarizeAdminOrders(parsed.baseSummaryWhere);
         return res.json({
             success: true,
             data: {
@@ -1420,11 +1660,13 @@ const exportOrdersCsv = async (req, res) => {
             ],
             order: [[parsed.sort.sortColumn, parsed.sort.sortDir]],
         });
+        const paymentMetaByOrderId = await loadLatestOrderPaymentDisplayMeta(rows.map((orderRow) => Number(getAttr(orderRow, "id") || 0)));
         const header = csvRow([
             "Invoice No",
             "Order Time",
             "Customer Name",
             "Method",
+            "Payment Status",
             "Amount",
             "Status",
         ]);
@@ -1433,15 +1675,21 @@ const exportOrdersCsv = async (req, res) => {
                 orderRow?.get?.("customer") ??
                 orderRow?.dataValues?.customer ??
                 null;
-            const invoiceNo = getAttr(orderRow, "invoiceNo") ?? String(getAttr(orderRow, "id") ?? "");
-            const createdAt = getAttr(orderRow, "createdAt")
-                ? new Date(getAttr(orderRow, "createdAt")).toISOString().replace("T", " ").slice(0, 19)
+            const orderId = Number(getAttr(orderRow, "id") || 0);
+            const rawInvoice = getAttr(orderRow, "invoiceNo") ?? String(orderId || "");
+            const createdAtRaw = getAttr(orderRow, "createdAt");
+            const invoiceNo = formatCompactOrderNumber(rawInvoice, orderId, createdAtRaw);
+            const createdAt = createdAtRaw
+                ? new Date(createdAtRaw).toISOString().replace("T", " ").slice(0, 19)
                 : "";
             const customerName = getAttr(orderRow, "customerName") ?? customer?.name ?? customer?.email ?? "Guest";
-            const method = toMethodLabel(normalizeMethodOutput(getAttr(orderRow, "paymentMethod") ?? "COD"));
+            const methodRaw = getAttr(orderRow, "paymentMethod") ?? "COD";
+            const paymentMeta = paymentMetaByOrderId.get(orderId) ?? null;
+            const method = resolveAdminPaymentMethodLabel(methodRaw, paymentMeta?.paymentCode ?? null, paymentMeta?.paymentMethodLabel ?? null);
+            const paymentStatus = String(getAttr(orderRow, "paymentStatus") || "UNPAID").toUpperCase().trim();
             const amount = Number(getAttr(orderRow, "totalAmount") ?? 0);
             const status = toUiStatus(getAttr(orderRow, "status"));
-            return csvRow([invoiceNo, createdAt, customerName, method, amount, status]);
+            return csvRow([invoiceNo, createdAt, customerName, method, paymentStatus, amount, status]);
         });
         const now = new Date();
         const stampDate = now.toISOString().slice(0, 10);
@@ -1496,8 +1744,8 @@ const sendOrderDetail = async (res, lookup, preferInvoiceLookup = false) => {
         return res.status(404).json({ message: "Not found" });
     }
     const orderId = Number(getAttr(orderItem, "id") || 0);
-    const paymentCodeByOrderId = await loadLatestDuitkuPaymentCodes([orderId]);
-    const payload = toOrderDetailPayload(orderItem, paymentCodeByOrderId.get(orderId) ?? null);
+    const paymentMetaByOrderId = await loadLatestOrderPaymentDisplayMeta([orderId]);
+    const payload = toOrderDetailPayload(orderItem, paymentMetaByOrderId.get(orderId) ?? null);
     const contract = await buildAdminContractForOrder({
         orderId: Number(payload.id || 0),
         orderStatus: payload.rawStatus || payload.status || "pending",
@@ -2108,7 +2356,7 @@ router.patch("/:id/status", requireStaffOrAdmin, async (req, res) => {
     }
     const existingOrder = await Order.findOne({
         where: resolveOrderWhere(idStr),
-        attributes: ["id", "status", "invoiceNo", "userId"],
+        attributes: ["id", "status", "paymentStatus", "invoiceNo", "userId"],
     });
     if (!existingOrder) {
         return res.status(404).json({ message: "Pesanan tidak ditemukan." });
@@ -2161,14 +2409,61 @@ router.patch("/:id/status", requireStaffOrAdmin, async (req, res) => {
             });
         }
     }
-    const [updatedRows] = await Order.update({ status: normalizedStatus, updatedAt: new Date() }, { where: resolveOrderWhere(idStr) });
+    const orderUpdateFields = {
+        status: normalizedStatus,
+        updatedAt: new Date(),
+    };
+    const existingPaymentStatus = String(getAttr(existingOrder, "paymentStatus") || "")
+        .toUpperCase()
+        .trim();
+    if (normalizedStatus === "cancelled" && existingPaymentStatus !== "PAID") {
+        orderUpdateFields.paymentStatus = "CANCELLED";
+    }
+    const [updatedRows] = await Order.update(orderUpdateFields, {
+        where: resolveOrderWhere(idStr),
+    });
     if (updatedRows === 0) {
         return res.status(404).json({ message: "Pesanan tidak ditemukan." });
     }
     const orderTargetId = Number(getAttr(existingOrder, "id") || 0);
     if (orderTargetId > 0) {
         try {
-            if (normalizedStatus === "shipped") {
+            if (normalizedStatus === "cancelled") {
+                const subordersToCancel = await Suborder.findAll({
+                    where: { orderId: orderTargetId },
+                    attributes: ["id", "paymentStatus", "fulfillmentStatus"],
+                });
+                const suborderIds = subordersToCancel
+                    .map((s) => Number(getAttr(s, "id") || 0))
+                    .filter((id) => id > 0);
+                await Suborder.update({ fulfillmentStatus: "CANCELLED", updatedAt: new Date() }, {
+                    where: {
+                        orderId: orderTargetId,
+                        fulfillmentStatus: { [Op.notIn]: ["DELIVERED", "CANCELLED"] },
+                    },
+                });
+                await Suborder.update({ paymentStatus: "CANCELLED", updatedAt: new Date() }, {
+                    where: {
+                        orderId: orderTargetId,
+                        paymentStatus: { [Op.notIn]: ["PAID", "CANCELLED"] },
+                    },
+                });
+                await Shipment.update({ status: "CANCELLED", updatedAt: new Date() }, {
+                    where: {
+                        orderId: orderTargetId,
+                        status: { [Op.notIn]: ["DELIVERED", "CANCELLED"] },
+                    },
+                });
+                if (suborderIds.length > 0) {
+                    await Payment.update({ status: "CANCELLED", updatedAt: new Date() }, {
+                        where: {
+                            suborderId: { [Op.in]: suborderIds },
+                            status: { [Op.in]: ["CREATED", "PENDING_CONFIRMATION"] },
+                        },
+                    });
+                }
+            }
+            else if (normalizedStatus === "shipped") {
                 await Suborder.update({ fulfillmentStatus: "SHIPPED", updatedAt: new Date() }, {
                     where: {
                         orderId: orderTargetId,

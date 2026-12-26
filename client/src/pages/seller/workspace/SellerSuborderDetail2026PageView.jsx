@@ -381,8 +381,9 @@ const I18N = {
     saveNote: "Simpan Catatan",
     saving: "Menyimpan...",
     quickActions: "Aksi Pesanan",
-    printLabel: "Cetak Label Pengiriman",
+    printLabel: "Label Pengiriman (100×150)",
     printingLabel: "Memuat Label...",
+    viewInvoice: "Invoice / Slip Pesanan",
     messageBuyer: "Hubungi Pembeli",
     copyOrderNo: "Salin No. Pesanan",
     btnMarkPacked: "Siap Dikemas",
@@ -490,8 +491,9 @@ const I18N = {
     saveNote: "Save Note",
     saving: "Saving...",
     quickActions: "Order Actions",
-    printLabel: "Print Shipping Label",
+    printLabel: "Shipping Label (100×150)",
     printingLabel: "Loading Label...",
+    viewInvoice: "Invoice / Packing Slip",
     messageBuyer: "Message Buyer",
     copyOrderNo: "Copy Order No.",
     btnMarkPacked: "Mark as Packed",
@@ -605,6 +607,7 @@ export default function SellerSuborderDetail2026PageView({
   onCopyText,
   onBack,
   onPrintLabel,
+  onOpenInvoice,
   isPrintingLabel = false,
   onMessageBuyer,
   onFulfillmentDraftChange,
@@ -976,11 +979,23 @@ export default function SellerSuborderDetail2026PageView({
               type="button"
               className="tpsodp2026-btn-outline"
               onClick={onPrintLabel}
-              disabled={isUpdating || isPrintingLabel}
-              title={t.printLabel}
+              disabled={isUpdating || isPrintingLabel || !order.canPrintLabel}
+              title={order.canPrintLabel ? t.printLabel : order.printLabelReason}
             >
               <Printer size={15} />
               <span>{isPrintingLabel ? t.printingLabel : t.printLabel}</span>
+            </button>
+          )}
+          {onOpenInvoice && (
+            <button
+              type="button"
+              className="tpsodp2026-btn-outline"
+              onClick={onOpenInvoice}
+              disabled={isUpdating}
+              title={t.viewInvoice}
+            >
+              <FileText size={15} />
+              <span>{t.viewInvoice}</span>
             </button>
           )}
           <button
@@ -2232,7 +2247,7 @@ export default function SellerSuborderDetail2026PageView({
                   type="button"
                   className="tpsodp2026-action-tile"
                   onClick={onPrintLabel}
-                  disabled={isUpdating || isPrintingLabel}
+                  disabled={isUpdating || isPrintingLabel || !order.canPrintLabel}
                   title={order.canPrintLabel ? t.printLabel : order.printLabelReason}
                 >
                   <div className="tpsodp2026-action-tile__icon">
@@ -2243,9 +2258,31 @@ export default function SellerSuborderDetail2026PageView({
                     <span>
                       {order.canPrintLabel
                         ? isIndo
-                          ? "Label resi pengiriman"
-                          : "Standard courier label"
+                          ? "Resi thermal 100×150 mm (tanpa harga)"
+                          : "Thermal label 100×150 mm (no prices)"
                         : order.printLabelReason}
+                    </span>
+                  </div>
+                </button>
+              )}
+
+              {onOpenInvoice && (
+                <button
+                  type="button"
+                  className="tpsodp2026-action-tile"
+                  onClick={onOpenInvoice}
+                  disabled={isUpdating}
+                  title={t.viewInvoice}
+                >
+                  <div className="tpsodp2026-action-tile__icon">
+                    <FileText size={16} />
+                  </div>
+                  <div className="tpsodp2026-action-tile__text">
+                    <strong>{t.viewInvoice}</strong>
+                    <span>
+                      {isIndo
+                        ? "Pratinjau & unduh PDF A4 lengkap dengan harga"
+                        : "Preview & download A4 PDF with pricing"}
                     </span>
                   </div>
                 </button>

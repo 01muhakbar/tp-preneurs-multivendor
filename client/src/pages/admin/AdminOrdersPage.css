@@ -1203,3 +1203,53 @@
     font-size: 1.25rem;
   }
 }
+
+/* Interactive KPI metric cards & additional badge tones */
+.orders-metric-card.is-interactive {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.orders-metric-card.is-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 22px rgba(3, 76, 133, 0.16);
+}
+
+.orders-metric-card.is-active-metric {
+  box-shadow: 0 0 0 2px #034c85, 0 8px 24px rgba(3, 76, 133, 0.22);
+}
+
+.orders-metric-card.is-orange.is-active-metric {
+  box-shadow: 0 0 0 2px #fe6f05, 0 8px 24px rgba(254, 111, 5, 0.22);
+}
+
+.orders-metric-card.is-green.is-active-metric {
+  box-shadow: 0 0 0 2px #10b981, 0 8px 24px rgba(16, 185, 129, 0.22);
+}
+
+.orders-badge--red {
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.orders-badge-dot.is-red {
+  background: #ef4444;
+}
+
+.orders-badge-dot.is-neutral {
+  background: #64748b;
+}
+
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-badge--red {
+  background: rgba(239, 68, 68, 0.18);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+:where(.dark, [data-theme="dark"], [data-admin-theme="dark"], .admin-theme-dark) .orders-metric-card.is-active-metric {
+  box-shadow: 0 0 0 2px #38bdf8, 0 8px 24px rgba(56, 189, 248, 0.24);
+}

@@ -632,6 +632,33 @@ const buildShippingLabelItem = (item, index) => {
         lineWeight: weight * qty,
     };
 };
+const addBusinessDays = (baseDate, businessDays) => {
+    const result = new Date(baseDate.getTime());
+    let added = 0;
+    while (added < businessDays) {
+        result.setDate(result.getDate() + 1);
+        // Skip Sunday (0) for Indonesian courier SLA
+        if (result.getDay() !== 0) {
+            added += 1;
+        }
+    }
+    return result;
+};
+const extractPostalCodeFromText = (rawAddress) => {
+    const matches = String(rawAddress || "").match(/\b(\d{5})\b/g);
+    return matches && matches.length > 0 ? matches[matches.length - 1] : null;
+};
+const formatCanonicalSuborderRef = (rawSuborderNumber, canonicalOrderNumber, suborderId) => {
+    const clean = String(rawSuborderNumber || "").trim();
+    if (/^TP-\d{6}-\w+-S\d+$/i.test(clean))
+        return clean;
+    const suffixMatch = clean.match(/-(S\d+)$/i);
+    const suffix = suffixMatch ? suffixMatch[1].toUpperCase() : "S01";
+    if (canonicalOrderNumber && canonicalOrderNumber !== "-") {
+        return `${canonicalOrderNumber}-${suffix}`;
+    }
+    return suborderId > 0 ? `TP-S${String(suborderId).padStart(4, "0")}` : clean || "-";
+};
 const buildSellerShippingLabel = (suborder) => {
     const order = suborder?.order ?? suborder?.get?.("order") ?? null;
     const store = suborder?.store ?? suborder?.get?.("store") ?? null;
@@ -644,27 +671,76 @@ const buildSellerShippingLabel = (suborder) => {
     const hasNonPhysicalItems = items.some((item) => item.productType !== "physical");
     const courier = resolveCourierDisplay(shipment);
     const trackingNumber = String(getAttr(shipment, "trackingNumber") || "").trim();
-    const orderNumber = String(getAttr(order, "invoiceNo") || "").trim();
-    const suborderNumber = String(getAttr(suborder, "suborderNumber") || "").trim();
-    const barcodeValue = trackingNumber || suborderNumber || orderNumber;
+    const orderId = toNumber(getAttr(order, "id"), 0);
+    const suborderId = toNumber(getAttr(suborder, "id"), 0);
+    const orderCreatedAt = getAttr(order, "createdAt") || getAttr(suborder, "createdAt") || null;
+    const rawOrderNumber = String(getAttr(order, "invoiceNo") || "").trim();
+    const rawSuborderNumber = String(getAttr(suborder, "suborderNumber") || "").trim();
+    const canonicalOrderNumber = formatCompactOrderNumber(rawOrderNumber, orderId || suborderId, orderCreatedAt);
+    const canonicalSuborderNumber = formatCanonicalSuborderRef(rawSuborderNumber, canonicalOrderNumber, suborderId);
+    const pickupCode = `TP${String(suborderId || orderId).padStart(4, "0")}`;
+    // Never encode a 38-char STORE-IDEMP-* string into thermal CODE128 barcode
+    const barcodeValue = trackingNumber || canonicalSuborderNumber || pickupCode;
     const paymentMethod = upperText(getAttr(suborder, "paymentMethod") || getAttr(order, "paymentMethod"));
+    const paymentStatus = normalizePaymentStatus(getAttr(suborder, "paymentStatus"));
+    const fulfillmentStatus = normalizeFulfillmentStatus(getAttr(suborder, "fulfillmentStatus"));
     const isCod = paymentMethod === "COD" || paymentMethod === "CASH";
+    const isPaidOrCod = isCod || paymentStatus === "PAID";
+    const isCancelled = fulfillmentStatus === "CANCELLED" ||
+        paymentStatus === "CANCELLED" ||
+        paymentStatus === "EXPIRED";
     const recipientAddress = String(shippingSummary.addressLine || "").trim();
+    const recipientPostalCode = (shippingDetails?.postalCode ? String(shippingDetails.postalCode).trim() : "") ||
+        extractPostalCodeFromText(recipientAddress) ||
+        null;
     const senderSummary = storeShippingSetup.shippingSetupSummary || {};
     const senderAddress = String(senderSummary.originAddressLine || "").trim();
     const totalWeight = physicalItems.reduce((sum, item) => sum + item.lineWeight, 0);
+    const formattedWeight = totalWeight > 0
+        ? `${Number(totalWeight.toFixed(2))} kg`
+        : "-";
+    // Deterministic ship-by deadline (SLA) if shipment.estimatedDelivery is not yet set
+    const rawEstimatedDelivery = getAttr(shipment, "estimatedDelivery") || null;
+    const paymentsList = Array.isArray(suborder?.payments) ? suborder.payments : [];
+    const latestPaidAt = paymentsList
+        .map((p) => getAttr(p, "paidAt"))
+        .filter(Boolean)
+        .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] || null;
+    const slaBaseDate = latestPaidAt || orderCreatedAt;
+    const serviceUpper = upperText(courier.service || "STANDARD");
+    const isExpressOrSameDay = /INSTANT|SAME\s*DAY|SAMEDAY|EXPRESS|NEXT\s*DAY/.test(serviceUpper);
+    let shipByDeadline = null;
+    let shipBySource = "NONE";
+    if (rawEstimatedDelivery) {
+        shipByDeadline = new Date(rawEstimatedDelivery).toISOString();
+        shipBySource = "SHIPMENT_ETA";
+    }
+    else if (isPaidOrCod && !isCancelled && slaBaseDate) {
+        const parsedBase = new Date(slaBaseDate);
+        if (!Number.isNaN(parsedBase.getTime())) {
+            const deadline = addBusinessDays(parsedBase, isExpressOrSameDay ? 1 : 2);
+            shipByDeadline = deadline.toISOString();
+            shipBySource = "SLA_COMPUTED";
+        }
+    }
     const canPrint = physicalItems.length > 0 &&
+        !isCancelled &&
+        isPaidOrCod &&
         Boolean(recipientAddress) &&
         Boolean(senderAddress) &&
         Boolean(storeShippingSetup.isShippingReady);
     const reason = physicalItems.length === 0
         ? "Label pengiriman hanya tersedia untuk produk Fisik (produk Digital & Layanan tidak memerlukan resi kurir)."
-        : !recipientAddress
-            ? "Alamat penerima belum tersedia."
-            : !senderAddress || !storeShippingSetup.isShippingReady
-                ? String(storeShippingSetup.shippingSetupMeta?.message || "").trim() ||
-                    "Alamat asal pengiriman toko belum lengkap."
-                : null;
+        : isCancelled
+            ? "Label pengiriman tidak tersedia karena pesanan sudah dibatalkan."
+            : !isPaidOrCod
+                ? "Label pengiriman baru dapat dicetak setelah pembayaran pesanan terkonfirmasi lunas."
+                : !recipientAddress
+                    ? "Alamat penerima belum tersedia."
+                    : !senderAddress || !storeShippingSetup.isShippingReady
+                        ? String(storeShippingSetup.shippingSetupMeta?.message || "").trim() ||
+                            "Alamat asal pengiriman toko belum lengkap."
+                        : null;
     return {
         canPrint,
         reason,
@@ -675,14 +751,16 @@ const buildSellerShippingLabel = (suborder) => {
         courier,
         serviceLabel: courier.service || "STANDARD",
         order: {
-            orderId: toNumber(getAttr(order, "id"), 0) || null,
-            orderNumber,
-            suborderId: toNumber(getAttr(suborder, "id"), 0) || null,
-            suborderNumber,
-            createdAt: getAttr(suborder, "createdAt") || getAttr(order, "createdAt") || null,
+            orderId: orderId || null,
+            orderNumber: canonicalOrderNumber,
+            rawOrderNumber,
+            suborderId: suborderId || null,
+            suborderNumber: canonicalSuborderNumber,
+            rawSuborderNumber,
+            createdAt: orderCreatedAt,
             paymentMethod,
-            paymentStatus: normalizePaymentStatus(getAttr(suborder, "paymentStatus")),
-            fulfillmentStatus: normalizeFulfillmentStatus(getAttr(suborder, "fulfillmentStatus")),
+            paymentStatus,
+            fulfillmentStatus,
             cod: isCod,
             cashless: !isCod,
         },
@@ -691,9 +769,11 @@ const buildSellerShippingLabel = (suborder) => {
             status: upperText(getAttr(shipment, "status"), "READY_TO_FULFILL"),
             trackingNumber: trackingNumber || null,
             barcodeValue,
-            qrValue: [orderNumber, suborderNumber, barcodeValue].filter(Boolean).join("|"),
-            pickupCode: `TP${String(toNumber(getAttr(suborder, "id"), 0)).padStart(4, "0")}`,
-            estimatedDelivery: getAttr(shipment, "estimatedDelivery") || null,
+            qrValue: `https://tppreneurs.com/order/tracking/${encodeURIComponent(canonicalOrderNumber)}`,
+            pickupCode,
+            estimatedDelivery: rawEstimatedDelivery,
+            shipByDeadline,
+            shipBySource,
         },
         recipient: {
             name: shippingSummary.fullName,
@@ -703,11 +783,12 @@ const buildSellerShippingLabel = (suborder) => {
             district: shippingDetails?.district ? String(shippingDetails.district) : null,
             city: shippingDetails?.city ? String(shippingDetails.city) : null,
             province: shippingDetails?.province ? String(shippingDetails.province) : null,
-            postalCode: shippingDetails?.postalCode ? String(shippingDetails.postalCode) : null,
+            postalCode: recipientPostalCode,
         },
         sender: {
             name: String(senderSummary.originContactName || getAttr(store, "name") || "").trim() ||
                 "Seller",
+            storeName: String(getAttr(store, "name") || "").trim() || null,
             phone: String(senderSummary.originPhone || getAttr(store, "phone") || getAttr(store, "whatsapp") || "").trim() ||
                 null,
             address: senderAddress,
@@ -718,7 +799,7 @@ const buildSellerShippingLabel = (suborder) => {
         },
         package: {
             weight: totalWeight || null,
-            weightLabel: totalWeight > 0 ? `${totalWeight} kg` : "-",
+            weightLabel: formattedWeight,
             totalPhysicalItems: physicalItems.reduce((sum, item) => sum + item.qty, 0),
         },
         items: physicalItems,

@@ -514,10 +514,25 @@ const normalizeAdminOrderDetail = (raw) => {
     createdAt: raw.createdAt || null,
     updatedAt: raw.updatedAt || raw.updated_at || null,
     customerName: raw.customerName || raw.customer?.name || "Guest",
+    customerEmail: raw.customerEmail || raw.customer?.email || null,
     customerPhone: raw.customerPhone || null,
     customerAddress: raw.customerAddress || null,
     customerNotes: raw.customerNotes || null,
     method: raw.method || raw.paymentMethod || "COD",
+    paymentMethod: raw.paymentMethod || raw.method || null,
+    methodLabel: raw.methodLabel || raw.paymentMethodLabel || null,
+    paymentMethodLabel: raw.paymentMethodLabel || raw.methodLabel || raw.collection?.paymentMethodLabel || null,
+    paymentCode: raw.paymentCode || raw.collection?.paymentCode || null,
+    gatewayTransactionRef: raw.gatewayTransactionRef || null,
+    collection: raw.collection || null,
+    collectionRail: raw.collectionRail || raw.collection?.collectionRail || null,
+    claimState: raw.claimState || raw.collection?.claimState || null,
+    attemptStatus: raw.attemptStatus || raw.collection?.attemptStatus || null,
+    callbackState: raw.callbackState || raw.collection?.callbackState || null,
+    manualReviewReason: raw.manualReviewReason || raw.collection?.manualReviewReason || null,
+    paymentUrl: raw.paymentUrl || raw.collection?.paymentUrl || null,
+    isNonPhysicalOrder: Boolean(raw.isNonPhysicalOrder),
+    packageWeight: Number(raw.packageWeight ?? raw.shippingDetails?.totalWeight ?? 0) || null,
     shipmentCount: Number(raw.shipmentCount || 0),
     shippingStatus: raw.shippingStatus || null,
     shippingStatusMeta: raw.shippingStatusMeta || null,
@@ -539,14 +554,50 @@ const normalizeAdminOrderDetail = (raw) => {
           shippingAmount: Number(group?.shippingAmount || 0),
           serviceFeeAmount: Number(group?.serviceFeeAmount || 0),
           totalAmount: Number(group?.totalAmount || 0),
+          paymentMethod: group?.paymentMethod || group?.method || null,
+          paymentMethodLabel: group?.paymentMethodLabel || group?.methodLabel || null,
+          paymentCode: group?.paymentCode || null,
           paymentStatus: group?.paymentStatus || null,
           paymentStatusMeta: group?.paymentStatusMeta || null,
           fulfillmentStatus: group?.fulfillmentStatus || null,
           fulfillmentStatusMeta: group?.fulfillmentStatusMeta || null,
           shippingStatus: group?.shippingStatus || null,
           shippingStatusMeta: group?.shippingStatusMeta || null,
+          isNonPhysicalSuborder: Boolean(group?.isNonPhysicalSuborder),
           usedLegacyFallback: Boolean(group?.usedLegacyFallback),
           hasPersistedShipment: Boolean(group?.hasPersistedShipment),
+          missingTrackingTimeline: Boolean(group?.missingTrackingTimeline),
+          incompleteTrackingData: Boolean(group?.incompleteTrackingData),
+          trackingUrl: group?.trackingUrl || null,
+          trackingEvents: Array.isArray(group?.trackingEvents)
+            ? group.trackingEvents.map((ev) => normalizeTrackingEvent(ev)).filter(Boolean)
+            : [],
+          latestTrackingEvent: normalizeTrackingEvent(group?.latestTrackingEvent),
+          returnStatus: group?.returnStatus || "NONE",
+          returnReason: group?.returnReason || null,
+          returnNotes: group?.returnNotes || null,
+          returnSolutionType: group?.returnSolutionType || null,
+          returnBankDetails: group?.returnBankDetails || null,
+          returnRequestedAmount: Number(group?.returnRequestedAmount || 0),
+          returnSellerOfferAmount: Number(group?.returnSellerOfferAmount || 0),
+          returnApprovedRefundAmount: Number(group?.returnApprovedRefundAmount || 0),
+          returnBuyerEvidence: Array.isArray(group?.returnBuyerEvidence) ? group.returnBuyerEvidence : [],
+          returnSellerEvidence: Array.isArray(group?.returnSellerEvidence) ? group.returnSellerEvidence : [],
+          returnAdminInfoTarget: group?.returnAdminInfoTarget || null,
+          returnAdminInfoNote: group?.returnAdminInfoNote || null,
+          returnCourier: group?.returnCourier || null,
+          returnTrackingNumber: group?.returnTrackingNumber || null,
+          returnShippedAt: group?.returnShippedAt || null,
+          returnReceivedBySellerAt: group?.returnReceivedBySellerAt || null,
+          returnSlaDeadline: group?.returnSlaDeadline || null,
+          returnSlaStage: group?.returnSlaStage || null,
+          returnRefundTransferredAt: group?.returnRefundTransferredAt || null,
+          returnRefundProofUrl: group?.returnRefundProofUrl || null,
+          returnRequestedAt: group?.returnRequestedAt || null,
+          returnSellerNotes: group?.returnSellerNotes || null,
+          returnSellerRespondedAt: group?.returnSellerRespondedAt || null,
+          returnAdminNotes: group?.returnAdminNotes || null,
+          returnAdminDecidedAt: group?.returnAdminDecidedAt || null,
           courierCode:
             group?.courierCode ||
             (Array.isArray(group?.shipments) && group.shipments[0]?.courierCode) ||
@@ -581,6 +632,8 @@ const normalizeAdminOrderDetail = (raw) => {
                 id: Number(group.payment.id || 0) || null,
                 status: group.payment.status || null,
                 statusMeta: group.payment.statusMeta || null,
+                paymentMethod: group.payment.paymentMethod || null,
+                paymentMethodLabel: group.payment.paymentMethodLabel || null,
                 displayStatus: group.payment.displayStatus || null,
                 displayStatusMeta: group.payment.displayStatusMeta || null,
                 expiresAt: group.payment.expiresAt || null,
@@ -596,6 +649,7 @@ const normalizeAdminOrderDetail = (raw) => {
                 qty: Number(item.qty || 0),
                 price: Number(item.price || 0),
                 lineTotal: Number(item.lineTotal || 0),
+                weight: Number(item.weight || 0) || null,
                 image: item.image || null,
                 variantKey: item.variantKey || null,
                 variantLabel: item.variantLabel || null,
@@ -604,6 +658,11 @@ const normalizeAdminOrderDetail = (raw) => {
                   : [],
                 sku: item.sku || null,
                 barcode: item.barcode || null,
+                productType: item.productType || "physical",
+                productTypeSnapshot: item.productTypeSnapshot || null,
+                isPhysical: item.isPhysical !== false && item.productType !== "digital" && item.productType !== "service",
+                isDigital: Boolean(item.isDigital || item.productType === "digital"),
+                isService: Boolean(item.isService || item.productType === "service"),
               }))
             : [],
         }))
@@ -612,17 +671,35 @@ const normalizeAdminOrderDetail = (raw) => {
     items: (raw.items || []).map((it) => ({
       id: it.id,
       productId: it.productId ?? it.product_id ?? it.get?.("productId") ?? null,
-      quantity: Number(it.quantity || 0),
+      storeId: it.storeId ?? null,
+      storeName: it.storeName ?? null,
+      name: it.name || it.productName || it.product?.name || null,
+      productName: it.productName || it.name || it.product?.name || null,
+      quantity: Number(it.quantity ?? it.qty ?? 0),
+      qty: Number(it.qty ?? it.quantity ?? 0),
       price: Number(it.price || 0),
       lineTotal:
-        Number(it.lineTotal || 0) || Number(it.price || 0) * Number(it.quantity || 0),
+        Number(it.lineTotal || 0) || Number(it.price || 0) * Number(it.quantity ?? it.qty ?? 0),
+      weight: Number(it.weight ?? it.product?.weight ?? 0) || null,
       variantKey: it.variantKey || null,
       variantLabel: it.variantLabel || null,
       variantSelections: Array.isArray(it.variantSelections) ? it.variantSelections : [],
       sku: it.sku || null,
       barcode: it.barcode || null,
       image: it.image || null,
-      product: it.product ? { id: it.product.id, name: it.product.name } : null,
+      productType: it.productType || "physical",
+      productTypeSnapshot: it.productTypeSnapshot || null,
+      isPhysical: it.isPhysical !== false && it.productType !== "digital" && it.productType !== "service",
+      isDigital: Boolean(it.isDigital || it.productType === "digital"),
+      isService: Boolean(it.isService || it.productType === "service"),
+      product: it.product
+        ? {
+            id: it.product.id,
+            name: it.product.name,
+            slug: it.product.slug || null,
+            weight: Number(it.product.weight || 0) || null,
+          }
+        : null,
     })),
   };
 };
@@ -684,9 +761,17 @@ export const updateAdminOrderStatus = async (id, payload) => {
 };
 
 const ADMIN_BULK_ACTION_STATUS = {
+  MARK_PROCESSING: "processing",
+  MARK_SHIPPED: "shipping",
   MARK_DELIVERED: "delivered",
   MARK_CANCELLED: "cancel",
   MARK_FAILED: "cancel",
+};
+
+const resolveUniqueOrderTargets = ({ ids = [], invoiceNos = [] } = {}) => {
+  const cleanIds = (Array.isArray(ids) ? ids : []).filter(Boolean);
+  if (cleanIds.length > 0) return Array.from(new Set(cleanIds));
+  return Array.from(new Set((Array.isArray(invoiceNos) ? invoiceNos : []).filter(Boolean)));
 };
 
 const summarizeSequentialResults = (results, fallbackMessage) => {
@@ -709,7 +794,7 @@ const summarizeSequentialResults = (results, fallbackMessage) => {
 };
 
 export const bulkActionAdminOrders = async ({ ids = [], invoiceNos = [], action }) => {
-  const targets = Array.from(new Set([...ids, ...invoiceNos].filter(Boolean)));
+  const targets = resolveUniqueOrderTargets({ ids, invoiceNos });
   const status = ADMIN_BULK_ACTION_STATUS[action];
   if (!targets.length) throw new Error("Select at least one order.");
   if (!status) throw new Error("Bulk action is not supported.");
@@ -719,16 +804,20 @@ export const bulkActionAdminOrders = async ({ ids = [], invoiceNos = [], action 
   );
 
   const actionLabel =
-    action === "MARK_DELIVERED"
-      ? "delivered"
-      : action === "MARK_FAILED"
-        ? "failed"
-        : "cancelled";
+    action === "MARK_PROCESSING"
+      ? "processing"
+      : action === "MARK_SHIPPED"
+        ? "shipped"
+        : action === "MARK_DELIVERED"
+          ? "delivered"
+          : action === "MARK_FAILED"
+            ? "failed"
+            : "cancelled";
   return summarizeSequentialResults(results, `Selected orders marked as ${actionLabel}.`);
 };
 
 export const assignAdminOrdersDelivery = async ({ ids = [], invoiceNos = [] }) => {
-  const targets = Array.from(new Set([...ids, ...invoiceNos].filter(Boolean)));
+  const targets = resolveUniqueOrderTargets({ ids, invoiceNos });
   if (!targets.length) throw new Error("Select at least one order.");
   const results = await Promise.allSettled(
     targets.map((target) => updateAdminOrderStatus(target, { status: "shipping" }))
@@ -737,7 +826,7 @@ export const assignAdminOrdersDelivery = async ({ ids = [], invoiceNos = [] }) =
 };
 
 export const unassignAdminOrdersDelivery = async ({ ids = [], invoiceNos = [] }) => {
-  const targets = Array.from(new Set([...ids, ...invoiceNos].filter(Boolean)));
+  const targets = resolveUniqueOrderTargets({ ids, invoiceNos });
   if (!targets.length) throw new Error("Select at least one order.");
   const results = await Promise.allSettled(
     targets.map((target) => updateAdminOrderStatus(target, { status: "processing" }))

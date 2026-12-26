@@ -1,6 +1,6 @@
 import { Op } from "sequelize";
 import { Router } from "express";
-import { DirectPaymentSession, DuitkuCallbackInbox, Order, OrderCollectionClaim, OrderItem, OrderPaymentAttempt, Payment, PaymentProof, PaymentStatusLog, Product, Shipment, Store, StorePaymentProfile, Suborder, SuborderItem, TrackingEvent, User, } from "../models/index.js";
+import { DirectPaymentSession, DuitkuCallbackInbox, IpaymuCallbackInbox, Order, OrderCollectionClaim, OrderItem, OrderPaymentAttempt, OrderPaymentAttemptEvent, Payment, PaymentProof, PaymentStatusLog, Product, Shipment, Store, StorePaymentProfile, Suborder, SuborderItem, TrackingEvent, User, } from "../models/index.js";
 import { deriveLegacyPaymentStatus, serializeSplitOrder } from "./checkout.js";
 import { expireOverduePaymentsForOrder } from "../services/paymentExpiry.service.js";
 import { buildGroupedPaymentReadModel } from "../services/groupedPaymentReadModel.service.js";
@@ -212,13 +212,25 @@ const auditListInclude = [
     {
         model: OrderPaymentAttempt,
         as: "paymentAttempts",
-        attributes: ["id", "orderId", "provider", "status", "manualReviewReason", "merchantOrderId", "providerReference", "paymentUrl", "amount", "currency", "expiresAt", "paidAt", "createdAt", "updatedAt"],
+        attributes: ["id", "orderId", "provider", "status", "manualReviewReason", "merchantOrderId", "providerReference", "providerLastMessage", "paymentUrl", "amount", "currency", "expiresAt", "paidAt", "createdAt", "updatedAt"],
         required: false,
         include: [
             {
                 model: DuitkuCallbackInbox,
                 as: "callbackInboxRows",
-                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "merchantOrderIdRaw", "providerReferenceRaw", "amountRaw", "bindingState", "processingResult", "lastReceivedAt", "createdAt", "updatedAt"],
+                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "merchantOrderIdRaw", "providerReferenceRaw", "amountRaw", "paymentCodeRaw", "bindingState", "processingResult", "lastReceivedAt", "createdAt", "updatedAt"],
+                required: false,
+            },
+            {
+                model: IpaymuCallbackInbox,
+                as: "ipaymuCallbackInboxRows",
+                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "trxIdRaw", "viaRaw", "channelRaw", "bindingState", "processingResult", "lastReceivedAt", "createdAt", "updatedAt"],
+                required: false,
+            },
+            {
+                model: OrderPaymentAttemptEvent,
+                as: "events",
+                attributes: ["id", "paymentAttemptId", "paymentCode", "lastReceivedAt", "updatedAt"],
                 required: false,
             },
         ],
@@ -310,13 +322,25 @@ const detailInclude = [
     {
         model: OrderPaymentAttempt,
         as: "paymentAttempts",
-        attributes: ["id", "orderId", "provider", "status", "manualReviewReason", "merchantOrderId", "providerReference", "paymentUrl", "amount", "currency", "expiresAt", "paidAt", "createdAt", "updatedAt"],
+        attributes: ["id", "orderId", "provider", "status", "manualReviewReason", "merchantOrderId", "providerReference", "providerLastMessage", "paymentUrl", "amount", "currency", "expiresAt", "paidAt", "createdAt", "updatedAt"],
         required: false,
         include: [
             {
                 model: DuitkuCallbackInbox,
                 as: "callbackInboxRows",
-                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "merchantOrderIdRaw", "providerReferenceRaw", "amountRaw", "bindingState", "processingResult", "lastReceivedAt", "createdAt", "updatedAt"],
+                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "merchantOrderIdRaw", "providerReferenceRaw", "amountRaw", "paymentCodeRaw", "bindingState", "processingResult", "lastReceivedAt", "createdAt", "updatedAt"],
+                required: false,
+            },
+            {
+                model: IpaymuCallbackInbox,
+                as: "ipaymuCallbackInboxRows",
+                attributes: ["id", "paymentAttemptId", "resolvedPaymentAttemptId", "trxIdRaw", "viaRaw", "channelRaw", "bindingState", "processingResult", "lastReceivedAt", "createdAt", "updatedAt"],
+                required: false,
+            },
+            {
+                model: OrderPaymentAttemptEvent,
+                as: "events",
+                attributes: ["id", "paymentAttemptId", "paymentCode", "lastReceivedAt", "updatedAt"],
                 required: false,
             },
         ],

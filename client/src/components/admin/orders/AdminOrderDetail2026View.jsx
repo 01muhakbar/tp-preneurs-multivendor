@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
+  Ban,
   Box,
   CalendarDays,
   Check,
@@ -9,6 +10,7 @@ import {
   Clock3,
   Copy,
   ExternalLink,
+  FileText,
   MapPin,
   MessageCircle,
   Package,
@@ -68,7 +70,7 @@ const I18N = {
     totalPayment: "Total Pembayaran",
     notes: "Catatan Pesanan",
     buyerNote: "Catatan Pembeli",
-    printLabel: "Cetak Label Pengiriman",
+    printLabel: "Invoice / Ringkasan",
     messageBuyer: "Hubungi Pembeli",
     openSellerStore: "Buka di Seller Toko",
     adminActions: "Kelola Status Pesanan",
@@ -137,7 +139,7 @@ const I18N = {
     totalPayment: "Total Payment",
     notes: "Order Notes",
     buyerNote: "Buyer Note",
-    printLabel: "Print Shipping Label",
+    printLabel: "Invoice / Receipt",
     messageBuyer: "Message Buyer",
     openSellerStore: "Open in Store Workspace",
     adminActions: "Order Status Actions",
@@ -211,7 +213,9 @@ function ProgressRail({ steps }) {
       <div className="tpsodp2026-stepper__track">
         {steps.map((step, idx) => {
           const Icon =
-            step.code === "DELIVERED"
+            step.code === "CANCELLED"
+              ? Ban
+              : step.code === "DELIVERED"
               ? CheckCircle2
               : step.code === "OUT_FOR_DELIVERY"
               ? MapPin
@@ -283,32 +287,35 @@ export default function AdminOrderDetail2026View({
   const [shipReconcileError, setShipReconcileError] = useState("");
   const [shipReconcileSuccess, setShipReconcileSuccess] = useState("");
   const [isSyncingPaymentAudit, setIsSyncingPaymentAudit] = useState(false);
-  const [paymentAuditNotice, setPaymentAuditNotice] = useState("");
+  const [paymentAuditNotice, setPaymentAuditNotice] = useState(null);
 
   const handleSyncPaymentAudit = async () => {
     if (!orderId) return;
     try {
       setIsSyncingPaymentAudit(true);
-      setPaymentAuditNotice("");
+      setPaymentAuditNotice(null);
       await reconcileAdminPaymentAudit(orderId, {
         note: "Sinkronisasi Payment Audit dipicu langsung dari Rincian Pesanan Admin.",
       });
-      setPaymentAuditNotice(
-        isIndo
+      setPaymentAuditNotice({
+        type: "success",
+        text: isIndo
           ? "Status Payment Audit berhasil disinkronkan."
-          : "Payment Audit status synchronized."
-      );
+          : "Payment Audit status synchronized.",
+      });
       if (onRefreshOrder) {
         onRefreshOrder();
       } else {
         window.location.reload();
       }
     } catch (err) {
-      setPaymentAuditNotice(
-        err?.response?.data?.message ||
+      setPaymentAuditNotice({
+        type: "error",
+        text:
+          err?.response?.data?.message ||
           err?.message ||
-          (isIndo ? "Gagal menyinkronkan Payment Audit." : "Failed to sync Payment Audit.")
-      );
+          (isIndo ? "Gagal menyinkronkan Payment Audit." : "Failed to sync Payment Audit."),
+      });
     } finally {
       setIsSyncingPaymentAudit(false);
     }
@@ -545,11 +552,19 @@ export default function AdminOrderDetail2026View({
   const customerName = order?.customerName || order?.customer?.name || "Customer";
   const customerPhone = order?.customerPhone || order?.customer?.phone || "";
   const customerEmail = order?.customerEmail || order?.customer?.email || "";
-  const customerAddress =
+  const rawCustomerAddress =
     order?.customerAddress ||
     order?.shippingAddress ||
     order?.customer?.address ||
-    "—";
+    "";
+  const customerAddress = useMemo(() => {
+    const cleaned = String(rawCustomerAddress || "")
+      .split(",")
+      .map((part) => part.replace(/\s*[-–—]\s*$/, "").trim())
+      .filter((part) => part && part !== "-")
+      .join(", ");
+    return cleaned || "—";
+  }, [rawCustomerAddress]);
 
   const avatarInitials = useMemo(() => {
     const parts = customerName.trim().split(/\s+/);
@@ -582,51 +597,69 @@ export default function AdminOrderDetail2026View({
   const isPacked = ["processing", "packed", "shipped", "delivered"].includes(rawStatus);
   const isShipped = ["shipped", "delivered"].includes(rawStatus);
   const isDelivered = rawStatus === "delivered" || rawStatus === "complete";
+  const isNonPhysicalOrder = Boolean(order?.isNonPhysicalOrder);
 
-  const timelineSteps = [
-    {
-      code: "NEW",
-      label: t.steps.new,
-      dateLabel: formatDateShort(createdAt),
-      complete: true,
-      active: false,
-    },
-    {
-      code: "PAID",
-      label: t.steps.paid,
-      dateLabel: isPaid ? t.steps.done : t.steps.pending,
-      complete: isPaid,
-      active: !isPaid && !isCancelled,
-    },
-    {
-      code: "PACKED",
-      label: t.steps.packed,
-      dateLabel: isPacked ? t.steps.done : t.steps.pending,
-      complete: isPacked,
-      active: isPaid && !isPacked && !isCancelled,
-    },
-    {
-      code: "IN_TRANSIT",
-      label: t.steps.inTransit,
-      dateLabel: isShipped ? (isIndo ? "Dikirim" : "Dispatched") : t.steps.pending,
-      complete: isShipped,
-      active: isPacked && !isShipped && !isCancelled,
-    },
-    {
-      code: "OUT_FOR_DELIVERY",
-      label: t.steps.outForDelivery,
-      dateLabel: isShipped ? (isIndo ? "Dalam Rute" : "In Route") : t.steps.pending,
-      complete: isDelivered,
-      active: isShipped && !isDelivered && !isCancelled,
-    },
-    {
-      code: "DELIVERED",
-      label: t.steps.orderArrived,
-      dateLabel: isDelivered ? t.steps.done : t.steps.pending,
-      complete: isDelivered,
-      active: false,
-    },
-  ];
+  const timelineSteps = isCancelled
+    ? [
+        {
+          code: "NEW",
+          label: t.steps.new,
+          dateLabel: formatDateShort(createdAt),
+          complete: true,
+          active: false,
+        },
+        {
+          code: "CANCELLED",
+          label: t.statusBadge.cancelled,
+          dateLabel: formatDateShort(order?.updatedAt) || t.statusBadge.cancelled,
+          complete: false,
+          active: true,
+        },
+      ]
+    : [
+        {
+          code: "NEW",
+          label: t.steps.new,
+          dateLabel: formatDateShort(createdAt),
+          complete: true,
+          active: false,
+        },
+        {
+          code: "PAID",
+          label: t.steps.paid,
+          dateLabel: isPaid ? t.steps.done : t.steps.pending,
+          complete: isPaid,
+          active: !isPaid && !isCancelled,
+        },
+        {
+          code: "PACKED",
+          label: t.steps.packed,
+          dateLabel: isPacked ? t.steps.done : t.steps.pending,
+          complete: isPacked,
+          active: isPaid && !isPacked && !isCancelled,
+        },
+        {
+          code: "IN_TRANSIT",
+          label: t.steps.inTransit,
+          dateLabel: isShipped ? (isIndo ? "Dikirim" : "Dispatched") : t.steps.pending,
+          complete: isShipped,
+          active: isPacked && !isShipped && !isCancelled,
+        },
+        {
+          code: "OUT_FOR_DELIVERY",
+          label: t.steps.outForDelivery,
+          dateLabel: isShipped ? (isIndo ? "Dalam Rute" : "In Route") : t.steps.pending,
+          complete: isDelivered,
+          active: isShipped && !isDelivered && !isCancelled,
+        },
+        {
+          code: "DELIVERED",
+          label: t.steps.orderArrived,
+          dateLabel: isDelivered ? t.steps.done : t.steps.pending,
+          complete: isDelivered,
+          active: false,
+        },
+      ];
 
   // Contextual Guidance Banner (prioritizes active Return/Dispute over completed status)
   const statusBanner = useMemo(() => {
@@ -698,7 +731,7 @@ export default function AdminOrderDetail2026View({
         badge: t.statusBadge.cancelled,
         title: t.orderCancelled,
         desc: t.orderCancelledDesc,
-        Icon: Clock3,
+        Icon: Ban,
       };
     }
     if (!isPaid) {
@@ -741,28 +774,60 @@ export default function AdminOrderDetail2026View({
     };
   }, [activeDisputeGroup, isCancelled, isPaid, isDelivered, isShipped, isIndo, t]);
 
-  // Order items
+  // Order items (supports both single-store and multi-store orders)
   const items = useMemo(() => {
-    if (Array.isArray(primaryGroup?.items) && primaryGroup.items.length > 0) {
-      return primaryGroup.items;
-    }
     if (Array.isArray(order?.items) && order.items.length > 0) {
       return order.items;
     }
+    if (groups.length > 0) {
+      return groups.flatMap((g) =>
+        (Array.isArray(g?.items) ? g.items : []).map((it) => ({
+          ...it,
+          storeName: g.storeName || it.storeName || null,
+        }))
+      );
+    }
     return [];
-  }, [primaryGroup, order]);
+  }, [groups, order]);
 
   // Financial totals
   const subtotal = Number(order?.subtotal || primaryGroup?.subtotalAmount || 0);
   const shippingFee = Number(order?.shipping || primaryGroup?.shippingAmount || 0);
-  const serviceFee = Number(order?.tax || primaryGroup?.serviceFeeAmount || 0);
+  const serviceFee = Number(
+    order?.serviceFeeAmount ?? order?.tax ?? primaryGroup?.serviceFeeAmount ?? 0
+  );
   const discount = Number(order?.discount || 0);
   const totalAmount = Number(order?.totalAmount || primaryGroup?.totalAmount || 0);
-  const paymentMethodLabel =
-    order?.paymentMethodLabel ||
-    order?.paymentMethod ||
-    primaryGroup?.paymentMethodLabel ||
-    "Duitku - ShopeePay QRIS";
+
+  const paymentMethodLabel = useMemo(() => {
+    const resolved =
+      order?.paymentMethodLabel ||
+      order?.methodLabel ||
+      order?.collection?.paymentMethodLabel ||
+      primaryGroup?.paymentMethodLabel ||
+      "";
+    if (resolved) return resolved;
+    const raw = String(order?.paymentMethod || order?.method || "").trim().toLowerCase();
+    if (raw === "ipaymu") return "iPaymu";
+    if (raw === "platform_direct" || raw === "direct_pay") return "Platform Direct Pay";
+    if (raw === "duitku") return "Duitku POP";
+    if (raw === "qris") return "Static QRIS";
+    if (raw === "cod" || raw === "cash") return "COD";
+    return raw ? raw.toUpperCase() : "-";
+  }, [order, primaryGroup]);
+
+  const collectionRailDisplay = useMemo(() => {
+    const explicit = order?.collectionRail || order?.collection?.collectionRail || "";
+    if (explicit) return explicit;
+    const provider = String(order?.collection?.provider || "").toUpperCase();
+    if (provider) return provider;
+    const raw = String(order?.paymentMethod || order?.method || "").toUpperCase();
+    if (raw.includes("IPAYMU")) return "IPAYMU";
+    if (raw.includes("PLATFORM_DIRECT") || raw.includes("DIRECT")) return "PLATFORM_DIRECT";
+    if (raw.includes("DUITKU")) return "DUITKU_POP";
+    if (raw.includes("QRIS")) return "STATIC_QRIS";
+    return raw || "-";
+  }, [order]);
 
   // Courier & Shipping details
   const courierName =
@@ -799,13 +864,16 @@ export default function AdminOrderDetail2026View({
       order?.packageWeight ||
       0
     );
-    if (fromShipment > 0) return fromShipment;
+    if (fromShipment > 0) {
+      return fromShipment % 1 === 0 ? String(fromShipment) : fromShipment.toFixed(2).replace(/\.?0+$/, "");
+    }
     const calc = items.reduce((sum, it) => {
-      const w = Number(it.weight || it.weightKg || 0);
+      if (it.isDigital || it.isService) return sum;
+      const w = Number(it.weight || it.weightKg || it.product?.weight || 0);
       const q = Number(it.qty || it.quantity || 1);
       return sum + (w > 0 ? w * q : 0);
     }, 0);
-    return calc > 0 ? (calc % 1 === 0 ? String(calc) : calc.toFixed(2).replace(/\.?0+$/, "")) : "1";
+    return calc > 0 ? (calc % 1 === 0 ? String(calc) : calc.toFixed(2).replace(/\.?0+$/, "")) : null;
   }, [order, primaryGroup, items]);
 
   // Payment status pill
@@ -834,30 +902,23 @@ export default function AdminOrderDetail2026View({
                 onClick={onPrint}
                 title={t.printLabel}
               >
-                <Printer size={15} />
+                <FileText size={15} />
                 <span>{t.printLabel}</span>
               </button>
             )}
 
-            <Link
-              to="/admin/online-store/shipping-reconciliation"
-              className="tpsodp2026-btn-outline"
-              title={isIndo ? "Antrean Rekonsiliasi Pengiriman" : "Shipping Reconciliation Queue"}
-            >
-              <ShieldCheck size={15} />
-              <span>{isIndo ? "Antrean Rekonsiliasi" : "Reconciliation Queue"}</span>
-            </Link>
-
-            <a
-              href={`/order/tracking/${encodeURIComponent(compactOrderNo || invoiceNo)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tpsodp2026-btn-outline"
-              title={isIndo ? "Lacak Pesanan Publik" : "Public Order Tracking"}
-            >
-              <Truck size={15} />
-              <span>{isIndo ? "Lacak Pesanan" : "Track Order"}</span>
-            </a>
+            {!isCancelled && !isNonPhysicalOrder && (isPaid || Boolean(trackingNumber)) && (
+              <a
+                href={`/order/tracking/${encodeURIComponent(compactOrderNo || invoiceNo)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="tpsodp2026-btn-outline"
+                title={isIndo ? "Lacak Pesanan Publik" : "Public Order Tracking"}
+              >
+                <Truck size={15} />
+                <span>{isIndo ? "Lacak Pesanan" : "Track Order"}</span>
+              </a>
+            )}
 
             {whatsAppLink && (
               <a
@@ -900,12 +961,17 @@ export default function AdminOrderDetail2026View({
           </div>
         </div>
 
-        {noticeMessage ? (
-          <div className="tpsodp2026-notice tpsodp2026-notice--success">
-            <Check size={16} />
-            <span>{noticeMessage}</span>
-          </div>
-        ) : null}
+        {noticeMessage ? (() => {
+          const isNoticeObj = typeof noticeMessage === "object" && noticeMessage !== null;
+          const noticeText = isNoticeObj ? noticeMessage.text : String(noticeMessage);
+          const isErrorNotice = isNoticeObj && noticeMessage.type === "error";
+          return (
+            <div className={`tpsodp2026-notice ${isErrorNotice ? "tpsodp2026-notice--error" : "tpsodp2026-notice--success"}`}>
+              {isErrorNotice ? <AlertTriangle size={16} /> : <Check size={16} />}
+              <span>{noticeText}</span>
+            </div>
+          );
+        })() : null}
 
         {/* Hero Header Card */}
         <header className="tpsodp2026-hero-card">
@@ -915,20 +981,23 @@ export default function AdminOrderDetail2026View({
               {orderId ? (
                 <span
                   className="tpsodp2026-order-id-badge"
-                  title={`Order #${orderId}`}
+                  title={copiedKey === "orderId" ? t.copied : `Order #${orderId}`}
                   onClick={() => handleCopy(String(orderId), "orderId")}
                 >
-                  #{orderId}
+                  {copiedKey === "orderId" ? `✓ #${orderId}` : `#${orderId}`}
                 </span>
               ) : null}
               <div className="tpsodp2026-hero-card__chips">
                 <StatusPill status={paymentStatusPill} />
-                {rawStatus === "processing" && (
-                  <StatusPill status={{ label: t.statusBadge.processing, tone: "orange" }} />
-                )}
-                {isDelivered && (
+                {isCancelled ? (
+                  <StatusPill status={{ label: t.statusBadge.cancelled, tone: "red" }} />
+                ) : isDelivered ? (
                   <StatusPill status={{ label: t.statusBadge.delivered, tone: "green" }} />
-                )}
+                ) : isShipped ? (
+                  <StatusPill status={{ label: t.statusBadge.shipped, tone: "blue" }} />
+                ) : rawStatus === "processing" ? (
+                  <StatusPill status={{ label: t.statusBadge.processing, tone: "orange" }} />
+                ) : null}
               </div>
             </div>
 
@@ -938,10 +1007,10 @@ export default function AdminOrderDetail2026View({
                 type="button"
                 className="tpsodp2026-btn-icon-copy"
                 onClick={() => handleCopy(compactOrderNo, "orderNo")}
-                title={t.copy}
+                title={copiedKey === "orderNo" ? t.copied : t.copy}
                 aria-label={t.copy}
               >
-                <Copy size={16} />
+                {copiedKey === "orderNo" ? <Check size={16} style={{ color: "#10b981" }} /> : <Copy size={16} />}
               </button>
             </div>
 
@@ -957,9 +1026,9 @@ export default function AdminOrderDetail2026View({
                   type="button"
                   className="tpsodp2026-btn-mini-copy"
                   onClick={() => handleCopy(cleanSuborderNo, "suborderNo")}
-                  title={t.copy}
+                  title={copiedKey === "suborderNo" ? t.copied : t.copy}
                 >
-                  <Copy size={12} />
+                  {copiedKey === "suborderNo" ? <Check size={12} style={{ color: "#10b981" }} /> : <Copy size={12} />}
                 </button>
               </span>
             </div>
@@ -1105,6 +1174,12 @@ export default function AdminOrderDetail2026View({
                   const isItemService = itemProductType === "service" || item.isService;
                   const isItemDigital = itemProductType === "digital" || item.isDigital;
 
+                  const itemWeight = Number(item.weight || item.weightKg || item.product?.weight || 0);
+                  const formattedItemWeight =
+                    itemWeight > 0
+                      ? `${itemWeight % 1 === 0 ? itemWeight : itemWeight.toFixed(2).replace(/\.?0+$/, "")} kg / unit`
+                      : null;
+
                   return (
                     <article key={item.id || idx} className="tpsodp2026-item-row">
                       <div className="tpsodp2026-item-row__media">
@@ -1118,23 +1193,30 @@ export default function AdminOrderDetail2026View({
                         />
                       </div>
                       <div className="tpsodp2026-item-row__info">
-                        <h3 className="tpsodp2026-item-row__name">{name}</h3>
+                        <h3 className="tpsodp2026-item-row__name">
+                          {name}
+                          {groups.length > 1 && item.storeName ? (
+                            <span style={{ marginLeft: "8px", fontSize: "0.72rem", fontWeight: 600, color: "#38bdf8" }}>
+                              • {item.storeName}
+                            </span>
+                          ) : null}
+                        </h3>
                         <div className="tpsodp2026-item-row__submeta">
                           <span className="tpsodp2026-item-row__variant">{variant}</span>
                           {isItemService ? (
                             <span className="tpsodp2026-item-row__weight" style={{ color: "#ea580c", fontWeight: "700" }}>
-                              🛠️ Layanan Jasa (Bebas Beban Paket)
+                              {isIndo ? "Layanan Jasa (Non-Fisik)" : "Service Item (No Shipping)"}
                             </span>
                           ) : isItemDigital ? (
                             <span className="tpsodp2026-item-row__weight" style={{ color: "#9333ea", fontWeight: "700" }}>
-                              ⚡ Produk Digital (Bebas Beban Paket)
+                              {isIndo ? "Produk Digital (Non-Fisik)" : "Digital Product (No Shipping)"}
                             </span>
-                          ) : (
+                          ) : formattedItemWeight ? (
                             <span className="tpsodp2026-item-row__weight">
                               <Scale size={11} />
-                              1 kg / unit
+                              {formattedItemWeight}
                             </span>
-                          )}
+                          ) : null}
                         </div>
                         <div className="tpsodp2026-item-row__pricing">
                           <span className="tpsodp2026-item-row__qty">
@@ -1151,7 +1233,8 @@ export default function AdminOrderDetail2026View({
               </div>
             </section>
 
-            {/* Shipping & Courier Card */}
+            {/* Shipping & Courier Card (hidden for pure digital/service orders) */}
+            {!isNonPhysicalOrder && (
             <section className="tpsodp2026-card">
               <header className="tpsodp2026-card__header">
                 <div className="tpsodp2026-card__header-title">
@@ -1182,14 +1265,18 @@ export default function AdminOrderDetail2026View({
                 <div className="tpsodp2026-field">
                   <div className="tpsodp2026-field__label-row">
                     <label className="tpsodp2026-field__label">{t.totalWeight}</label>
-                    <span className="tpsodp2026-badge-synced">
-                      <Sparkles size={11} />
-                      {t.autoCalculated}
-                    </span>
+                    {totalPackageWeight ? (
+                      <span className="tpsodp2026-badge-synced">
+                        <Sparkles size={11} />
+                        {t.autoCalculated}
+                      </span>
+                    ) : null}
                   </div>
                   <div className="tpsodp2026-weight-display">
                     <Scale size={15} className="tpsodp2026-icon-weight" />
-                    <strong className="tpsodp2026-weight-val">{totalPackageWeight} kg</strong>
+                    <strong className="tpsodp2026-weight-val">
+                      {totalPackageWeight ? `${totalPackageWeight} kg` : "—"}
+                    </strong>
                   </div>
                 </div>
 
@@ -1207,15 +1294,20 @@ export default function AdminOrderDetail2026View({
                         type="button"
                         className="tpsodp2026-btn-mini-copy"
                         onClick={() => handleCopy(trackingNumber, "tracking")}
-                        title={t.copy}
+                        title={copiedKey === "tracking" ? t.copied : t.copy}
                       >
-                        <Copy size={13} />
+                        {copiedKey === "tracking" ? (
+                          <Check size={13} style={{ color: "#10b981" }} />
+                        ) : (
+                          <Copy size={13} />
+                        )}
                       </button>
                     ) : null}
                   </div>
                 </div>
               </div>
             </section>
+            )}
 
             {/* Shipping Reconciliation & Tracking Timeline Card */}
             {groups.length > 0 && (
@@ -1666,7 +1758,7 @@ export default function AdminOrderDetail2026View({
                     <div>
                       <span className="admin-diag-label">Collection Rail</span>
                       <strong className="admin-diag-val">
-                        {order?.collectionRail || order?.collection?.collectionRail || "DUITKU_POP"}
+                        {collectionRailDisplay}
                       </strong>
                     </div>
                     <div>
@@ -1678,20 +1770,27 @@ export default function AdminOrderDetail2026View({
                     </div>
                   </div>
 
-                  {paymentAuditNotice && (
-                    <div
-                      style={{
-                        fontSize: "0.76rem",
-                        color: "#86efac",
-                        backgroundColor: "rgba(22, 163, 74, 0.14)",
-                        border: "1px solid rgba(34, 197, 94, 0.3)",
-                        borderRadius: "6px",
-                        padding: "6px 10px",
-                      }}
-                    >
-                      {paymentAuditNotice}
-                    </div>
-                  )}
+                  {paymentAuditNotice && (() => {
+                    const isErr = paymentAuditNotice.type === "error";
+                    return (
+                      <div
+                        style={{
+                          fontSize: "0.76rem",
+                          color: isErr ? "#fca5a5" : "#86efac",
+                          backgroundColor: isErr
+                            ? "rgba(239, 68, 68, 0.14)"
+                            : "rgba(22, 163, 74, 0.14)",
+                          border: isErr
+                            ? "1px solid rgba(239, 68, 68, 0.35)"
+                            : "1px solid rgba(34, 197, 94, 0.3)",
+                          borderRadius: "6px",
+                          padding: "6px 10px",
+                        }}
+                      >
+                        {paymentAuditNotice.text}
+                      </div>
+                    );
+                  })()}
 
                   <button
                     type="button"
@@ -1711,40 +1810,85 @@ export default function AdminOrderDetail2026View({
             </section>
 
             {/* Admin Order Status Actions */}
-            {onUpdateStatus && (
-              <section className="tpsodp2026-card">
-                <header className="tpsodp2026-card__header">
-                  <div className="tpsodp2026-card__header-title">
-                    <RotateCcw size={18} className="tpsodp2026-icon-primary" />
-                    <h2>{t.adminActions}</h2>
+            {onUpdateStatus && (() => {
+              const contractActions = Array.isArray(order?.contract?.availableActions)
+                ? order.contract.availableActions
+                : [];
+              const statusOptions = [
+                { value: "pending", contractCode: "pending", label: isIndo ? "Menunggu" : "Pending" },
+                { value: "processing", contractCode: "processing", label: isIndo ? "Diproses" : "Processing" },
+                { value: "shipped", contractCode: "shipping", label: isIndo ? "Dikirim" : "Shipped" },
+                { value: "delivered", contractCode: "delivered", label: isIndo ? "Selesai" : "Delivered" },
+                { value: "cancelled", contractCode: "cancel", label: isIndo ? "Dibatalkan" : "Cancelled" },
+              ].map((opt) => {
+                const match = contractActions.find(
+                  (a) => a.code === opt.contractCode || a.nextStatus === opt.value
+                );
+                const isCurrent = opt.value === rawStatus;
+                const enabled = isCurrent ? true : match ? match.enabled !== false : !isCancelled && !isDelivered;
+                return {
+                  ...opt,
+                  enabled,
+                  reason: match?.reason || null,
+                };
+              });
+              const hasAnyAllowedTransition = statusOptions.some(
+                (opt) => opt.value !== rawStatus && opt.enabled
+              );
+
+              return (
+                <section className="tpsodp2026-card">
+                  <header className="tpsodp2026-card__header">
+                    <div className="tpsodp2026-card__header-title">
+                      <RotateCcw size={18} className="tpsodp2026-icon-primary" />
+                      <h2>{t.adminActions}</h2>
+                    </div>
+                  </header>
+
+                  <div className="admin-status-control">
+                    <select
+                      className="tpsodp2026-select"
+                      value={selectedStatus}
+                      onChange={(e) => setSelectedStatus(e.target.value)}
+                      disabled={isUpdating || !hasAnyAllowedTransition}
+                    >
+                      {statusOptions.map((opt) => (
+                        <option key={opt.value} value={opt.value} disabled={!opt.enabled}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    {!hasAnyAllowedTransition ? (
+                      <p style={{ margin: 0, fontSize: "0.78rem", color: "#94a3b8" }}>
+                        {isIndo
+                          ? "Pesanan sudah berada pada status final dan tidak dapat diubah lagi."
+                          : "Order is already in a final state and cannot be transitioned further."}
+                      </p>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      className="admin-btn-order-status"
+                      onClick={() => {
+                        if (selectedStatus === "cancelled") {
+                          const confirmed = window.confirm(
+                            isIndo
+                              ? `Batalkan pesanan ${compactOrderNo}? Suborder dan pengiriman terkait yang belum selesai juga akan dibatalkan.`
+                              : `Cancel order ${compactOrderNo}? Linked unpaid suborders and active shipments will also be cancelled.`
+                          );
+                          if (!confirmed) return;
+                        }
+                        onUpdateStatus(selectedStatus);
+                      }}
+                      disabled={isUpdating || !hasAnyAllowedTransition || selectedStatus === rawStatus}
+                    >
+                      {isUpdating ? t.updating : t.updateStatus}
+                    </button>
                   </div>
-                </header>
-
-                <div className="admin-status-control">
-                  <select
-                    className="tpsodp2026-select"
-                    value={selectedStatus}
-                    onChange={(e) => setSelectedStatus(e.target.value)}
-                    disabled={isUpdating}
-                  >
-                    <option value="pending">Pending ({isIndo ? "Menunggu" : "Pending"})</option>
-                    <option value="processing">Processing ({isIndo ? "Diproses" : "Processing"})</option>
-                    <option value="shipped">Shipped ({isIndo ? "Dikirim" : "Shipped"})</option>
-                    <option value="delivered">Delivered ({isIndo ? "Selesai" : "Delivered"})</option>
-                    <option value="cancelled">Cancelled ({isIndo ? "Dibatalkan" : "Cancelled"})</option>
-                  </select>
-
-                  <button
-                    type="button"
-                    className="admin-btn-order-status"
-                    onClick={() => onUpdateStatus(selectedStatus)}
-                    disabled={isUpdating || selectedStatus === rawStatus}
-                  >
-                    {isUpdating ? t.updating : t.updateStatus}
-                  </button>
-                </div>
-              </section>
-            )}
+                </section>
+              );
+            })()}
           </div>
         </main>
 
