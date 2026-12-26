@@ -508,18 +508,7 @@ export const buildAccountOrderInvoiceModel = ({
   const isMultiStore = groupsSource.length > 1;
   const storeBreakdown = groupsSource.length
     ? groupsSource.map((group, index) => ({
-      id: group.storeId || group.id || `store-${index}`,
-      name: text(
-        group.storeName || group.merchantName || detail.storeProducts?.storeName,
-        `${labels.merchant} ${index + 1}`
-      ),
-      suborderNumber: text(group.suborderNumber || group.suborderId, ""),
-      totalRaw: asNumber(group.totalAmount),
-      total: formatCurrency(asNumber(group.totalAmount)),
-    }))
-    : [
-      {
-        id: "primary-store",
+        id: group.storeId || group.id || `store-${index}`,
         name: text(
           group.storeName ||
             group.merchantName ||
