@@ -53,6 +53,11 @@ import AccountOrderInvoicePrint, {
   AccountOrderInvoiceModal,
 } from "./invoice/AccountOrderInvoicePrint.jsx";
 import { useCart } from "../../hooks/useCart.ts";
+import useStoreBranding from "../../hooks/useStoreBranding.js";
+import {
+  CANONICAL_CLIENT_LOGO_URL,
+  getCachedClientLogoUrl,
+} from "../../lib/branding.js";
 import {
   ReturnDisputeCard,
   ReturnActionModalShell,
@@ -443,6 +448,11 @@ export default function AccountOrderDetail2026View({
   }, [showChangePaymentModal]);
 
   const { add: addToCart } = useCart();
+  const { branding } = useStoreBranding();
+  const invoiceBrandLogoUrl = resolveAssetUrl(
+    branding?.clientLogoUrl || getCachedClientLogoUrl() || CANONICAL_CLIENT_LOGO_URL
+  );
+  const invoiceBrandName = branding?.workspaceBrandName || "TP PRENEURS";
 
   const shopee = orderDetail?.shopeeDetail || null;
   const storeSlug =
@@ -731,6 +741,8 @@ export default function AccountOrderDetail2026View({
         user,
         isIndo,
         orderDetail: { ...orderDetail, ...shopee },
+        brandLogoUrl: invoiceBrandLogoUrl,
+        brandName: invoiceBrandName,
       })
     : null;
 

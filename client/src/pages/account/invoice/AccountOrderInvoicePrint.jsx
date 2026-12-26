@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 import {
   downloadAccountOrderInvoicePdf,
   generateInvoiceQrDataUrl,
+  loadInvoiceLogoAsset,
 } from "./accountOrderInvoicePdf.js";
 import "./account-order-invoice.css";
 
@@ -48,9 +49,38 @@ function useDeterministicInvoiceQr(verifyUrl) {
   return qrState;
 }
 
+function InvoiceBrandLogo({ brand }) {
+  const [imgError, setImgError] = useState(false);
+  const logoUrl = brand?.logoUrl || "";
+  const brandName = brand?.name || "TP PRENEURS";
+
+  useEffect(() => {
+    setImgError(false);
+  }, [logoUrl]);
+
+  if (logoUrl && !imgError) {
+    return (
+      <img
+        src={logoUrl}
+        alt={brandName}
+        className="tp-invoice-brand-logo"
+        onError={() => setImgError(true)}
+      />
+    );
+  }
+
+  return (
+    <div className="tp-invoice-wordmark">
+      <span className="tp-invoice-wordmark__tp">TP</span>
+      <span className="tp-invoice-wordmark__preneurs">PRENEURS</span>
+    </div>
+  );
+}
+
 export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
   if (!data) return null;
   const {
+    brand,
     labels,
     meta,
     customer,
@@ -76,10 +106,7 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
       {/* 1. Strict Two-Column Header */}
       <header className="tp-invoice-header">
         <div className="tp-invoice-header__brand">
-          <div className="tp-invoice-wordmark">
-            <span className="tp-invoice-wordmark__tp">TP</span>
-            <span className="tp-invoice-wordmark__preneurs">PRENEURS</span>
-          </div>
+          <InvoiceBrandLogo brand={brand} />
           <p className="tp-invoice-tagline">{labels.brandTagline}</p>
           <p className="tp-invoice-merchant-line">
             <span>{labels.merchant}:</span> <strong>{primaryStoreName}</strong>
@@ -324,7 +351,25 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
 
 export function AccountOrderInvoiceModal({ isOpen, onClose, invoiceData }) {
   const qrState = useDeterministicInvoiceQr(isOpen ? invoiceData?.verification?.verifyUrl : "");
+  const [logoAsset, setLogoAsset] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const logoUrl = isOpen ? invoiceData?.brand?.logoUrl : "";
+    if (!logoUrl) {
+      setLogoAsset(null);
+      return () => {
+        active = false;
+      };
+    }
+    loadInvoiceLogoAsset(logoUrl).then((asset) => {
+      if (active) setLogoAsset(asset);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, invoiceData?.brand?.logoUrl]);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -357,7 +402,7 @@ export function AccountOrderInvoiceModal({ isOpen, onClose, invoiceData }) {
     }
     try {
       setIsDownloading(true);
-      await downloadAccountOrderInvoicePdf(invoiceData, qrState.dataUrl);
+      await downloadAccountOrderInvoicePdf(invoiceData, qrState.dataUrl, logoAsset);
       toast.success(
         isIndo ? "PDF dokumen berhasil diunduh." : "Document PDF downloaded."
       );

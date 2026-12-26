@@ -56,16 +56,74 @@ export async function generateInvoiceQrDataUrl(url) {
   return dataUrl;
 }
 
-export async function downloadAccountOrderInvoicePdf(invoiceData, existingQrDataUrl = "") {
+export async function loadInvoiceLogoAsset(url) {
+  const safeUrl = String(url || "").trim();
+  if (!safeUrl || typeof window === "undefined" || typeof document === "undefined") {
+    return null;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish(null), 5000);
+    img.onload = () => {
+      try {
+        const naturalW = img.naturalWidth || img.width || 0;
+        const naturalH = img.naturalHeight || img.height || 0;
+        if (!naturalW || !naturalH) {
+          finish(null);
+          return;
+        }
+        const maxCanvasW = 640;
+        const scale = naturalW > maxCanvasW ? maxCanvasW / naturalW : 1;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(naturalW * scale));
+        canvas.height = Math.max(1, Math.round(naturalH * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          finish(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL("image/png");
+        if (dataUrl && dataUrl.startsWith("data:image/png;base64,")) {
+          finish({ dataUrl, width: canvas.width, height: canvas.height });
+        } else {
+          finish(null);
+        }
+      } catch {
+        finish(null);
+      }
+    };
+    img.onerror = () => finish(null);
+    img.src = safeUrl;
+  });
+}
+
+export async function downloadAccountOrderInvoicePdf(
+  invoiceData,
+  existingQrDataUrl = "",
+  existingLogoAsset = null
+) {
   if (!invoiceData) {
     throw new Error("Invoice data is not available.");
   }
 
   // Deterministic asset guard: block PDF render if QR asset cannot be generated
-  const qrDataUrl =
+  const [qrDataUrl, logoAsset] = await Promise.all([
     existingQrDataUrl && existingQrDataUrl.startsWith("data:image/")
-      ? existingQrDataUrl
-      : await generateInvoiceQrDataUrl(invoiceData.verification?.verifyUrl);
+      ? Promise.resolve(existingQrDataUrl)
+      : generateInvoiceQrDataUrl(invoiceData.verification?.verifyUrl),
+    existingLogoAsset?.dataUrl
+      ? Promise.resolve(existingLogoAsset)
+      : loadInvoiceLogoAsset(invoiceData.brand?.logoUrl),
+  ]);
 
   const doc = new jsPDF({
     orientation: "portrait",
@@ -92,25 +150,41 @@ export async function downloadAccountOrderInvoicePdf(invoiceData, existingQrData
   doc.rect(rightEdge - 26, 10, 26, 1.4, "F");
 
   // === 1. TWO-COLUMN HEADER ===
-  // Left Column: TP PRENEURS wordmark + tagline + store name
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(19);
-  doc.setTextColor(...COLORS.navy);
-  doc.text("TP", marginX, y + 4);
-  const tpWidth = doc.getTextWidth("TP");
-  doc.setTextColor(...COLORS.orange);
-  doc.text("PRENEURS", marginX + tpWidth + 1.2, y + 4);
+  // Left Column: Synced TP PRENEURS logo image (with vector wordmark fallback) + tagline + store name
+  let brandBottomY = y + 4;
+  if (logoAsset?.dataUrl && logoAsset.width > 0 && logoAsset.height > 0) {
+    const maxLogoW = 48;
+    const maxLogoH = 11.5;
+    const ratio = logoAsset.width / logoAsset.height;
+    let drawH = maxLogoH;
+    let drawW = drawH * ratio;
+    if (drawW > maxLogoW) {
+      drawW = maxLogoW;
+      drawH = drawW / ratio;
+    }
+    doc.addImage(logoAsset.dataUrl, "PNG", marginX, y - 2, drawW, drawH);
+    brandBottomY = y - 2 + drawH;
+  } else {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(19);
+    doc.setTextColor(...COLORS.navy);
+    doc.text("TP", marginX, y + 4);
+    const tpWidth = doc.getTextWidth("TP");
+    doc.setTextColor(...COLORS.orange);
+    doc.text("PRENEURS", marginX + tpWidth + 1.2, y + 4);
+    brandBottomY = y + 5;
+  }
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(...COLORS.muted);
-  doc.text(labels.brandTagline, marginX, y + 9.5);
+  doc.text(labels.brandTagline, marginX, brandBottomY + 4.5);
 
   // Merchant identity line under brand
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
   doc.setTextColor(...COLORS.ink);
-  doc.text(`${labels.merchant}: ${invoiceData.primaryStoreName}`, marginX, y + 16);
+  doc.text(`${labels.merchant}: ${invoiceData.primaryStoreName}`, marginX, brandBottomY + 10.5);
 
   // Right Column: Document Title + Invoice No + Status Badge + Dates + Grand Total
   doc.setFont("helvetica", "bold");
@@ -139,7 +213,7 @@ export async function downloadAccountOrderInvoicePdf(invoiceData, existingQrData
   doc.setTextColor(...statusPalette.text);
   doc.text(badgeText, badgeX + badgeW / 2, badgeY + 3.8, { align: "center" });
 
-  y += 22;
+  y = Math.max(y + 22, brandBottomY + 15);
 
   // Metadata Strip (Issued Date, Payment/Cancelled Date, Grand Total)
   doc.setDrawColor(...COLORS.border);

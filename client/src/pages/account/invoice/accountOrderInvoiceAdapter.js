@@ -66,7 +66,15 @@ const isPlaceholderValue = (value) => {
     lower === "none" ||
     lower === "null" ||
     lower === "not assigned" ||
+    lower === "not available" ||
+    lower === "tidak tersedia" ||
+    lower === "belum ada resi" ||
     lower === "pending" ||
+    lower === "cancelled" ||
+    lower === "canceled" ||
+    lower === "dibatalkan" ||
+    lower === "order cancelled" ||
+    lower === "pesanan dibatalkan" ||
     lower === "no notes provided." ||
     lower === "no notes provided"
   );
@@ -243,6 +251,8 @@ export const buildAccountOrderInvoiceModel = ({
   user,
   isIndo = false,
   orderDetail = null,
+  brandLogoUrl = "",
+  brandName = "TP PRENEURS",
 }) => {
   const source = asObject(order);
   const grouped = asObject(groupedOrder);
@@ -537,12 +547,13 @@ export const buildAccountOrderInvoiceModel = ({
     (!isPlaceholderValue(detail.shippingInfo?.courier)
       ? text(detail.shippingInfo?.courier)
       : "");
-  const rawTracking = text(
-    primaryShipment.trackingNumber ||
-      source.trackingNumber ||
-      detail.shippingInfo?.trackingNumber,
+  const persistedTracking = text(
+    primaryShipment.trackingNumber || source.trackingNumber,
     ""
   );
+  const rawTracking = isCancelled
+    ? persistedTracking
+    : persistedTracking || text(detail.shippingInfo?.trackingNumber, "");
   const trackingNo = isPlaceholderValue(rawTracking) ? "" : rawTracking;
 
   const rawBuyerNote = text(
@@ -560,6 +571,10 @@ export const buildAccountOrderInvoiceModel = ({
 
   return {
     isIndo: Boolean(isIndo),
+    brand: {
+      name: text(brandName, "TP PRENEURS"),
+      logoUrl: text(brandLogoUrl, ""),
+    },
     labels,
     meta: {
       documentTitle,
