@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   fetchAdminOrderByInvoice,
+  fetchAdminOrderShippingLabel,
   updateAdminOrderStatus,
 } from "../../lib/adminApi.js";
 import QueryState from "../../components/primitives/ui/QueryState.jsx";
@@ -12,6 +13,9 @@ import AccountOrderInvoicePrint, {
   AccountOrderInvoiceModal,
 } from "../account/invoice/AccountOrderInvoicePrint.jsx";
 import { buildAccountOrderInvoiceModel } from "../account/invoice/accountOrderInvoiceAdapter.js";
+import AdminOrderAuditReportModal from "../../components/admin/orders/AdminOrderAuditReportModal.jsx";
+import { buildAdminOrderAuditReportModel } from "../../components/admin/orders/adminOrderAuditReportPdf.js";
+import { SellerShippingLabelModal } from "../../features/sellerWorkspace2026/orders/print/SellerShippingLabelPrint.jsx";
 import useStoreBranding from "../../hooks/useStoreBranding.js";
 import { resolveAssetUrl } from "../../lib/assetUrl.js";
 
@@ -43,6 +47,10 @@ export default function OrderDetail() {
   const shouldOpenInvoice = searchParams.get("print") === "1";
   const [notice, setNotice] = useState(null);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
+  const [isAuditReportOpen, setIsAuditReportOpen] = useState(false);
+  const [shippingLabel, setShippingLabel] = useState(null);
+  const [isShippingLabelOpen, setIsShippingLabelOpen] = useState(false);
+  const [isLoadingLabel, setIsLoadingLabel] = useState(false);
   const noticeTimerRef = useRef(null);
   const autoOpenInvoiceDoneRef = useRef(false);
   const [, setLangSyncCounter] = useState(0);
@@ -93,21 +101,41 @@ export default function OrderDetail() {
     orderQuery.data?.data?.order ??
     null;
 
-  const { branding } = useStoreBranding({ enabled: Boolean(isInvoiceModalOpen && order) });
+  // Always load branding once order is ready so Ctrl+P direct print also includes the dynamic logo
+  const { branding } = useStoreBranding({ enabled: Boolean(order) });
+
+  const resolvedBrandLogoUrl = useMemo(() => {
+    if (branding?.headerLogoUrl) return resolveAssetUrl(branding.headerLogoUrl);
+    if (branding?.adminLogoUrl) return resolveAssetUrl(branding.adminLogoUrl);
+    return "";
+  }, [branding]);
 
   const adminInvoiceData = useMemo(() => {
     if (!order) return null;
-    const headerLogo = branding?.headerLogoUrl
-      ? resolveAssetUrl(branding.headerLogoUrl)
-      : branding?.adminLogoUrl
-        ? resolveAssetUrl(branding.adminLogoUrl)
-        : "";
     return buildAccountOrderInvoiceModel({
       order,
       isIndo,
-      brandLogoUrl: headerLogo,
+      brandLogoUrl: resolvedBrandLogoUrl,
     });
-  }, [order, branding, isIndo]);
+  }, [order, resolvedBrandLogoUrl, isIndo]);
+
+  const adminAuditReportData = useMemo(() => {
+    if (!order) return null;
+    return buildAdminOrderAuditReportModel({
+      order,
+      isIndo,
+      brandLogoUrl: resolvedBrandLogoUrl,
+    });
+  }, [order, resolvedBrandLogoUrl, isIndo]);
+
+  const showTransientNotice = (type, text, durationMs = 4000) => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    setNotice({ type, text });
+    noticeTimerRef.current = setTimeout(() => {
+      setNotice(null);
+      noticeTimerRef.current = null;
+    }, durationMs);
+  };
 
   const updateMutation = useMutation({
     mutationFn: ({ orderId, payload }) => updateAdminOrderStatus(orderId, payload),
@@ -115,27 +143,18 @@ export default function OrderDetail() {
       qc.invalidateQueries({ queryKey: ["admin-order", invoiceNo] });
       qc.invalidateQueries({ queryKey: ["admin-orders"], exact: false });
       orderQuery.refetch();
-      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-      setNotice({
-        type: "success",
-        text: isIndo ? "Status pesanan berhasil diperbarui." : "Order status updated successfully.",
-      });
-      noticeTimerRef.current = setTimeout(() => {
-        setNotice(null);
-        noticeTimerRef.current = null;
-      }, 3500);
+      showTransientNotice(
+        "success",
+        isIndo ? "Status pesanan berhasil diperbarui." : "Order status updated successfully.",
+        3500
+      );
     },
     onError: (err) => {
-      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       const msg =
         err?.response?.data?.message ||
         err?.message ||
         (isIndo ? "Gagal memperbarui status pesanan." : "Failed to update order status.");
-      setNotice({ type: "error", text: msg });
-      noticeTimerRef.current = setTimeout(() => {
-        setNotice(null);
-        noticeTimerRef.current = null;
-      }, 5000);
+      showTransientNotice("error", msg, 5000);
     },
   });
 
@@ -166,7 +185,49 @@ export default function OrderDetail() {
   };
 
   const handleOpenInvoice = () => {
+    setIsAuditReportOpen(false);
+    setIsShippingLabelOpen(false);
     setIsInvoiceModalOpen(true);
+  };
+
+  const handleOpenAuditReport = () => {
+    setIsInvoiceModalOpen(false);
+    setIsShippingLabelOpen(false);
+    setIsAuditReportOpen(true);
+  };
+
+  const handleOpenShippingLabel = async (suborderId = null) => {
+    const orderId = order?.id || order?.orderId;
+    if (!orderId || isLoadingLabel) return;
+    try {
+      setIsLoadingLabel(true);
+      const label = await fetchAdminOrderShippingLabel(orderId, suborderId);
+      if (!label?.canPrint) {
+        showTransientNotice(
+          "error",
+          label?.reason ||
+            (isIndo
+              ? "Label pengiriman tidak tersedia untuk pesanan ini."
+              : "Shipping label is not available for this order."),
+          5000
+        );
+        return;
+      }
+      setIsInvoiceModalOpen(false);
+      setIsAuditReportOpen(false);
+      setShippingLabel(label);
+      setIsShippingLabelOpen(true);
+    } catch (err) {
+      showTransientNotice(
+        "error",
+        err?.response?.data?.message ||
+          err?.message ||
+          (isIndo ? "Gagal memuat label pengiriman." : "Failed to load shipping label."),
+        5000
+      );
+    } finally {
+      setIsLoadingLabel(false);
+    }
   };
 
   const isEmpty = !orderQuery.isLoading && !orderQuery.isError && !order;
@@ -189,22 +250,46 @@ export default function OrderDetail() {
             onUpdateStatus={handleUpdateStatus}
             isUpdating={updateMutation.isPending}
             onPrint={handleOpenInvoice}
+            onOpenAuditReport={handleOpenAuditReport}
+            onPrintShippingLabel={handleOpenShippingLabel}
+            isLoadingShippingLabel={isLoadingLabel}
             onRefreshOrder={() => {
               qc.invalidateQueries({ queryKey: ["admin", "shipping-reconciliation"] });
               orderQuery.refetch();
             }}
             noticeMessage={notice}
           />
-          {isInvoiceModalOpen && adminInvoiceData ? (
-            <>
-              <AccountOrderInvoiceModal
-                isOpen={isInvoiceModalOpen}
-                onClose={() => setIsInvoiceModalOpen(false)}
-                invoiceData={adminInvoiceData}
-              />
-              <AccountOrderInvoicePrint invoiceData={adminInvoiceData} />
-            </>
+
+          {/* Always-mounted clean A4 Invoice portal protects direct Ctrl+P from leaking Admin UI */}
+          {adminInvoiceData && !isAuditReportOpen && !isShippingLabelOpen ? (
+            <AccountOrderInvoicePrint invoiceData={adminInvoiceData} />
           ) : null}
+
+          {isInvoiceModalOpen && adminInvoiceData ? (
+            <AccountOrderInvoiceModal
+              isOpen={isInvoiceModalOpen}
+              onClose={() => setIsInvoiceModalOpen(false)}
+              invoiceData={adminInvoiceData}
+            />
+          ) : null}
+
+          {isAuditReportOpen && adminAuditReportData ? (
+            <AdminOrderAuditReportModal
+              isOpen={isAuditReportOpen}
+              onClose={() => setIsAuditReportOpen(false)}
+              report={adminAuditReportData}
+            />
+          ) : null}
+
+          <SellerShippingLabelModal
+            isOpen={isShippingLabelOpen}
+            onClose={() => {
+              setIsShippingLabelOpen(false);
+              setShippingLabel(null);
+            }}
+            label={shippingLabel}
+            isIndo={isIndo}
+          />
         </>
       )}
     </QueryState>

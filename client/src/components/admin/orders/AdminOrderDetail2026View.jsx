@@ -262,6 +262,9 @@ export default function AdminOrderDetail2026View({
   onUpdateStatus,
   isUpdating = false,
   onPrint,
+  onOpenAuditReport,
+  onPrintShippingLabel,
+  isLoadingShippingLabel = false,
   onRefreshOrder,
   noticeMessage = "",
 }) {
@@ -598,6 +601,10 @@ export default function AdminOrderDetail2026View({
   const isShipped = ["shipped", "delivered"].includes(rawStatus);
   const isDelivered = rawStatus === "delivered" || rawStatus === "complete";
   const isNonPhysicalOrder = Boolean(order?.isNonPhysicalOrder);
+  const isCodOrder = ["COD", "CASH"].includes(
+    String(order?.paymentMethod || order?.method || "").toUpperCase()
+  );
+  const canShowShippingLabel = !isNonPhysicalOrder && !isCancelled && (isPaid || isCodOrder);
 
   const timelineSteps = isCancelled
     ? [
@@ -904,6 +911,39 @@ export default function AdminOrderDetail2026View({
               >
                 <FileText size={15} />
                 <span>{t.printLabel}</span>
+              </button>
+            )}
+
+            {onOpenAuditReport && (
+              <button
+                type="button"
+                className="tpsodp2026-btn-outline"
+                onClick={onOpenAuditReport}
+                title={isIndo ? "Laporan Audit & Rekonsiliasi (PDF Internal)" : "Audit & Reconciliation Report (Internal PDF)"}
+              >
+                <ShieldCheck size={15} />
+                <span>{isIndo ? "Laporan Audit" : "Audit Report"}</span>
+              </button>
+            )}
+
+            {onPrintShippingLabel && canShowShippingLabel && (
+              <button
+                type="button"
+                className="tpsodp2026-btn-outline"
+                onClick={() => onPrintShippingLabel(suborderId)}
+                disabled={isLoadingShippingLabel}
+                title={isIndo ? "Cetak Label Pengiriman Thermal 100×150 mm" : "Print 100×150 mm Thermal Shipping Label"}
+              >
+                <Printer size={15} />
+                <span>
+                  {isLoadingShippingLabel
+                    ? isIndo
+                      ? "Memuat Label..."
+                      : "Loading Label..."
+                    : isIndo
+                      ? "Label (100×150)"
+                      : "Shipping Label"}
+                </span>
               </button>
             )}
 

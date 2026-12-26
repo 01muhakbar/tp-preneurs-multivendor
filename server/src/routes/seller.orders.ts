@@ -799,7 +799,7 @@ const formatCanonicalSuborderRef = (
   return suborderId > 0 ? `TP-S${String(suborderId).padStart(4, "0")}` : clean || "-";
 };
 
-const buildSellerShippingLabel = (suborder: any) => {
+export const buildSellerShippingLabel = (suborder: any) => {
   const order = suborder?.order ?? suborder?.get?.("order") ?? null;
   const store = suborder?.store ?? suborder?.get?.("store") ?? null;
   const shipment = suborder?.shipment ?? suborder?.get?.("shipment") ?? null;
@@ -1461,7 +1461,9 @@ const filterUnsupportedSuborderItemSnapshotFields = async (include: any[]) => {
 };
 
 const getListInclude = () => filterUnsupportedSuborderItemSnapshotFields(listInclude);
-const getDetailInclude = () => filterUnsupportedSuborderItemSnapshotFields(detailInclude);
+export const getSellerSuborderDetailInclude = () =>
+  filterUnsupportedSuborderItemSnapshotFields(detailInclude);
+const getDetailInclude = getSellerSuborderDetailInclude;
 
 const serializeListItem = (suborder: any, sellerAccess: any = null) => {
   const order = suborder?.order ?? suborder?.get?.("order") ?? null;

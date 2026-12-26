@@ -743,6 +743,15 @@ export const fetchAdminOrderByInvoice = async (invoiceNo) => {
   return { data: normalizeAdminOrderDetail(raw) };
 };
 
+export const fetchAdminOrderShippingLabel = async (orderIdOrRef, suborderId = null) => {
+  const params = suborderId ? { suborderId } : undefined;
+  const { data } = await adminApi.get(
+    `/admin/orders/${encodeURIComponent(String(orderIdOrRef))}/shipping-label`,
+    { params }
+  );
+  return data?.data ?? null;
+};
+
 export const updateAdminOrderStatus = async (id, payload) => {
   const { data } = await adminApi.patch(
     `/admin/orders/${id}/status`,

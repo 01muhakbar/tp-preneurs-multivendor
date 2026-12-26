@@ -659,7 +659,7 @@ const formatCanonicalSuborderRef = (rawSuborderNumber, canonicalOrderNumber, sub
     }
     return suborderId > 0 ? `TP-S${String(suborderId).padStart(4, "0")}` : clean || "-";
 };
-const buildSellerShippingLabel = (suborder) => {
+export const buildSellerShippingLabel = (suborder) => {
     const order = suborder?.order ?? suborder?.get?.("order") ?? null;
     const store = suborder?.store ?? suborder?.get?.("store") ?? null;
     const shipment = suborder?.shipment ?? suborder?.get?.("shipment") ?? null;
@@ -1227,7 +1227,8 @@ const filterUnsupportedSuborderItemSnapshotFields = async (include) => {
     });
 };
 const getListInclude = () => filterUnsupportedSuborderItemSnapshotFields(listInclude);
-const getDetailInclude = () => filterUnsupportedSuborderItemSnapshotFields(detailInclude);
+export const getSellerSuborderDetailInclude = () => filterUnsupportedSuborderItemSnapshotFields(detailInclude);
+const getDetailInclude = getSellerSuborderDetailInclude;
 const serializeListItem = (suborder, sellerAccess = null) => {
     const order = suborder?.order ?? suborder?.get?.("order") ?? null;
     const buyer = order?.customer ?? order?.get?.("customer") ?? null;

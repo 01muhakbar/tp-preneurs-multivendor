@@ -252,3 +252,15 @@
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(254, 111, 5, 0.25);
 }
+
+/* Global Ctrl+P guard: never leak Admin Workspace controls, stepper, or forms to printed output */
+@media print {
+  .admin-order-detail-root,
+  .tpsodp2026-topbar,
+  .tpsodp2026-stepper,
+  .admin-status-control,
+  .admin-btn-sync-audit,
+  .admin-btn-order-status {
+    display: none !important;
+  }
+}

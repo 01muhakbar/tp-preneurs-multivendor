@@ -26,6 +26,7 @@ import { assertAdminOrderDeletionAllowed, deleteOrderCascade, } from "../service
 import { DuitkuCallbackInbox, IpaymuCallbackInbox, OrderCollectionClaim, OrderPaymentAttempt, OrderPaymentAttemptEvent, } from "../models/index.js";
 import { buildPaymentCollectionDto } from "../services/payments/paymentCollectionDto.service.js";
 import { parseIpaymuDirectInstruction, resolveIpaymuPaymentMethodDisplay, } from "../services/ipaymu/ipaymuPaymentChannels.service.js";
+import { buildSellerShippingLabel, getSellerSuborderDetailInclude, } from "./seller.orders.js";
 import sequelize from "../config/database.js";
 const router = Router();
 const asSingle = (v) => (Array.isArray(v) ? v[0] : v);
@@ -1972,6 +1973,67 @@ router.get("/disputes/queue", requireStaffOrAdmin, async (req, res) => {
             success: false,
             message: "Gagal memuat antrean sengketa pengembalian.",
             detail: error instanceof Error ? error.message : String(error),
+        });
+    }
+});
+router.get("/:id/shipping-label", requireStaffOrAdmin, async (req, res) => {
+    try {
+        const idStr = String(asSingle(req.params.id) ?? "").trim();
+        const requestedSuborderId = Number(asSingle(req.query?.suborderId) || 0);
+        if (!idStr) {
+            return res.status(400).json({ success: false, message: "Invalid order reference." });
+        }
+        const order = await Order.findOne({
+            where: resolveOrderWhere(idStr),
+            attributes: ["id"],
+        });
+        if (!order) {
+            return res.status(404).json({ success: false, message: "Order not found." });
+        }
+        const orderId = Number(getAttr(order, "id") || 0);
+        const suborderWhere = { orderId };
+        if (Number.isFinite(requestedSuborderId) && requestedSuborderId > 0) {
+            suborderWhere.id = requestedSuborderId;
+        }
+        const suborder = await Suborder.findOne({
+            where: suborderWhere,
+            attributes: [
+                "id",
+                "orderId",
+                "suborderNumber",
+                "storeId",
+                "storePaymentProfileId",
+                "subtotalAmount",
+                "shippingAmount",
+                "serviceFeeAmount",
+                "totalAmount",
+                "paymentMethod",
+                "paymentStatus",
+                "fulfillmentStatus",
+                "paidAt",
+                "createdAt",
+                "updatedAt",
+            ],
+            include: await getSellerSuborderDetailInclude(),
+            order: [["id", "ASC"]],
+        });
+        if (!suborder) {
+            return res.status(404).json({
+                success: false,
+                message: "Suborder not found for this order.",
+            });
+        }
+        const label = buildSellerShippingLabel(suborder);
+        return res.json({
+            success: true,
+            data: label,
+        });
+    }
+    catch (error) {
+        console.error("[admin/orders/shipping-label] error", error);
+        return res.status(500).json({
+            success: false,
+            message: "Failed to load admin shipping label.",
         });
     }
 });
