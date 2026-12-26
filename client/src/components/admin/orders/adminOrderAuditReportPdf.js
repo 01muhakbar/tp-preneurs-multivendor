@@ -59,9 +59,9 @@ const formatCompactOrderNumber = (invoiceNo, orderId, createdAt) => {
 const resolveMethodLabel = (order) => {
   const direct = text(
     order?.paymentMethodLabel ||
-      order?.methodLabel ||
-      order?.collection?.paymentMethodLabel ||
-      order?.groups?.[0]?.paymentMethodLabel
+    order?.methodLabel ||
+    order?.collection?.paymentMethodLabel ||
+    order?.groups?.[0]?.paymentMethodLabel
   );
   if (direct) return direct;
   const raw = text(order?.paymentMethod || order?.method).toLowerCase();
@@ -96,11 +96,11 @@ export function buildAdminOrderAuditReportModel({ order, isIndo = false, brandLo
     Array.isArray(order.items) && order.items.length > 0
       ? order.items
       : groups.flatMap((g) =>
-          (Array.isArray(g?.items) ? g.items : []).map((it) => ({
-            ...it,
-            storeName: g.storeName || it.storeName || null,
-          }))
-        );
+        (Array.isArray(g?.items) ? g.items : []).map((it) => ({
+          ...it,
+          storeName: g.storeName || it.storeName || null,
+        }))
+      );
 
   const rawStatus = text(order.rawStatus || order.status || "pending").toLowerCase();
   const paymentStatus = text(order.paymentStatus || "UNPAID").toUpperCase();
@@ -181,8 +181,8 @@ export function buildAdminOrderAuditReportModel({ order, isIndo = false, brandLo
 
   const rawGatewayRef = text(
     order.gatewayTransactionRef ||
-      order.collection?.ipaymuDirectInstruction?.transactionId ||
-      ""
+    order.collection?.ipaymuDirectInstruction?.transactionId ||
+    ""
   );
   const isSameAsOrder =
     rawGatewayRef &&
@@ -313,20 +313,37 @@ export async function downloadAdminOrderAuditReportPdf(reportModel) {
   // HEADER 2 COLUMNS
   if (logoAsset?.dataUrl) {
     const ratio = (logoAsset.width || 1) / (logoAsset.height || 1);
-    const maxH = 10;
-    const maxW = 46;
-    let drawW = maxH * ratio;
-    let drawH = maxH;
-    if (drawW > maxW) {
-      drawW = maxW;
-      drawH = drawW / ratio;
+    if (ratio < 1.8) {
+      const emblemH = 10;
+      const emblemW = emblemH * ratio;
+      doc.addImage(logoAsset.dataUrl, "PNG", margin, y - 1, emblemW, emblemH);
+      const wordX = margin + emblemW + 2.5;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(15);
+      doc.setTextColor(...NAVY);
+      doc.text("TP", wordX, y + 5.8);
+      const tpW = doc.getTextWidth("TP");
+      doc.setTextColor(...ORANGE);
+      doc.text("PRENEURS", wordX + tpW + 1, y + 5.8);
+    } else {
+      const maxH = 10;
+      const maxW = 46;
+      let drawW = maxH * ratio;
+      let drawH = maxH;
+      if (drawW > maxW) {
+        drawW = maxW;
+        drawH = drawW / ratio;
+      }
+      doc.addImage(logoAsset.dataUrl, "PNG", margin, y - 1, drawW, drawH);
     }
-    doc.addImage(logoAsset.dataUrl, "PNG", margin, y - 1, drawW, drawH);
   } else {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(15);
     doc.setTextColor(...NAVY);
-    doc.text("TP PRENEURS", margin, y + 6);
+    doc.text("TP", margin, y + 6);
+    const tpW = doc.getTextWidth("TP");
+    doc.setTextColor(...ORANGE);
+    doc.text("PRENEURS", margin + tpW + 1, y + 6);
   }
 
   doc.setFont("helvetica", "normal");

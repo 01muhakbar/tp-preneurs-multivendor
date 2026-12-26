@@ -34,12 +34,18 @@ function ShippingLabelSheet({ vm, logoSrc, barcodeUrl, qrDataUrl, isIndo }) {
         <div className="slabel-header__left">
           <div className="slabel-brand">
             {logoSrc && !logoFailed ? (
-              <img
-                src={logoSrc}
-                alt="TP PRENEURS"
-                className="slabel-brand__logo"
-                onError={() => setLogoFailed(true)}
-              />
+              <div className="slabel-brand__lockup">
+                <img
+                  src={logoSrc}
+                  alt="TP PRENEURS"
+                  className="slabel-brand__logo"
+                  onError={() => setLogoFailed(true)}
+                />
+                <div className="slabel-brand__wordmark">
+                  <span className="slabel-brand__tp">TP</span>
+                  <span className="slabel-brand__preneurs">PRENEURS</span>
+                </div>
+              </div>
             ) : (
               <div className="slabel-brand__wordmark">
                 <span className="slabel-brand__tp">TP</span>
@@ -48,7 +54,7 @@ function ShippingLabelSheet({ vm, logoSrc, barcodeUrl, qrDataUrl, isIndo }) {
             )}
           </div>
           <div className="slabel-courier-line">
-            <strong>{vm.courierName.toUpperCase()}</strong>
+            <strong>{vm.courierName}</strong>
             <span className="slabel-service-pill">{vm.serviceLabel}</span>
           </div>
           <div className="slabel-order-ref">
@@ -219,7 +225,7 @@ export function SellerShippingLabelModal({ isOpen, onClose, label, isIndo = true
     } catch (err) {
       toast.error(
         err?.message ||
-          (isIndo ? "Gagal mengunduh PDF label pengiriman." : "Failed to download shipping label PDF.")
+        (isIndo ? "Gagal mengunduh PDF label pengiriman." : "Failed to download shipping label PDF.")
       );
     } finally {
       setIsDownloading(false);

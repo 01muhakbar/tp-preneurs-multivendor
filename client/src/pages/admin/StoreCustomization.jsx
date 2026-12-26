@@ -5335,7 +5335,20 @@ export default function StoreCustomizationPage() {
   };
 
   const onPreviewStorefront = () => {
-    window.open("/", "_blank", "noopener,noreferrer");
+    const tabPreviewPathMap = {
+      home: "/",
+      shop: "/shop",
+      aboutUs: "/about-us",
+      contactUs: "/contact-us",
+      offers: "/offers",
+      faqs: "/faq",
+      privacyPolicyTerms: "/privacy-policy",
+      shoppingCart: "/cart",
+      checkout: "/checkout",
+      categories: "/shop",
+    };
+    const targetPath = tabPreviewPathMap[activeTab] || "/";
+    window.open(targetPath, "_blank", "noopener,noreferrer");
   };
 
   const onResetProductSlugSingleSetting = () => {

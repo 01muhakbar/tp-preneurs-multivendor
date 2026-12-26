@@ -151,6 +151,7 @@
   from {
     transform: rotate(0deg);
   }
+
   to {
     transform: rotate(360deg);
   }
@@ -209,16 +210,22 @@
   min-width: 0;
 }
 
+.slabel-brand__lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.8mm;
+}
+
 .slabel-brand__logo {
   display: block;
-  max-height: 8.5mm;
-  max-width: 38mm;
+  max-height: 7.5mm;
+  max-width: 12mm;
   width: auto;
   object-fit: contain;
 }
 
 .slabel-brand__wordmark {
-  font-size: 12pt;
+  font-size: 11pt;
   font-weight: 900;
   letter-spacing: -0.02em;
   line-height: 1;
@@ -532,7 +539,7 @@
 }
 
 @media print {
-  body.tp-printing-shipping-label > :not(.seller-shipping-label-root) {
+  body.tp-printing-shipping-label> :not(.seller-shipping-label-root) {
     display: none !important;
   }
 

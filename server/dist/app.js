@@ -114,8 +114,8 @@ app.use("/api/store", stripeWebhookRouter);
 app.use("/api/payments/duitku", duitkuCallbackRouter);
 app.use("/api/payments/ipaymu", ipaymuCallbackRouter);
 app.use("/api/payments/direct", directPayRouter);
-app.use(express.json({ limit: "5mb" }));
-app.use(express.urlencoded({ extended: true, limit: "5mb" }));
+app.use(express.json({ limit: "25mb" }));
+app.use(express.urlencoded({ extended: true, limit: "25mb" }));
 const normalizeClientBaseUrl = () => {
     const configured = String(process.env.CLIENT_URL || process.env.CORS_ORIGIN || getRuntimePublicOrigin() || "").trim();
     const fallback = "http://localhost:5173";

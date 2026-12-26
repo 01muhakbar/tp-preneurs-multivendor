@@ -3,27 +3,22 @@ import { useTranslation } from "react-i18next";
 import {
   Award,
   BookOpen,
-  Check,
-  ChevronRight,
+  Database,
   Eye,
-  HeartHandshake,
-  Image as ImageIcon,
+  Globe,
   Lightbulb,
+  Loader2,
   Monitor,
-  Plus,
-  RefreshCw,
   Rocket,
   RotateCcw,
   Save,
-  ShieldCheck,
   Smartphone,
-  Sparkles,
   Trash2,
   Upload,
   User,
-  Users,
 } from "lucide-react";
 import StoreCustomizationTabNav2026 from "./StoreCustomizationTabNav2026.jsx";
+import { resolveAssetUrl } from "../../../lib/assetUrl.js";
 import "./StoreCustomizationAboutUsSettings2026.css";
 
 const toText = (value, fallback = "") => {
@@ -67,6 +62,62 @@ const DEFAULT_MEMBERS = [
   },
 ];
 
+/**
+ * Compresses & optimizes uploaded image into a deploy-safe Data URL stored directly in MySQL LONGTEXT.
+ * Keeps images sharp while reducing 3-5MB uploads down to ~40-150KB so Save/Publish never hits 413 limits.
+ */
+const optimizeImageToDataUrl = (file, { maxDimension = 1400, quality = 0.84 } = {}) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read image file."));
+    reader.onload = () => {
+      const rawDataUrl = String(reader.result || "");
+      if (!rawDataUrl.startsWith("data:image/")) {
+        reject(new Error("Unsupported image format."));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(rawDataUrl);
+      img.onload = () => {
+        try {
+          const naturalW = img.naturalWidth || img.width || 0;
+          const naturalH = img.naturalHeight || img.height || 0;
+          if (!naturalW || !naturalH) {
+            resolve(rawDataUrl);
+            return;
+          }
+          const longest = Math.max(naturalW, naturalH);
+          const scale = longest > maxDimension ? maxDimension / longest : 1;
+          const targetW = Math.max(1, Math.round(naturalW * scale));
+          const targetH = Math.max(1, Math.round(naturalH * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          // Prefer WebP for best size/quality ratio; fallback to JPEG/PNG
+          let optimized = canvas.toDataURL("image/webp", quality);
+          if (!optimized.startsWith("data:image/webp")) {
+            optimized = canvas.toDataURL(
+              file.type === "image/png" ? "image/png" : "image/jpeg",
+              quality
+            );
+          }
+          // Only use optimized if smaller than original or image was resized
+          resolve(optimized.length < rawDataUrl.length || scale < 1 ? optimized : rawDataUrl);
+        } catch {
+          resolve(rawDataUrl);
+        }
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+
 const normalizeAboutUsData = (source) => {
   const root = isPlainObject(source) ? source : {};
 
@@ -80,9 +131,12 @@ const normalizeAboutUsData = (source) => {
   const boxTwo = isPlainObject(topContentLeft.boxTwo) ? topContentLeft.boxTwo : {};
   const boxThree = isPlainObject(topContentLeft.boxThree) ? topContentLeft.boxThree : {};
 
-  const rawMembers = Array.isArray(ourTeam.members) ? ourTeam.members : [];
+  const hasExplicitMembers = Array.isArray(ourTeam.members);
+  const rawMembers = hasExplicitMembers ? ourTeam.members : [];
   const normalizedMembers = Array.from({ length: 6 }).map((_, idx) => {
-    const fallback = DEFAULT_MEMBERS[idx];
+    const fallback = hasExplicitMembers
+      ? { title: "", subTitle: "", imageDataUrl: "" }
+      : DEFAULT_MEMBERS[idx];
     const cur = rawMembers[idx] || {};
     return {
       title: toText(cur.title, fallback.title),
@@ -161,6 +215,17 @@ const normalizeAboutUsData = (source) => {
   };
 };
 
+const getInitials = (name) => {
+  const parts = String(name || "")
+    .replace(/^(Dr\.|Prof\.|Ir\.|H\.|Hj\.)\s+/i, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return "TP";
+};
+
 function Switch({ checked, onChange, ariaLabel }) {
   return (
     <button
@@ -184,24 +249,47 @@ function ImageUploadDropzone({
   onChange,
   onRemove,
   isId,
+  compact = false,
+  maxDimension = 1400,
 }) {
   const fileInputRef = useRef(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [uploadError, setUploadError] = useState("");
 
-  const handleFile = (file) => {
+  const previewSrc = value ? resolveAssetUrl(value) : "";
+
+  const handleFile = async (file) => {
     if (!file) return;
+    setUploadError("");
     if (!file.type.startsWith("image/")) {
-      alert(isId ? "Format file harus berupa gambar (JPG, PNG, WEBP)." : "Please select an image file (JPG, PNG, WEBP).");
+      setUploadError(
+        isId
+          ? "Format file harus berupa gambar (JPG, PNG, WEBP)."
+          : "Please select an image file (JPG, PNG, WEBP)."
+      );
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      alert(isId ? "Ukuran gambar maksimal 5MB." : "Image size must not exceed 5MB.");
+      setUploadError(
+        isId ? "Ukuran gambar maksimal 5MB." : "Image size must not exceed 5MB."
+      );
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      onChange?.(String(reader.result || ""));
-    };
-    reader.readAsDataURL(file);
+    try {
+      setIsProcessing(true);
+      const optimizedDataUrl = await optimizeImageToDataUrl(file, {
+        maxDimension,
+        quality: 0.84,
+      });
+      onChange?.(optimizedDataUrl);
+    } catch (err) {
+      setUploadError(
+        err?.message ||
+          (isId ? "Gagal memproses gambar." : "Failed to process image.")
+      );
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const onDrop = (e) => {
@@ -212,40 +300,64 @@ function ImageUploadDropzone({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <label htmlFor={id} className="text-xs font-bold text-slate-700 dark:text-slate-300">
-          {label}
-        </label>
-        {specNote ? (
-          <span className="text-[11px] font-semibold text-slate-400">
-            {specNote}
-          </span>
-        ) : null}
-      </div>
+      {label || specNote ? (
+        <div className="flex items-center justify-between gap-2">
+          {label ? (
+            <label htmlFor={id} className="text-xs font-bold text-slate-700 dark:text-slate-300">
+              {label}
+            </label>
+          ) : (
+            <span />
+          )}
+          {specNote ? (
+            <span className="text-[11px] font-semibold text-slate-400">
+              {specNote}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
-      {value ? (
+      {previewSrc ? (
         <div className="relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-white/10 dark:bg-slate-900">
           <img
-            src={value}
-            alt={label}
-            className="max-h-48 w-full object-contain p-2"
+            src={previewSrc}
+            alt={label || "Uploaded preview"}
+            className={`w-full object-contain p-2 ${compact ? "max-h-36" : "max-h-48"}`}
           />
-          <div className="flex items-center justify-between border-t border-slate-200 bg-white/90 p-2 backdrop-blur dark:border-white/10 dark:bg-slate-950/90">
-            <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-              {isId ? "Gambar Terunggah" : "Image Uploaded"}
-            </span>
-            <div className="flex items-center gap-2">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white/90 p-2 backdrop-blur dark:border-white/10 dark:bg-slate-950/90 ${
+              compact ? "flex-col items-stretch" : ""
+            }`}
+          >
+            {!compact ? (
+              <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                {value?.startsWith("data:image/")
+                  ? isId
+                    ? "Tersimpan di Database (Tahan Deploy)"
+                    : "DB-Persisted Image (Deploy-Safe)"
+                  : isId
+                    ? "Gambar Terunggah"
+                    : "Image Uploaded"}
+              </span>
+            ) : null}
+            <div className={`flex items-center gap-1.5 ${compact ? "w-full justify-between" : ""}`}>
               <button
                 type="button"
+                disabled={isProcessing}
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:text-slate-200"
+                className={`rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-slate-800 ${
+                  compact ? "flex-1 text-center" : ""
+                }`}
               >
-                {isId ? "Ganti" : "Change"}
+                {isProcessing ? "..." : isId ? "Ganti" : "Change"}
               </button>
               <button
                 type="button"
+                disabled={isProcessing}
                 onClick={onRemove}
-                className="rounded-lg border border-rose-200 px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 dark:border-rose-900/40 dark:text-rose-400"
+                className={`rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50 dark:border-rose-900/40 dark:text-rose-400 dark:hover:bg-rose-950/40 ${
+                  compact ? "flex-1 text-center" : ""
+                }`}
               >
                 {isId ? "Hapus" : "Remove"}
               </button>
@@ -254,20 +366,36 @@ function ImageUploadDropzone({
         </div>
       ) : (
         <div
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => !isProcessing && fileInputRef.current?.click()}
           onDragOver={(e) => e.preventDefault()}
           onDrop={onDrop}
           className="au26-upload-box"
         >
-          <Upload className="h-6 w-6 text-[#034c85] dark:text-sky-400 mb-1" />
+          {isProcessing ? (
+            <Loader2 className="h-6 w-6 animate-spin text-[#034c85] dark:text-sky-400 mb-1" />
+          ) : (
+            <Upload className="h-6 w-6 text-[#034c85] dark:text-sky-400 mb-1" />
+          )}
           <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
-            {isId ? "Klik atau seret gambar ke sini" : "Click or drag image here"}
+            {isProcessing
+              ? isId
+                ? "Mengoptimalkan gambar..."
+                : "Optimizing image..."
+              : isId
+                ? "Klik atau seret gambar ke sini"
+                : "Click or drag image here"}
           </p>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            JPG, PNG, WEBP • Maks 5MB
+            JPG, PNG, WEBP • {isId ? "Otomatis disimpan di DB" : "Auto-optimized & saved in DB"}
           </p>
         </div>
       )}
+
+      {uploadError ? (
+        <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+          {uploadError}
+        </p>
+      ) : null}
 
       <input
         ref={fileInputRef}
@@ -297,17 +425,22 @@ export default function StoreCustomizationAboutUsSettings2026({
   isSaving,
   isPublishing,
   meta = {},
+  language = "en",
+  languages = [],
+  onLanguageChange,
   isLoading = false,
 }) {
   const { i18n } = useTranslation();
   const isId = Boolean(i18n.language?.toLowerCase().startsWith("id"));
   const [previewDevice, setPreviewDevice] = useState("desktop");
   const [activeMemberIdx, setActiveMemberIdx] = useState(0);
+  const [hasLocalEdits, setHasLocalEdits] = useState(false);
 
   const state = useMemo(() => normalizeAboutUsData(value), [value]);
 
   const emit = (patch) => {
-    const next = { ...state, ...patch, status: "draft", publishStatus: "draft" };
+    setHasLocalEdits(true);
+    const next = { ...state, ...patch };
     onChange?.(next);
   };
 
@@ -347,48 +480,145 @@ export default function StoreCustomizationAboutUsSettings2026({
     updateOurTeam({ members: nextMembers });
   };
 
-  const published =
-    state.status === "published" ||
-    state.publishStatus === "published" ||
-    meta?.status === "published";
+  const handleClearMember = (index) => {
+    const target = state.ourTeam.members[index];
+    const hasContent = Boolean(target?.title || target?.subTitle || target?.imageDataUrl);
+    if (!hasContent) return;
+    const confirmed = window.confirm(
+      isId
+        ? `Kosongkan slot Anggota ${index + 1} (${target.title || "kosong"})? Slot kosong tidak akan tampil di halaman publik About Us.`
+        : `Clear Member slot ${index + 1} (${target.title || "empty"})? Empty slots are hidden on the public About Us page.`
+    );
+    if (!confirmed) return;
+    updateMember(index, { title: "", subTitle: "", imageDataUrl: "" });
+  };
 
-  const activeMember = state.ourTeam.members[activeMemberIdx] || DEFAULT_MEMBERS[0];
+  const handleSaveDraftClick = () => {
+    setHasLocalEdits(false);
+    onSave?.({ publish: false });
+  };
+
+  const handlePublishClick = () => {
+    setHasLocalEdits(false);
+    onPublish?.();
+  };
+
+  const handleResetClick = () => {
+    const confirmed = window.confirm(
+      isId
+        ? "Batalkan perubahan yang belum disimpan dan muat ulang dari draf terakhir di database?"
+        : "Discard unsaved edits and reload the last saved draft from the database?"
+    );
+    if (!confirmed) return;
+    setHasLocalEdits(false);
+    onReset?.();
+  };
+
+  const hasUnpublishedChanges = Boolean(meta?.hasUnpublishedChanges) || hasLocalEdits;
+  const isPublishedLive = Boolean(meta?.publishedAt || meta?.status === "published") && !hasUnpublishedChanges;
+
+  const activeMember = state.ourTeam.members[activeMemberIdx] || {
+    title: "",
+    subTitle: "",
+    imageDataUrl: "",
+  };
+  const populatedMembers = useMemo(
+    () =>
+      state.ourTeam.members.filter(
+        (m) => Boolean(String(m?.title || "").trim() || String(m?.subTitle || "").trim() || String(m?.imageDataUrl || "").trim())
+      ),
+    [state.ourTeam.members]
+  );
+
+  const availableLanguages = useMemo(() => {
+    const list = Array.isArray(languages) && languages.length > 0
+      ? languages.map((item) => {
+          const code = String(item?.isoCode || item?.code || item || "en").toLowerCase();
+          const name = String(item?.name || code.toUpperCase());
+          return { code, name };
+        })
+      : [
+          { code: "en", name: "English (EN)" },
+          { code: "id", name: "Indonesia (ID)" },
+        ];
+    const seen = new Set();
+    return list.filter((item) => {
+      if (!item.code || seen.has(item.code)) return false;
+      seen.add(item.code);
+      return true;
+    });
+  }, [languages]);
+
+  const currentLangCode = String(language || "en").toLowerCase();
 
   return (
     <div className="au26-container space-y-6 pb-20">
       {/* Top Header */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white sm:text-3xl">
               {isId ? "Kustomisasi Toko" : "Store Customizations"}
             </h1>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ${
-                published ? "au26-badge-navy" : "au26-badge-orange"
+                isPublishedLive ? "au26-badge-navy" : "au26-badge-orange"
               }`}
             >
               <span
-                className={`h-1.5 w-1.5 rounded-full ${published ? "bg-[#034c85]" : "bg-[#fe6f05]"}`}
+                className={`h-1.5 w-1.5 rounded-full ${isPublishedLive ? "bg-[#034c85] dark:bg-sky-400" : "bg-[#fe6f05]"}`}
               />
-              {published ? (isId ? "Diterbitkan" : "Published") : isId ? "Draf" : "Draft"}
+              {isPublishedLive
+                ? isId
+                  ? "Terpublikasi"
+                  : "Published"
+                : hasLocalEdits
+                  ? isId
+                    ? "Belum Disimpan"
+                    : "Unsaved Edits"
+                  : isId
+                    ? "Draf Aktif"
+                    : "Draft Active"}
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
             {isId
-              ? "Kelola cerita, 3 pilar nilai, visi-misi, dan profil tim pada halaman Tentang Kami."
-              : "Configure story, core pillars, vision-mission, and team profiles on the About Us page."}
+              ? "Kelola cerita, 3 pilar nilai, visi-misi, dan profil tim pada halaman Tentang Kami. Semua konten & gambar tersimpan permanen di database."
+              : "Configure story, core pillars, vision-mission, and team profiles on About Us. All content & images are stored persistently in the database."}
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Content Language Switcher (EN / ID) */}
+          {onLanguageChange ? (
+            <div className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-bold text-slate-700 shadow-sm dark:border-white/10 dark:bg-slate-900 dark:text-slate-200">
+              <Globe className="h-3.5 w-3.5 text-[#034c85] dark:text-sky-400" />
+              <select
+                value={currentLangCode}
+                disabled={isLoading || isSaving || isPublishing}
+                onChange={(e) => {
+                  setHasLocalEdits(false);
+                  onLanguageChange(e.target.value);
+                }}
+                aria-label={isId ? "Pilih bahasa konten About Us" : "Select About Us content language"}
+                className="bg-transparent text-xs font-bold text-slate-800 outline-none dark:text-slate-100"
+              >
+                {availableLanguages.map((opt) => (
+                  <option key={opt.code} value={opt.code} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">
+                    {opt.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
           <button
             type="button"
             onClick={onPreview}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200"
           >
-            <Eye className="h-4 w-4 text-[#034c85]" />
-            <span>{isId ? "Pratinjau Toko" : "Preview Storefront"}</span>
+            <Eye className="h-4 w-4 text-[#034c85] dark:text-sky-400" />
+            <span>{isId ? "Buka Halaman About Us" : "Preview About Us"}</span>
           </button>
         </div>
       </header>
@@ -409,7 +639,7 @@ export default function StoreCustomizationAboutUsSettings2026({
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isId
-                    ? "Judul banner paling atas pada halaman Tentang Kami."
+                    ? "Judul banner paling atas dan gambar latar opsional pada halaman Tentang Kami."
                     : "Top banner title and optional background image."}
                 </p>
               </div>
@@ -438,6 +668,7 @@ export default function StoreCustomizationAboutUsSettings2026({
                 id="au-header-bg-input"
                 label={isId ? "Latar Belakang Header (Opsional)" : "Header Background Image (Optional)"}
                 specNote="1200×360 px"
+                maxDimension={1400}
                 value={state.pageHeader.backgroundImageDataUrl}
                 onChange={(url) => updatePageHeader({ backgroundImageDataUrl: url })}
                 onRemove={() => updatePageHeader({ backgroundImageDataUrl: "" })}
@@ -557,6 +788,7 @@ export default function StoreCustomizationAboutUsSettings2026({
                     id="au-hero-visual-input"
                     label=""
                     specNote="600×500 px"
+                    maxDimension={1200}
                     value={state.topContentRight.imageDataUrl}
                     onChange={(url) => updateTopContentRight({ imageDataUrl: url })}
                     onRemove={() => updateTopContentRight({ imageDataUrl: "" })}
@@ -592,6 +824,7 @@ export default function StoreCustomizationAboutUsSettings2026({
                 id="au-content-image-input"
                 label={isId ? "Gambar Visi & Misi" : "Vision & Mission Image"}
                 specNote="600×400 px"
+                maxDimension={1200}
                 value={state.contentSection.contentImageDataUrl}
                 onChange={(url) => updateContentSection({ contentImageDataUrl: url })}
                 onRemove={() => updateContentSection({ contentImageDataUrl: "" })}
@@ -633,8 +866,8 @@ export default function StoreCustomizationAboutUsSettings2026({
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isId
-                    ? "Kelola profil 6 anggota tim yang tampil di halaman Tentang Kami."
-                    : "Manage 6 team member profiles displayed on About Us."}
+                    ? `Kelola hingga 6 profil anggota tim (${populatedMembers.length} aktif). Slot kosong otomatis disembunyikan.`
+                    : `Manage up to 6 team member profiles (${populatedMembers.length} active). Empty slots are automatically hidden.`}
                 </p>
               </div>
               <Switch
@@ -676,42 +909,69 @@ export default function StoreCustomizationAboutUsSettings2026({
                   {isId ? "Pilih Anggota untuk Diedit:" : "Select Member to Edit:"}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
-                  {state.ourTeam.members.map((member, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setActiveMemberIdx(idx)}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                        activeMemberIdx === idx
-                          ? "bg-[#034c85] text-white shadow-sm"
-                          : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-300"
-                      }`}
-                    >
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-[10px]">
-                        {idx + 1}
-                      </span>
-                      <span>{member.title || `Member ${idx + 1}`}</span>
-                    </button>
-                  ))}
+                  {state.ourTeam.members.map((member, idx) => {
+                    const isFilled = Boolean(
+                      String(member.title || "").trim() ||
+                        String(member.subTitle || "").trim() ||
+                        String(member.imageDataUrl || "").trim()
+                    );
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setActiveMemberIdx(idx)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                          activeMemberIdx === idx
+                            ? "bg-[#034c85] text-white shadow-sm"
+                            : isFilled
+                              ? "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-300"
+                              : "border border-dashed border-slate-300 bg-slate-50 text-slate-400 hover:bg-slate-100 dark:border-white/10 dark:bg-slate-900/40 dark:text-slate-500"
+                        }`}
+                      >
+                        <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-[10px]">
+                          {idx + 1}
+                        </span>
+                        <span>
+                          {member.title || (isId ? `Slot ${idx + 1} (Kosong)` : `Slot ${idx + 1} (Empty)`)}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               {/* Active Member Card Editor */}
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-slate-900/60 space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-2 dark:border-white/10">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-white/10">
                   <span className="text-xs font-black text-[#034c85] dark:text-sky-400">
                     {isId ? `Edit Anggota ${activeMemberIdx + 1}` : `Editing Member ${activeMemberIdx + 1}`}
                   </span>
-                  <span className="text-[11px] font-semibold text-slate-400">
-                    {activeMember.title}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-semibold text-slate-400 truncate max-w-[160px]">
+                      {activeMember.title || (isId ? "Slot kosong" : "Empty slot")}
+                    </span>
+                    {activeMember.title || activeMember.subTitle || activeMember.imageDataUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => handleClearMember(activeMemberIdx)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2 py-0.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 dark:border-rose-900/40 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                        title={isId ? "Kosongkan slot anggota ini" : "Clear this member slot"}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>{isId ? "Kosongkan" : "Clear"}</span>
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-[140px_1fr]">
+                {/* Wider 180px avatar column + compact non-overflowing buttons */}
+                <div className="grid gap-4 sm:grid-cols-[180px_1fr]">
                   <ImageUploadDropzone
                     id={`au-member-img-${activeMemberIdx}`}
                     label={isId ? "Foto Profil" : "Avatar Photo"}
                     specNote="300×300 px"
+                    maxDimension={480}
+                    compact
                     value={activeMember.imageDataUrl}
                     onChange={(url) => updateMember(activeMemberIdx, { imageDataUrl: url })}
                     onRemove={() => updateMember(activeMemberIdx, { imageDataUrl: "" })}
@@ -751,7 +1011,7 @@ export default function StoreCustomizationAboutUsSettings2026({
           </section>
         </div>
 
-        {/* Right Column: Realistic 1:1 Live Storefront Preview */}
+        {/* Right Column: True 1:1 Live Storefront Preview */}
         <div className="space-y-4">
           <section className="au26-card p-5 sticky top-20 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-white/10">
@@ -761,8 +1021,8 @@ export default function StoreCustomizationAboutUsSettings2026({
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isId
-                    ? "Simulasi 1:1 tampilan halaman Tentang Kami di toko pembeli."
-                    : "1:1 real-time simulation on customer About Us page."}
+                    ? `Simulasi langsung halaman Tentang Kami (${currentLangCode.toUpperCase()}).`
+                    : `Real-time simulation of About Us page (${currentLangCode.toUpperCase()}).`}
                 </p>
               </div>
 
@@ -801,78 +1061,113 @@ export default function StoreCustomizationAboutUsSettings2026({
               }`}
             >
               <div className="space-y-4 rounded-xl bg-white p-3 shadow-sm dark:bg-slate-900 border border-slate-200/90 dark:border-white/10">
-                {/* 1. Header Banner Mockup */}
-                {state.pageHeader.enabled ? (
+                {/* 1. Header Banner + Hero Story & Right Visual Illustration */}
+                {state.pageHeader.enabled || state.topContentLeft.enabled || state.topContentRight.enabled ? (
                   <div
-                    className="relative overflow-hidden rounded-xl bg-gradient-to-r from-[#034c85] to-[#023864] p-4 text-white text-center"
+                    className="relative overflow-hidden rounded-xl bg-gradient-to-br from-[#061423] via-[#071d33] to-[#1c120b] p-4 text-white space-y-3"
                     style={
-                      state.pageHeader.backgroundImageDataUrl
+                      state.pageHeader.enabled && state.pageHeader.backgroundImageDataUrl
                         ? {
-                            backgroundImage: `linear-gradient(rgba(3, 76, 133, 0.8), rgba(2, 56, 100, 0.9)), url(${state.pageHeader.backgroundImageDataUrl})`,
+                            backgroundImage: `linear-gradient(135deg, rgba(3, 76, 133, 0.88), rgba(2, 56, 100, 0.72)), url(${resolveAssetUrl(
+                              state.pageHeader.backgroundImageDataUrl
+                            )})`,
                             backgroundSize: "cover",
                             backgroundPosition: "center",
                           }
-                        : {}
+                        : undefined
                     }
                   >
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#fe6f05] bg-white/10 px-2 py-0.5 rounded-full inline-block mb-1">
-                      TP PRENEURS
-                    </span>
-                    <h4 className="text-base font-black truncate">
-                      {state.pageHeader.pageTitle}
-                    </h4>
-                  </div>
-                ) : null}
+                    <div
+                      className={`grid gap-3 items-center ${
+                        previewDevice === "desktop" &&
+                        state.topContentRight.enabled &&
+                        state.topContentRight.imageDataUrl
+                          ? "grid-cols-[1.1fr_0.9fr]"
+                          : "grid-cols-1"
+                      }`}
+                    >
+                      <div className="space-y-1.5">
+                        {state.pageHeader.enabled ? (
+                          <h4 className="text-base font-black leading-tight text-white">
+                            {state.pageHeader.pageTitle}
+                          </h4>
+                        ) : null}
+                        {state.topContentLeft.enabled ? (
+                          <>
+                            <h5 className="text-xs font-extrabold text-slate-100 leading-snug">
+                              {state.topContentLeft.topTitle}
+                            </h5>
+                            <p className="text-[10.5px] text-slate-300 leading-relaxed line-clamp-4">
+                              {state.topContentLeft.topDescription}
+                            </p>
+                          </>
+                        ) : null}
+                      </div>
 
-                {/* 2. Hero Story & 3 Pillars Mockup */}
-                {state.topContentLeft.enabled ? (
-                  <div className="space-y-2.5 pt-2">
-                    <span className="text-[10px] font-extrabold uppercase text-[#fe6f05] tracking-wider block">
-                      OUR STORY
-                    </span>
-                    <h5 className="text-xs font-black text-slate-900 dark:text-white leading-snug">
-                      {state.topContentLeft.topTitle}
-                    </h5>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-3">
-                      {state.topContentLeft.topDescription}
-                    </p>
-
-                    {/* 3 Pillars Mockup */}
-                    <div className="grid gap-2 pt-1 sm:grid-cols-3">
-                      {[state.topContentLeft.boxOne, state.topContentLeft.boxTwo, state.topContentLeft.boxThree].map(
-                        (box, i) => (
-                          <div
-                            key={i}
-                            className="rounded-lg border border-slate-200 bg-slate-50/80 p-2 text-center dark:border-white/5 dark:bg-slate-800"
-                          >
-                            <span className="text-[10px] font-black text-[#034c85] dark:text-sky-400 block truncate">
-                              {box.title}
-                            </span>
-                            <span className="text-[9px] text-[#fe6f05] font-semibold block truncate">
-                              {box.subtitle}
-                            </span>
-                          </div>
-                        )
-                      )}
+                      {state.topContentRight.enabled && state.topContentRight.imageDataUrl ? (
+                        <div className="overflow-hidden rounded-lg border border-white/15 bg-white">
+                          <img
+                            src={resolveAssetUrl(state.topContentRight.imageDataUrl)}
+                            alt="Hero Visual"
+                            className="h-28 w-full object-contain p-1"
+                          />
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
 
-                {/* 3. Vision & Mission Mockup */}
+                {/* 2. 3 Pillars Mockup */}
+                {state.topContentLeft.enabled ? (
+                  <div className={`grid gap-2 ${previewDevice === "mobile" ? "grid-cols-1" : "grid-cols-3"}`}>
+                    {[state.topContentLeft.boxOne, state.topContentLeft.boxTwo, state.topContentLeft.boxThree].map(
+                      (box, i) => (
+                        <div
+                          key={i}
+                          className="rounded-lg border border-slate-200 bg-slate-50/80 p-2 dark:border-white/5 dark:bg-slate-800"
+                        >
+                          <span className="text-[10px] font-black text-[#034c85] dark:text-sky-400 block truncate">
+                            {box.title}
+                          </span>
+                          <span className="text-[9px] text-[#fe6f05] font-semibold block truncate uppercase">
+                            {box.subtitle}
+                          </span>
+                        </div>
+                      )
+                    )}
+                  </div>
+                ) : null}
+
+                {/* 3. Vision & Mission Mockup (with image) */}
                 {state.contentSection.enabled ? (
                   <div className="pt-3 border-t border-slate-100 dark:border-white/5 space-y-2">
                     <span className="text-[10px] font-extrabold uppercase text-[#034c85] dark:text-sky-400 tracking-wider block">
-                      VISION & MISSION
+                      {isId ? "VISI & MISI" : "VISION & MISSION"}
                     </span>
-                    <div className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60 border border-slate-200/70 dark:border-white/5 space-y-1.5">
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
-                        <strong className="text-slate-900 dark:text-white">Visi: </strong>
-                        {state.contentSection.firstParagraph}
-                      </p>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
-                        <strong className="text-slate-900 dark:text-white">Misi: </strong>
-                        {state.contentSection.secondParagraph}
-                      </p>
+                    <div
+                      className={`grid gap-2.5 items-start ${
+                        previewDevice === "desktop" && state.contentSection.contentImageDataUrl
+                          ? "grid-cols-[0.85fr_1.15fr]"
+                          : "grid-cols-1"
+                      }`}
+                    >
+                      {state.contentSection.contentImageDataUrl ? (
+                        <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-white/10">
+                          <img
+                            src={resolveAssetUrl(state.contentSection.contentImageDataUrl)}
+                            alt="Vision & Mission"
+                            className="h-24 w-full object-cover"
+                          />
+                        </div>
+                      ) : null}
+                      <div className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60 border border-slate-200/70 dark:border-white/5 space-y-1.5">
+                        <p className="text-[10.5px] font-bold text-slate-900 dark:text-white leading-snug">
+                          {state.contentSection.firstParagraph}
+                        </p>
+                        <p className="text-[10px] text-slate-600 dark:text-slate-300 leading-snug">
+                          {state.contentSection.secondParagraph}
+                        </p>
+                      </div>
                     </div>
                   </div>
                 ) : null}
@@ -885,28 +1180,31 @@ export default function StoreCustomizationAboutUsSettings2026({
                         {state.ourTeam.title}
                       </span>
                       <span className="text-[10px] text-slate-400 font-semibold">
-                        6 Anggota
+                        {populatedMembers.length}{" "}
+                        {isId ? "Anggota" : populatedMembers.length === 1 ? "Member" : "Members"}
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {state.ourTeam.members.map((member, i) => (
+                    <div className={`grid gap-2 ${previewDevice === "mobile" ? "grid-cols-2" : "grid-cols-3"}`}>
+                      {populatedMembers.map((member, i) => (
                         <div
                           key={i}
                           className="rounded-xl border border-slate-200 bg-white p-2 text-center shadow-xs dark:border-white/10 dark:bg-slate-800"
                         >
-                          <div className="mx-auto mb-1 flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-slate-100 dark:border-white/10 dark:bg-slate-700">
+                          <div className="mx-auto mb-1.5 flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-gradient-to-br from-[#034c85]/15 to-[#fe6f05]/15 dark:border-white/10">
                             {member.imageDataUrl ? (
                               <img
-                                src={member.imageDataUrl}
+                                src={resolveAssetUrl(member.imageDataUrl)}
                                 alt={member.title}
                                 className="h-full w-full object-cover"
                               />
                             ) : (
-                              <User className="h-5 w-5 text-slate-400" />
+                              <span className="text-xs font-black text-[#034c85] dark:text-sky-300">
+                                {getInitials(member.title)}
+                              </span>
                             )}
                           </div>
-                          <span className="block text-[11px] font-bold text-slate-900 dark:text-white truncate">
+                          <span className="block text-[10.5px] font-bold text-slate-900 dark:text-white truncate">
                             {member.title}
                           </span>
                           <span className="block text-[9px] text-slate-500 dark:text-slate-400 truncate">
@@ -925,48 +1223,78 @@ export default function StoreCustomizationAboutUsSettings2026({
 
       {/* Sticky Bottom Action Bar */}
       <footer className="au26-sticky-bar">
-        <div className="flex items-center gap-2">
-          <span className="flex h-2.5 w-2.5 rounded-full bg-[#fe6f05] animate-pulse" />
-          <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-            {isId
-              ? "Kustomisasi Halaman Tentang Kami (Draf Aktif)"
-              : "About Us Customization (Draft Active)"}
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className={`flex h-2.5 w-2.5 flex-shrink-0 rounded-full ${
+              isPublishedLive ? "bg-emerald-500" : "bg-[#fe6f05] animate-pulse"
+            }`}
+          />
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+            {isPublishedLive
+              ? isId
+                ? `Halaman Tentang Kami (${currentLangCode.toUpperCase()}) • Terpublikasi & Tersimpan di DB`
+                : `About Us (${currentLangCode.toUpperCase()}) • Published & Synced to DB`
+              : hasLocalEdits
+                ? isId
+                  ? `Perubahan Belum Disimpan (${currentLangCode.toUpperCase()})`
+                  : `Unsaved Local Edits (${currentLangCode.toUpperCase()})`
+                : isId
+                  ? `Draf Tersimpan di DB (${currentLangCode.toUpperCase()}) • Belum Dipublikasikan`
+                  : `Draft Saved in DB (${currentLangCode.toUpperCase()}) • Unpublished Changes`}
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-shrink-0">
           <button
             type="button"
-            onClick={onReset}
+            onClick={handleResetClick}
             disabled={isSaving || isPublishing}
+            title={isId ? "Batalkan perubahan belum disimpan" : "Discard unsaved changes"}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-300"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{isId ? "Reset ke Awal" : "Reset Default"}</span>
+            <span className="hidden sm:inline">
+              {isId ? "Batalkan Perubahan" : "Discard Changes"}
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={() => onSave?.({ publish: false })}
+            onClick={handleSaveDraftClick}
             disabled={isSaving || isPublishing}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-xs font-black text-slate-800 shadow-sm hover:border-[#034c85] hover:text-[#034c85] disabled:opacity-50 dark:border-white/15 dark:bg-slate-900 dark:text-white"
           >
             <Save className="h-3.5 w-3.5 text-slate-500" />
-            <span>{isSaving ? (isId ? "Menyimpan..." : "Saving...") : isId ? "Simpan Draf" : "Save Draft"}</span>
+            <span>
+              {isSaving
+                ? isId
+                  ? "Menyimpan..."
+                  : "Saving..."
+                : isId
+                  ? "Simpan Draf"
+                  : "Save Draft"}
+            </span>
           </button>
 
           <button
             type="button"
-            onClick={onPublish}
+            onClick={handlePublishClick}
             disabled={isSaving || isPublishing}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#034c85] px-4 text-xs font-black text-white shadow-sm hover:bg-[#023864] disabled:opacity-50"
           >
             <Rocket className="h-3.5 w-3.5 text-[#fe6f05]" />
-            <span>{isPublishing ? (isId ? "Menerbitkan..." : "Publishing...") : isId ? "Publikasikan" : "Publish Draft"}</span>
+            <span>
+              {isPublishing
+                ? isId
+                  ? "Menerbitkan..."
+                  : "Publishing..."
+                : isId
+                  ? "Publikasikan"
+                  : "Publish"}
+            </span>
           </button>
         </div>
       </footer>
     </div>
   );
 }
-

@@ -12,8 +12,30 @@ const text = (value, fallback = "") => {
   const normalized = String(value ?? "").trim();
   return normalized || fallback;
 };
-const normalizeCode = (value, fallback = "UNKNOWN") =>
-  text(value, fallback).toUpperCase().replace(/\s+/g, "_");
+const extractCode = (value, fallback = "UNKNOWN") => {
+  if (value && typeof value === "object") {
+    const candidate = value.code ?? value.status ?? value.value ?? value.label ?? "";
+    return text(candidate, fallback).toUpperCase().replace(/\s+/g, "_");
+  }
+  return text(value, fallback).toUpperCase().replace(/\s+/g, "_");
+};
+const normalizeCode = extractCode;
+
+const isFixtureEmail = (email) => {
+  const clean = text(email).toLowerCase();
+  if (!clean) return false;
+  return (
+    /@local\.dev$/i.test(clean) ||
+    /@example\.(com|org|net)$/i.test(clean) ||
+    /@test\.local$/i.test(clean) ||
+    /@localhost$/i.test(clean)
+  );
+};
+
+const isFixtureCustomerName = (name) => {
+  const clean = text(name).toLowerCase();
+  return !clean || ["super client", "test user", "guest", "customer", "pelanggan"].includes(clean);
+};
 
 const titleCase = (str) => {
   if (!str) return "";
@@ -67,6 +89,8 @@ const isPlaceholderValue = (value) => {
     lower === "null" ||
     lower === "not assigned" ||
     lower === "not available" ||
+    lower === "pending assignment" ||
+    lower === "belum ditentukan" ||
     lower === "tidak tersedia" ||
     lower === "belum ada resi" ||
     lower === "pending" ||
@@ -300,12 +324,12 @@ export const buildAccountOrderInvoiceModel = ({
 
   const rawRef = text(
     detail.orderMeta?.orderNo ||
-      source.invoiceNo ||
-      source.orderRef ||
-      source.reference ||
-      grouped.invoiceNo ||
-      grouped.orderId ||
-      source.id,
+    source.invoiceNo ||
+    source.orderRef ||
+    source.reference ||
+    grouped.invoiceNo ||
+    grouped.orderId ||
+    source.id,
     ""
   );
   const placedAt = source.createdAt || grouped.createdAt || detail.createdAt || null;
@@ -369,10 +393,10 @@ export const buildAccountOrderInvoiceModel = ({
   const rawAttemptStatus = normalizeCode(source.paymentAttemptStatus, "");
   const hasCapturedPayment = Boolean(
     source.paidAt ||
-      grouped.paidAt ||
-      asArray(source.payments).some((p) => p?.paidAt || /PAID|SETTLED/i.test(String(p?.status || ""))) ||
-      rawPaymentStatus === "PAID" ||
-      rawPaymentStatus === "SETTLED"
+    grouped.paidAt ||
+    asArray(source.payments).some((p) => p?.paidAt || /PAID|SETTLED/i.test(String(p?.status || ""))) ||
+    rawPaymentStatus === "PAID" ||
+    rawPaymentStatus === "SETTLED"
   );
 
   const statusLabel = labels.statusLabels[statusBucket] || titleCase(rawOrderStatus);
@@ -410,47 +434,59 @@ export const buildAccountOrderInvoiceModel = ({
 
   const realPaidAt = isPaid
     ? source.paidAt ||
-      grouped.paidAt ||
-      asArray(source.payments).find((p) => p?.paidAt)?.paidAt ||
-      null
+    grouped.paidAt ||
+    asArray(source.payments).find((p) => p?.paidAt)?.paidAt ||
+    null
     : null;
   const realCancelledAt = isCancelled
     ? source.cancelledAt ||
-      source.expiredAt ||
-      source.updatedAt ||
-      grouped.updatedAt ||
-      null
+    source.expiredAt ||
+    source.updatedAt ||
+    grouped.updatedAt ||
+    null
     : null;
   const refundReference = isRefunded || (isCancelled && hasCapturedPayment)
     ? text(source.refundReference || source.refundRef || detail.returnDispute?.refundReference, "")
     : "";
 
-  // Customer & Addresses
-  const customerName = text(
+  // Customer & Addresses (prioritize actual shipping recipient over generic/seed account name)
+  const recipientCandidate = text(
+    source.recipientName ||
+      source.shippingDetails?.fullName ||
+      detail.shippingAddress?.name ||
+      ""
+  );
+  const accountNameCandidate = text(
     source.customerName ||
       source.customer?.name ||
-      detail.shippingAddress?.name ||
       userProfile.name ||
       userProfile.displayName,
-    isIndo ? "Pelanggan" : "Customer"
+    ""
   );
-  const customerEmail = text(
+  const customerName =
+    recipientCandidate && isFixtureCustomerName(accountNameCandidate)
+      ? recipientCandidate
+      : recipientCandidate || accountNameCandidate || (isIndo ? "Pelanggan" : "Customer");
+
+  const rawCustomerEmail = text(
     source.customerEmail || source.customer?.email || userProfile.email,
     ""
   );
+  const customerEmail = isFixtureEmail(rawCustomerEmail) ? "" : rawCustomerEmail;
   const customerPhone = text(
     source.customerPhone ||
-      source.customer?.phone ||
-      detail.shippingAddress?.phone ||
-      userProfile.phone,
+      source.shippingDetails?.phoneNumber ||
+    source.customer?.phone ||
+    detail.shippingAddress?.phone ||
+    userProfile.phone,
     ""
   );
 
   const rawShippingAddr = text(
     source.shippingAddress ||
-      source.customerAddress ||
-      source.customer?.address ||
-      detail.shippingAddress?.fullAddress,
+    source.customerAddress ||
+    source.customer?.address ||
+    detail.shippingAddress?.fullAddress,
     ""
   );
   const rawBillingAddr = text(
@@ -463,16 +499,33 @@ export const buildAccountOrderInvoiceModel = ({
     billingLines.length === 0 ||
     billingLines.join("|").toLowerCase() === shippingLines.join("|").toLowerCase();
 
-  // Stores / Splits
+  // Stores / Splits (support grouped.groups, source.groups, and source.storeSplits)
   const groupsSource = asArray(grouped.groups).length
     ? asArray(grouped.groups)
-    : asArray(source.storeSplits);
+    : asArray(source.groups).length
+      ? asArray(source.groups)
+      : asArray(source.storeSplits);
   const isMultiStore = groupsSource.length > 1;
   const storeBreakdown = groupsSource.length
     ? groupsSource.map((group, index) => ({
-        id: group.storeId || group.id || `store-${index}`,
+      id: group.storeId || group.id || `store-${index}`,
+      name: text(
+        group.storeName || group.merchantName || detail.storeProducts?.storeName,
+        `${labels.merchant} ${index + 1}`
+      ),
+      suborderNumber: text(group.suborderNumber || group.suborderId, ""),
+      totalRaw: asNumber(group.totalAmount),
+      total: formatCurrency(asNumber(group.totalAmount)),
+    }))
+    : [
+      {
+        id: "primary-store",
         name: text(
-          group.storeName || group.merchantName || detail.storeProducts?.storeName,
+          group.storeName ||
+            group.merchantName ||
+            group.store?.name ||
+            source.storeName ||
+            detail.storeProducts?.storeName,
           `${labels.merchant} ${index + 1}`
         ),
         suborderNumber: text(group.suborderNumber || group.suborderId, ""),
@@ -484,9 +537,10 @@ export const buildAccountOrderInvoiceModel = ({
           id: "primary-store",
           name: text(
             source.storeName ||
+              source.store?.name ||
               source.merchantName ||
               detail.storeProducts?.storeName,
-            "TP PRENEURS Merchant"
+            "TP PRENEURS"
           ),
           suborderNumber: "",
           totalRaw: asNumber(source.totalAmount || source.total),
@@ -499,19 +553,24 @@ export const buildAccountOrderInvoiceModel = ({
     groupsSource.length && asArray(groupsSource[0]?.items).length
       ? groupsSource.flatMap((g) => asArray(g.items))
       : asArray(
-          source.items ||
-            source.lineItems ||
-            source.orderItems ||
-            detail.storeProducts?.items
-        );
+        source.items ||
+        source.lineItems ||
+        source.orderItems ||
+        detail.storeProducts?.items
+      );
 
   const itemsList = allItems.map((item, idx) => {
-    const qty = Math.max(1, asNumber(item.quantity || item.qty, 1));
+    const qty = Math.max(1, asNumber(item.quantity ?? item.qty, 1));
     const unitPriceNum = asNumber(
       item.unitPrice ?? item.price ?? item.priceSnapshot,
       0
     );
-    const totalNum = asNumber(item.totalPrice ?? item.lineTotal, qty * unitPriceNum);
+    const rawLineTotal = asNumber(
+      item.totalPrice ?? item.lineTotal ?? item.subtotal,
+      0
+    );
+    const computedLineTotal = qty * unitPriceNum;
+    const totalNum = rawLineTotal > 0 ? rawLineTotal : computedLineTotal;
     const variantRaw =
       asArray(item.variantLines || item.variants || item.productVariants)
         .filter(Boolean)
@@ -536,28 +595,30 @@ export const buildAccountOrderInvoiceModel = ({
     };
   });
 
-  // Payment Summary
+  // Payment Summary (with arithmetic guardrail so subtotal/grandTotal never collapse to Rp 0)
   const summarySource = asObject(grouped.summary);
   const detailSummary = asObject(detail.storeProducts?.summary);
-  const subtotalNum = asNumber(
+  const computedItemsSubtotal = itemsList.reduce((acc, it) => acc + it.totalRaw, 0);
+  const rawSubtotalNum = asNumber(
     source.subtotal ??
-      source.subtotalAmount ??
-      summarySource.subtotalAmount ??
-      detailSummary.subtotal,
-    itemsList.reduce((acc, it) => acc + it.totalRaw, 0)
+    source.subtotalAmount ??
+    summarySource.subtotalAmount ??
+    detailSummary.subtotal,
+    0
   );
+  const subtotalNum = rawSubtotalNum > 0 ? rawSubtotalNum : computedItemsSubtotal;
   const shippingNum = asNumber(
     source.shipping ??
-      source.shippingAmount ??
-      summarySource.shippingAmount ??
-      detailSummary.shipping,
+    source.shippingAmount ??
+    summarySource.shippingAmount ??
+    detailSummary.shipping,
     0
   );
   const serviceFeeNum = asNumber(
     source.serviceFee ??
-      source.serviceFeeAmount ??
-      summarySource.serviceFeeAmount ??
-      detailSummary.serviceFee,
+    source.serviceFeeAmount ??
+    summarySource.serviceFeeAmount ??
+    detailSummary.serviceFee,
     0
   );
   const taxNum = asNumber(
@@ -566,34 +627,39 @@ export const buildAccountOrderInvoiceModel = ({
   );
   const discountNum = asNumber(
     source.discount ??
-      source.discountAmount ??
-      summarySource.discountAmount ??
-      detailSummary.discount,
+    source.discountAmount ??
+    summarySource.discountAmount ??
+    detailSummary.discount,
     0
   );
-  const totalNum = asNumber(
-    source.totalAmount ??
-      source.total ??
-      source.grandTotal ??
-      summarySource.grandTotal ??
-      detailSummary.total,
-    Math.max(0, subtotalNum + shippingNum + serviceFeeNum + taxNum - discountNum)
+  const computedGrandTotal = Math.max(
+    0,
+    subtotalNum + shippingNum + serviceFeeNum + taxNum - discountNum
   );
+  const rawTotalNum = asNumber(
+    source.totalAmount ??
+    source.total ??
+    source.grandTotal ??
+    summarySource.grandTotal ??
+    detailSummary.total,
+    0
+  );
+  const totalNum = rawTotalNum > 0 ? rawTotalNum : computedGrandTotal;
 
   const rawPaymentMethod = text(
     source.paymentMethodLabel ||
-      detail.orderMeta?.paymentMethod ||
-      source.paymentMethod ||
-      grouped.paymentMethod,
+    detail.orderMeta?.paymentMethod ||
+    source.paymentMethod ||
+    grouped.paymentMethod,
     ""
   );
   const paymentMethodDisplay = normalizePaymentMethodLabel(rawPaymentMethod, isIndo);
   const rawGatewayRef = text(
     source.gatewayTransactionRef ||
-      source.ipaymuDirectInstruction?.transactionId ||
-      source.paymentRef ||
-      source.duitkuReference ||
-      asArray(source.payments).find((p) => p?.providerRef)?.providerRef,
+    source.ipaymuDirectInstruction?.transactionId ||
+    source.paymentRef ||
+    source.duitkuReference ||
+    asArray(source.payments).find((p) => p?.providerRef)?.providerRef,
     ""
   );
   const normalizeRefKey = (val) => String(val || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
@@ -700,7 +766,7 @@ export const buildAccountOrderInvoiceModel = ({
       subtotal: formatCurrency(subtotalNum),
       shippingRaw: shippingNum,
       shipping: formatCurrency(shippingNum),
-      hasShipping: shippingNum > 0,
+      hasShipping: !source.isNonPhysicalOrder,
       serviceFeeRaw: serviceFeeNum,
       serviceFee: formatCurrency(serviceFeeNum),
       hasServiceFee: serviceFeeNum > 0,
@@ -725,4 +791,55 @@ export const buildAccountOrderInvoiceModel = ({
     },
     footer: footerCopy,
   };
+};
+
+export const validateInvoiceModelForRender = (invoiceData) => {
+  const errors = [];
+  if (!invoiceData || typeof invoiceData !== "object") {
+    throw new Error("Invoice model is missing.");
+  }
+
+  const stringFieldsToScan = [
+    ["meta.documentTitle", invoiceData.meta?.documentTitle],
+    ["meta.orderId", invoiceData.meta?.orderId],
+    ["meta.status.label", invoiceData.meta?.status?.label],
+    ["payment.statusLabel", invoiceData.payment?.statusLabel],
+    ["payment.method", invoiceData.payment?.method],
+    ["primaryStoreName", invoiceData.primaryStoreName],
+    ["customer.name", invoiceData.customer?.name],
+  ];
+
+  for (const [field, val] of stringFieldsToScan) {
+    const str = String(val ?? "").trim();
+    if (!str) {
+      errors.push(`${field} must be a non-empty string`);
+    } else if (/\[object\s+object\]/i.test(str)) {
+      errors.push(`${field} contains raw serialized object (${str})`);
+    }
+  }
+
+  if (invoiceData.customer?.email && isFixtureEmail(invoiceData.customer.email)) {
+    errors.push(`Fixture email detected in customer.email (${invoiceData.customer.email})`);
+  }
+
+  const items = Array.isArray(invoiceData.items) ? invoiceData.items : [];
+  for (const item of items) {
+    if (item.qty > 0 && item.unitPriceRaw > 0 && item.totalRaw <= 0) {
+      errors.push(`Item "${item.name}" has zero lineTotal despite positive qty & unitPrice`);
+    }
+  }
+
+  const hasPricedItems = items.some((it) => it.qty > 0 && it.unitPriceRaw > 0);
+  if (hasPricedItems && Number(invoiceData.payment?.subtotalRaw || 0) <= 0) {
+    errors.push("Invoice subtotal cannot be Rp 0 when priced items exist");
+  }
+
+  if (!text(invoiceData.verification?.verifyUrl)) {
+    errors.push("verification.verifyUrl is required for QR code generation");
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Invoice render guardrail failed: ${errors.join("; ")}`);
+  }
+  return true;
 };

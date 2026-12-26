@@ -350,6 +350,16 @@ const isDefaultTeamTitle = (value) => defaultTeamTitles.has(normalizeSignatureTe
 const isDefaultTeamDescription = (value) =>
   defaultTeamDescriptions.has(normalizeSignatureText(value));
 
+const getMemberInitials = (name) => {
+  const cleaned = String(name || "")
+    .replace(/^(Dr\.|Prof\.|Ir\.|H\.|Hj\.)\s+/i, "")
+    .trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return "TP";
+};
+
 function AboutUsSkeleton() {
   return (
     <div className="mx-auto max-w-7xl space-y-8 px-3 py-6 sm:px-4 sm:py-8 lg:px-6">
@@ -430,11 +440,15 @@ export default function StoreAboutUsPage() {
     const errorMessage =
       aboutUsQuery.error?.response?.data?.message ||
       aboutUsQuery.error?.message ||
-      "Failed to load About Us.";
+      (isIndonesian ? "Gagal memuat halaman Tentang Kami." : "Failed to load About Us.");
     return (
       <div className="mx-auto max-w-7xl px-3 py-6 sm:px-4 sm:py-8 lg:px-6">
         <UiErrorState
-          title="Failed to load About Us content."
+          title={
+            isIndonesian
+              ? "Gagal memuat konten Tentang Kami."
+              : "Failed to load About Us content."
+          }
           message={errorMessage}
           onRetry={() => aboutUsQuery.refetch()}
         />
@@ -446,8 +460,14 @@ export default function StoreAboutUsPage() {
     return (
       <div className="mx-auto max-w-7xl px-3 py-6 sm:px-4 sm:py-8 lg:px-6">
         <UiEmptyState
-          title="About Us content is not configured yet."
-          description="Please check back later."
+          title={
+            isIndonesian
+              ? "Konten Tentang Kami belum dikonfigurasi."
+              : "About Us content is not configured yet."
+          }
+          description={
+            isIndonesian ? "Silakan periksa kembali nanti." : "Please check back later."
+          }
         />
       </div>
     );
@@ -462,12 +482,24 @@ export default function StoreAboutUsPage() {
     return (
       <div className="mx-auto max-w-7xl px-3 py-6 sm:px-4 sm:py-8 lg:px-6">
         <UiEmptyState
-          title="About Us content is not configured yet."
-          description="All About Us blocks are currently disabled."
+          title={
+            isIndonesian
+              ? "Konten Tentang Kami belum dikonfigurasi."
+              : "About Us content is not configured yet."
+          }
+          description={
+            isIndonesian
+              ? "Semua blok Tentang Kami sedang dinonaktifkan."
+              : "All About Us blocks are currently disabled."
+          }
         />
       </div>
     );
   }
+
+  const hasHeaderBgImage = Boolean(
+    aboutUs.pageHeader.enabled && aboutUs.pageHeader.backgroundImageDataUrl
+  );
 
   return (
     <div
@@ -481,9 +513,9 @@ export default function StoreAboutUsPage() {
         <section
           className="relative overflow-hidden border-b border-slate-200 bg-[radial-gradient(circle_at_top_left,rgba(254,111,5,0.16),transparent_28%),linear-gradient(135deg,#f8fbff_0%,#eef6ff_48%,#fff7ed_100%)] dark:border-white/10 dark:bg-[radial-gradient(circle_at_top_left,rgba(254,111,5,0.18),transparent_28%),linear-gradient(135deg,#061423_0%,#071d33_48%,#1c120b_100%)]"
           style={
-            aboutUs.pageHeader.enabled && aboutUs.pageHeader.backgroundImageDataUrl
+            hasHeaderBgImage
               ? {
-                  backgroundImage: `linear-gradient(135deg, rgba(3,76,133,0.88), rgba(3,76,133,0.58)), url(${aboutUs.pageHeader.backgroundImageDataUrl})`,
+                  backgroundImage: `linear-gradient(135deg, rgba(3,76,133,0.9), rgba(3,76,133,0.65)), url(${aboutUs.pageHeader.backgroundImageDataUrl})`,
                   backgroundSize: "cover",
                   backgroundPosition: "center",
                 }
@@ -499,17 +531,29 @@ export default function StoreAboutUsPage() {
             shouldRenderTopContentLeft ? (
               <div className="flex flex-col justify-center">
                 {shouldRenderPageHeader && hasText(aboutUs.pageHeader.pageTitle) ? (
-                  <h1 className="max-w-3xl text-4xl font-black leading-tight text-[#034c85] sm:text-5xl lg:text-6xl dark:text-white">
+                  <h1
+                    className={`max-w-3xl text-4xl font-black leading-tight sm:text-5xl lg:text-6xl ${
+                      hasHeaderBgImage ? "text-white" : "text-[#034c85] dark:text-white"
+                    }`}
+                  >
                     {aboutUs.pageHeader.pageTitle}
                   </h1>
                 ) : null}
                 {shouldRenderTopContentLeft && hasText(aboutUs.topContentLeft.topTitle) ? (
-                  <p className="mt-5 max-w-3xl text-xl font-extrabold leading-snug text-slate-900 sm:text-2xl dark:text-slate-100">
+                  <p
+                    className={`mt-5 max-w-3xl text-xl font-extrabold leading-snug sm:text-2xl ${
+                      hasHeaderBgImage ? "text-white/95" : "text-slate-900 dark:text-slate-100"
+                    }`}
+                  >
                     {aboutUs.topContentLeft.topTitle}
                   </p>
                 ) : null}
                 {shouldRenderTopContentLeft && hasText(aboutUs.topContentLeft.topDescription) ? (
-                  <p className="mt-5 max-w-3xl text-base leading-8 text-slate-700 sm:text-lg dark:text-slate-300">
+                  <p
+                    className={`mt-5 max-w-3xl text-base leading-8 sm:text-lg ${
+                      hasHeaderBgImage ? "text-white/85" : "text-slate-700 dark:text-slate-300"
+                    }`}
+                  >
                     {aboutUs.topContentLeft.topDescription}
                   </p>
                 ) : null}
@@ -517,11 +561,14 @@ export default function StoreAboutUsPage() {
             ) : null}
 
             {shouldRenderTopContentRight ? (
-              <div className="relative aspect-[13/8] min-h-[310px] self-center overflow-hidden rounded-[2rem] border border-white/60 bg-white shadow-2xl shadow-[#034c85]/15 dark:border-white/10 dark:bg-slate-900">
+              <div className="relative aspect-[13/8] min-h-[280px] self-center overflow-hidden rounded-[2rem] border border-white/60 bg-white shadow-2xl shadow-[#034c85]/15 dark:border-white/10 dark:bg-slate-900">
                 <img
                   src={aboutUs.topContentRight.imageDataUrl}
                   alt={aboutUs.pageHeader.pageTitle || "About TP Preneurs"}
-                  className="absolute inset-0 h-full w-full object-cover"
+                  className="absolute inset-0 h-full w-full object-contain bg-white"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
                 />
               </div>
             ) : null}
@@ -575,6 +622,9 @@ export default function StoreAboutUsPage() {
                   src={aboutUs.contentSection.contentImageDataUrl}
                   alt={isIndonesian ? "Visi TP Preneurs" : "TP Preneurs vision"}
                   className="absolute inset-0 h-full w-full object-cover"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
                 />
               </div>
             ) : null}
@@ -616,22 +666,29 @@ export default function StoreAboutUsPage() {
                   return (
                     <article
                       key={`about-team-${index}`}
-                      className="group overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:border-[#fe6f05]/45 hover:shadow-2xl hover:shadow-[#034c85]/15 focus-within:-translate-y-1 focus-within:border-[#fe6f05]/45 dark:border-white/10 dark:bg-white/5"
+                      className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:border-[#fe6f05]/45 hover:shadow-2xl hover:shadow-[#034c85]/15 focus-within:-translate-y-1 focus-within:border-[#fe6f05]/45 dark:border-white/10 dark:bg-white/5"
                     >
-                      {member.imageDataUrl ? (
-                        <div className="relative m-4 mb-0 aspect-[4/3] overflow-hidden rounded-xl border border-slate-100 bg-gradient-to-br from-[#eaf5ff] via-white to-[#fff1e7] dark:border-white/10 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800">
+                      <div className="relative m-4 mb-0 aspect-[4/3] overflow-hidden rounded-xl border border-slate-100 bg-gradient-to-br from-[#eaf5ff] via-white to-[#fff1e7] dark:border-white/10 dark:from-slate-900 dark:via-slate-900 dark:to-slate-800 flex items-center justify-center">
+                        {member.imageDataUrl ? (
                           <img
                             src={member.imageDataUrl}
                             alt={member.title || "TP Preneurs team member"}
                             className="h-full w-full object-contain object-center p-2 transition duration-500 group-hover:scale-105"
+                            onError={(e) => {
+                              e.currentTarget.style.display = "none";
+                            }}
                           />
-                          <div className="pointer-events-none absolute inset-0 opacity-0 ring-2 ring-inset ring-[#fe6f05]/50 transition duration-300 group-hover:opacity-100" />
-                          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#034c85]/18 to-transparent opacity-0 transition duration-300 group-hover:opacity-100" />
-                        </div>
-                      ) : (
-                        null
-                      )}
-                      <div className="p-5">
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-2">
+                            <div className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-[#034c85]/20 bg-gradient-to-br from-[#034c85] to-[#023864] text-2xl font-black tracking-tight text-white shadow-lg shadow-[#034c85]/25 transition duration-300 group-hover:scale-105 dark:border-sky-400/30">
+                              {getMemberInitials(member.title)}
+                            </div>
+                          </div>
+                        )}
+                        <div className="pointer-events-none absolute inset-0 opacity-0 ring-2 ring-inset ring-[#fe6f05]/50 transition duration-300 group-hover:opacity-100" />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#034c85]/18 to-transparent opacity-0 transition duration-300 group-hover:opacity-100" />
+                      </div>
+                      <div className="flex-1 p-5">
                         {hasText(member.title) ? (
                           <h3 className="text-base font-black text-slate-950 transition group-hover:text-[#034c85] dark:text-white">
                             {member.title}

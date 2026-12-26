@@ -66,8 +66,15 @@ export const buildShippingLabelViewModel = (label, isIndo = true) => {
   const pickupCode = text(label.shipment?.pickupCode, "-");
   const barcodeValue = text(label.shipment?.barcodeValue, suborderNo);
   const qrValue = text(label.shipment?.qrValue, `https://tppreneurs.com/order/tracking/${orderNo}`);
-  const courierName = text(label.courier?.name, "TP Logistics");
+  const rawCourierName = text(label.courier?.name, "");
   const serviceLabel = text(label.serviceLabel || label.courier?.service, "STANDARD").toUpperCase();
+  const courierUpper = rawCourierName.toUpperCase();
+  const courierName =
+    !courierUpper || courierUpper === "COURIER" || courierUpper === serviceLabel
+      ? "TP LOGISTICS"
+      : courierUpper;
+  const courierHeaderLine =
+    courierName === serviceLabel ? serviceLabel : `${courierName} • ${serviceLabel}`;
   const isCod = Boolean(label.order?.cod);
   const cashBadge = isCod ? "COD" : "CASHLESS";
   const cashNote = isCod
@@ -104,6 +111,7 @@ export const buildShippingLabelViewModel = (label, isIndo = true) => {
     qrValue,
     courierName,
     serviceLabel,
+    courierHeaderLine,
     isCod,
     cashBadge,
     cashNote,
@@ -141,6 +149,7 @@ export const buildShippingLabelViewModel = (label, isIndo = true) => {
 export async function downloadSellerShippingLabelPdf(label, { logoUrl = "", isIndo = true } = {}) {
   const vm = buildShippingLabelViewModel(label, isIndo);
   if (!vm) throw new Error("Data label pengiriman tidak tersedia.");
+  validateShippingLabelForRender(vm);
 
   const barcodeDataUrl = generateShippingBarcodeDataUrl(vm.barcodeValue);
   if (!barcodeDataUrl) throw new Error("Gagal membuat barcode pengiriman.");
@@ -188,26 +197,43 @@ export async function downloadSellerShippingLabelPdf(label, { logoUrl = "", isIn
 
   if (logoAsset?.dataUrl) {
     const ratio = (logoAsset.width || 1) / (logoAsset.height || 1);
-    const maxH = 7.2;
-    const maxW = 30;
-    let drawW = maxH * ratio;
-    let drawH = maxH;
-    if (drawW > maxW) {
-      drawW = maxW;
-      drawH = drawW / ratio;
+    if (ratio < 1.8) {
+      const emblemH = 7.4;
+      const emblemW = emblemH * ratio;
+      doc.addImage(logoAsset.dataUrl, "PNG", margin, y - 0.8, emblemW, emblemH);
+      const wordX = margin + emblemW + 1.8;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10.5);
+      doc.setTextColor(...NAVY);
+      doc.text("TP", wordX, y + 4.2);
+      const tpW = doc.getTextWidth("TP");
+      doc.setTextColor(...ORANGE);
+      doc.text("PRENEURS", wordX + tpW + 0.8, y + 4.2);
+    } else {
+      const maxH = 7.2;
+      const maxW = 34;
+      let drawW = maxH * ratio;
+      let drawH = maxH;
+      if (drawW > maxW) {
+        drawW = maxW;
+        drawH = drawW / ratio;
+      }
+      doc.addImage(logoAsset.dataUrl, "PNG", margin, y - 0.5, drawW, drawH);
     }
-    doc.addImage(logoAsset.dataUrl, "PNG", margin, y - 0.5, drawW, drawH);
   } else {
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(11);
+    doc.setFontSize(10.5);
     doc.setTextColor(...NAVY);
-    doc.text("TP PRENEURS", margin, y + 4);
+    doc.text("TP", margin, y + 4);
+    const tpW = doc.getTextWidth("TP");
+    doc.setTextColor(...ORANGE);
+    doc.text("PRENEURS", margin + tpW + 0.8, y + 4);
   }
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
   doc.setTextColor(...INK);
-  doc.text(`${vm.courierName.toUpperCase()} • ${vm.serviceLabel}`, margin, y + 10.2);
+  doc.text(vm.courierHeaderLine, margin, y + 10.2);
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(6.5);
@@ -439,4 +465,31 @@ export async function downloadSellerShippingLabelPdf(label, { logoUrl = "", isIn
 
   const safeOrderNo = vm.orderNo.replace(/[^A-Za-z0-9-_]/g, "");
   doc.save(`TP-PRENEURS-Shipping-Label-${safeOrderNo}.pdf`);
+}
+
+export function validateShippingLabelForRender(vm) {
+  const errors = [];
+  if (!vm || typeof vm !== "object") {
+    throw new Error("Shipping label view model is missing.");
+  }
+  const fields = [
+    ["orderNo", vm.orderNo],
+    ["pickupCode", vm.pickupCode],
+    ["barcodeValue", vm.barcodeValue],
+    ["recipient.name", vm.recipient?.name],
+    ["recipient.address", vm.recipient?.address],
+  ];
+  for (const [k, v] of fields) {
+    const str = String(v ?? "").trim();
+    if (!str || str === "-") errors.push(`${k} is missing`);
+    if (/\[object\s+object\]/i.test(str)) errors.push(`${k} contains raw serialized object`);
+    if (/STORE-IDEMP-/i.test(str)) errors.push(`${k} leaks internal idempotency key (${str})`);
+  }
+  if (/STANDARD\s*[•·-]\s*STANDARD/i.test(String(vm.courierHeaderLine || ""))) {
+    errors.push(`courierHeaderLine contains duplicate STANDARD (${vm.courierHeaderLine})`);
+  }
+  if (errors.length > 0) {
+    throw new Error(`Shipping label guardrail failed: ${errors.join("; ")}`);
+  }
+  return true;
 }

@@ -1881,6 +1881,71 @@ router.get("/", async (req, res, next) => {
     }
 });
 const readCustomizationPayloadFromRequest = (req) => isPlainObject(req.body?.customization) ? req.body.customization : req.body;
+const MIME_BY_EXT = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+};
+const inlineLocalUploadAsDataUrl = (rawValue) => {
+    const value = toText(rawValue);
+    if (!value || value.startsWith("data:image/"))
+        return value;
+    if (!value.startsWith("/uploads/"))
+        return value;
+    const relPath = value.replace(/^\/uploads\/+/, "");
+    if (!relPath || relPath.includes(".."))
+        return value;
+    const ext = path.extname(relPath).toLowerCase();
+    const mime = MIME_BY_EXT[ext];
+    if (!mime)
+        return value;
+    const candidateDirs = [
+        path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads"),
+        path.resolve(process.cwd(), "server/uploads"),
+        path.resolve(process.cwd(), "server/public/uploads"),
+        path.resolve(process.cwd(), "public/uploads"),
+    ];
+    for (const baseDir of candidateDirs) {
+        try {
+            const fullPath = path.resolve(baseDir, relPath);
+            if (!fullPath.startsWith(baseDir))
+                continue;
+            if (!fs.existsSync(fullPath))
+                continue;
+            const stat = fs.statSync(fullPath);
+            if (!stat.isFile() || stat.size <= 0 || stat.size > 2.5 * 1024 * 1024)
+                continue;
+            const buffer = fs.readFileSync(fullPath);
+            return `data:${mime};base64,${buffer.toString("base64")}`;
+        }
+        catch {
+            // Try next candidate directory
+        }
+    }
+    return value;
+};
+const ensureAboutUsImagesPersistedInDb = (payload) => {
+    if (!isPlainObject(payload?.aboutUs))
+        return payload;
+    const aboutUs = payload.aboutUs;
+    if (isPlainObject(aboutUs.pageHeader) && aboutUs.pageHeader.backgroundImageDataUrl) {
+        aboutUs.pageHeader.backgroundImageDataUrl = inlineLocalUploadAsDataUrl(aboutUs.pageHeader.backgroundImageDataUrl);
+    }
+    if (isPlainObject(aboutUs.topContentRight) && aboutUs.topContentRight.imageDataUrl) {
+        aboutUs.topContentRight.imageDataUrl = inlineLocalUploadAsDataUrl(aboutUs.topContentRight.imageDataUrl);
+    }
+    if (isPlainObject(aboutUs.contentSection) && aboutUs.contentSection.contentImageDataUrl) {
+        aboutUs.contentSection.contentImageDataUrl = inlineLocalUploadAsDataUrl(aboutUs.contentSection.contentImageDataUrl);
+    }
+    if (isPlainObject(aboutUs.ourTeam) && Array.isArray(aboutUs.ourTeam.members)) {
+        aboutUs.ourTeam.members = aboutUs.ourTeam.members.map((member) => isPlainObject(member) && member.imageDataUrl
+            ? { ...member, imageDataUrl: inlineLocalUploadAsDataUrl(member.imageDataUrl) }
+            : member);
+    }
+    return payload;
+};
 const validateWritableCustomizationPayload = (rawPayload) => {
     if (isPlainObject(rawPayload.home) &&
         isPlainObject(rawPayload.home.header) &&
@@ -1917,7 +1982,7 @@ const saveCustomizationDraft = async (req, res, next) => {
         const existing = await getCustomizationRow(lang);
         const existingPayload = existing ? getCustomizationDraftPayload(existing) : {};
         const mergedPayload = applySeoImageClearIntent(mergeDeep(existingPayload, rawPayload), rawPayload);
-        const payload = sanitizeCustomization(applySeoMissingUploadFallbacks(mergedPayload), lang);
+        const payload = ensureAboutUsImagesPersistedInDb(sanitizeCustomization(applySeoMissingUploadFallbacks(mergedPayload), lang));
         await upsertDraftCustomization(lang, payload, getActorUserId(req));
         const updatedRow = await getCustomizationRow(lang);
         return res.json({
@@ -1961,9 +2026,9 @@ const publishCustomizationDraft = async (req, res, next) => {
         const nextDraftPayload = hasBodyPayload
             ? mergeDeep(basePayload, rawPayload)
             : basePayload;
-        const payload = sanitizeCustomization(applySeoMissingUploadFallbacks(hasBodyPayload
+        const payload = ensureAboutUsImagesPersistedInDb(sanitizeCustomization(applySeoMissingUploadFallbacks(hasBodyPayload
             ? applySeoImageClearIntent(nextDraftPayload, rawPayload)
-            : nextDraftPayload), lang);
+            : nextDraftPayload), lang));
         await upsertPublishedCustomization(lang, payload, getActorUserId(req));
         const updatedRow = await getCustomizationRow(lang);
         return res.json({
