@@ -54,18 +54,22 @@ const AUTH_DEBUG_COOKIES = process.env.AUTH_DEBUG_COOKIES === "true";
 
 const router = Router();
 
-const resolveAuthCookieOptions = (req: any) => {
+const resolveAuthCookieOptions = (req: any, options?: { maxAgeMs?: number }) => {
   const isProduction = process.env.NODE_ENV === "production";
   const secure =
     process.env.COOKIE_SECURE === "true" ||
     (isProduction && process.env.COOKIE_SECURE !== "false") ||
     (isProduction && req.secure);
-  return {
+  const baseOptions: Record<string, any> = {
     httpOnly: true,
     secure,
     sameSite: secure ? ("none" as const) : ("lax" as const),
     path: "/",
   };
+  if (Number.isFinite(options?.maxAgeMs) && Number(options?.maxAgeMs) > 0) {
+    baseOptions.maxAge = Number(options?.maxAgeMs);
+  }
+  return baseOptions;
 };
 
 const toAuthUser = (user: any) => ({
@@ -92,19 +96,35 @@ const getAuthCookieNameForScope = (scope: AuthSessionScope) => {
   return getStorefrontAuthCookieName();
 };
 
+const REMEMBER_STOREFRONT_MS = 14 * 24 * 60 * 60 * 1000;
+const REMEMBER_WORKSPACE_MS = 7 * 24 * 60 * 60 * 1000;
+
 const issueAuthSession = async (
   req: any,
   res: any,
   user: any,
-  scope: AuthSessionScope
+  scope: AuthSessionScope,
+  sessionOptions?: { remember?: boolean }
 ) => {
   const secret: string = process.env.JWT_SECRET ?? "dev-secret";
-  const expiresIn = (process.env.JWT_EXPIRES_IN ?? "1h") as any;
+  const remember = Boolean(sessionOptions?.remember);
+  const expiresIn = (
+    remember
+      ? scope === "storefront"
+        ? "14d"
+        : "7d"
+      : process.env.JWT_EXPIRES_IN ?? "1h"
+  ) as any;
+  const maxAgeMs = remember
+    ? scope === "storefront"
+      ? REMEMBER_STOREFRONT_MS
+      : REMEMBER_WORKSPACE_MS
+    : undefined;
   const options: SignOptions = { expiresIn };
   const claims = await buildAuthSessionClaims(user);
   const token = jwt.sign(claims, secret, options);
   const cookieName = getAuthCookieNameForScope(scope);
-  res.cookie(cookieName, token, resolveAuthCookieOptions(req));
+  res.cookie(cookieName, token, resolveAuthCookieOptions(req, { maxAgeMs }));
   return token;
 };
 
@@ -464,7 +484,8 @@ router.post("/login", async (req, res) => {
     }
 
 
-    await issueAuthSession(req, res, user, "storefront");
+    const remember = Boolean((req.body as any)?.remember);
+    await issueAuthSession(req, res, user, "storefront", { remember });
     logSetCookieDebug(res, "login");
 
     return res.json({
@@ -574,8 +595,8 @@ router.post("/seller/login", async (req, res) => {
     const stores = await resolveSellerStoresForUser(Number(user.id));
     const requiresOnboarding = stores.length === 0;
 
-    await issueAuthSession(req, res, user, "seller");
-    await issueAuthSession(req, res, user, "storefront");
+    const remember = Boolean((req.body as any)?.remember);
+    await issueAuthSession(req, res, user, "seller", { remember });
     logSetCookieDebug(res, "seller_login");
 
     return res.json({
@@ -672,13 +693,20 @@ router.post("/register/verify-otp", async (req, res) => {
 
   try {
     const result = await verifyClientRegistrationOtp(parsed.data, getRequestContext(req));
-    await issueAuthSession(req, res, result.user, "storefront");
-    logSetCookieDebug(res, "register_verify");
+    const requestedScope = String(
+      parsed.data.scope || req.headers["x-auth-scope"] || ""
+    )
+      .trim()
+      .toLowerCase();
+    const sessionScope: AuthSessionScope = requestedScope === "seller" ? "seller" : "storefront";
+    await issueAuthSession(req, res, result.user, sessionScope);
+    logSetCookieDebug(res, `register_verify_${sessionScope}`);
     return res.status(200).json({
       success: true,
       message: result.message,
       data: {
         user: result.user,
+        scope: sessionScope,
       },
     });
   } catch (error) {
@@ -732,8 +760,15 @@ router.post("/reset-password", async (req, res) => {
   }
 });
 
-router.get("/me", (_req, _res) => {
-  return respondWithScopedAuthUser(_req, _res, "fallback_any");
+router.get("/me", (req, res) => {
+  const requestedScope = String(req.headers["x-auth-scope"] || "").trim().toLowerCase();
+  const scope: AuthSessionScope =
+    requestedScope === "admin"
+      ? "admin"
+      : requestedScope === "seller"
+        ? "seller"
+        : "storefront";
+  return respondWithScopedAuthUser(req, res, scope);
 });
 
 router.get("/account/me", (_req, _res) => {
@@ -742,7 +777,6 @@ router.get("/account/me", (_req, _res) => {
 
 router.post("/logout", (req, res) => {
   clearScopedAuthCookie(req, res, "storefront");
-  clearScopedAuthCookie(req, res, "seller");
   return res.json({ success: true });
 });
 
@@ -752,23 +786,54 @@ router.get("/seller/me", (_req, _res) => {
 
 router.post("/seller/logout", (req, res) => {
   clearScopedAuthCookie(req, res, "seller");
-  clearScopedAuthCookie(req, res, "storefront");
   return res.json({ success: true });
 });
 
 router.post("/admin/login", async (req, res) => {
-  const { email, password } = req.body;
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const firstIssue = parsed.error.issues?.[0];
+    return res.status(400).json({
+      success: false,
+      code: "INVALID_PAYLOAD",
+      message: firstIssue?.message || "Email and password are required",
+      errors: parsed.error.flatten(),
+    });
+  }
 
   if (!User) {
     return res.status(500).json({ message: "User model not loaded" });
   }
 
-  if (!email || !password) {
-    return res.status(400).json({ message: "Email and password are required" });
+  const { email, password } = parsed.data;
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return res.status(400).json({
+      success: false,
+      code: "INVALID_EMAIL",
+      message: "Please enter a valid email address.",
+    });
   }
 
   try {
-    const normalizedEmail = String(email || "").trim().toLowerCase();
+    try {
+      const context = getRequestContext(req);
+      enforceAuthRateLimit(`admin-login:ip:${context.ipAddress}`, 12, 15 * 60 * 1000);
+      enforceAuthRateLimit(`admin-login:email:${normalizedEmail}`, 6, 15 * 60 * 1000);
+    } catch (error) {
+      if (error instanceof AuthRateLimitError) {
+        return res.status(error.status).json({
+          success: false,
+          code: error.code,
+          message: error.message,
+          data: {
+            retryAfterSeconds: error.retryAfterSeconds,
+          },
+        });
+      }
+      throw error;
+    }
+
     const user = await User.findOne({ where: { email: normalizedEmail } });
 
     if (!user) {
@@ -810,7 +875,8 @@ router.post("/admin/login", async (req, res) => {
     }
 
 
-    await issueAuthSession(req, res, user, "admin");
+    const remember = Boolean((req.body as any)?.remember);
+    await issueAuthSession(req, res, user, "admin", { remember });
     logSetCookieDebug(res, "admin_login");
 
     res.json({

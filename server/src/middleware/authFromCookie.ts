@@ -8,27 +8,96 @@ const getSellerCookieName = () =>
 const getAdminCookieName = () =>
   process.env.ADMIN_AUTH_COOKIE_NAME || `${getStorefrontCookieName()}_admin`;
 
+const inferHeaderOrRefererScope = (req: Request): "admin" | "seller" | "account" | null => {
+  const headerScope = String(req.headers["x-auth-scope"] || "").trim().toLowerCase();
+  if (headerScope === "admin") return "admin";
+  if (headerScope === "seller") return "seller";
+  if (headerScope === "account" || headerScope === "storefront") return "account";
+
+  const referer = String(req.headers.referer || "");
+  if (referer) {
+    try {
+      const refPath = new URL(referer).pathname;
+      if (refPath.startsWith("/admin")) return "admin";
+      if (refPath.startsWith("/seller")) return "seller";
+    } catch {
+      // ignore malformed referer
+    }
+  }
+  return null;
+};
+
 const resolveAuthSourceForRequest = (req: Request) => {
   const originalUrl = String(req.originalUrl || "");
   const baseUrl = String(req.baseUrl || "");
+  const isSellerInvitationRequest =
+    originalUrl.startsWith("/api/seller/invitations") ||
+    baseUrl.startsWith("/api/seller/invitations");
+  const isStoreApplicationRequest =
+    originalUrl.startsWith("/api/user/store-applications") ||
+    baseUrl.startsWith("/api/user/store-applications");
+  const isSharedUploadRequest =
+    originalUrl === "/api/upload" ||
+    originalUrl.startsWith("/api/upload?") ||
+    baseUrl === "/api/upload";
   const isSellerRequest =
     originalUrl.startsWith("/api/seller") || baseUrl.startsWith("/api/seller");
   const isAdminRequest =
     originalUrl.startsWith("/api/admin") || baseUrl.startsWith("/api/admin");
-  if (isSellerRequest) {
-    return { cookieName: getSellerCookieName(), allowBearerFallback: false };
-  }
+
   if (isAdminRequest) {
-    return { cookieName: getAdminCookieName(), allowBearerFallback: false };
+    return { cookieNames: [getAdminCookieName()], allowBearerFallback: false };
   }
-  return { cookieName: getStorefrontCookieName(), allowBearerFallback: true };
+  if (isSellerInvitationRequest) {
+    const inferred = inferHeaderOrRefererScope(req);
+    return {
+      cookieNames:
+        inferred === "seller"
+          ? [getSellerCookieName(), getStorefrontCookieName()]
+          : [getStorefrontCookieName(), getSellerCookieName()],
+      allowBearerFallback: false,
+    };
+  }
+  if (isSellerRequest) {
+    return { cookieNames: [getSellerCookieName()], allowBearerFallback: false };
+  }
+  if (isStoreApplicationRequest) {
+    const inferred = inferHeaderOrRefererScope(req);
+    return {
+      cookieNames:
+        inferred === "seller"
+          ? [getSellerCookieName(), getStorefrontCookieName()]
+          : [getStorefrontCookieName(), getSellerCookieName()],
+      allowBearerFallback: false,
+    };
+  }
+  if (isSharedUploadRequest) {
+    const inferred = inferHeaderOrRefererScope(req);
+    if (inferred === "admin") {
+      return { cookieNames: [getAdminCookieName()], allowBearerFallback: false };
+    }
+    if (inferred === "seller") {
+      return { cookieNames: [getSellerCookieName()], allowBearerFallback: false };
+    }
+    if (inferred === "account") {
+      return { cookieNames: [getStorefrontCookieName()], allowBearerFallback: true };
+    }
+    return {
+      cookieNames: [getStorefrontCookieName(), getSellerCookieName(), getAdminCookieName()],
+      allowBearerFallback: true,
+    };
+  }
+  return { cookieNames: [getStorefrontCookieName()], allowBearerFallback: true };
 };
 
 export default async function authFromCookie(req: Request, _res: Response, next: NextFunction) {
   try {
     const authSource = resolveAuthSourceForRequest(req);
+    const cookieToken = authSource.cookieNames
+      .map((name) => (req as any).cookies?.[name])
+      .find((value) => typeof value === "string" && value.trim());
     const token =
-      (req as any).cookies?.[authSource.cookieName] ||
+      cookieToken ||
       (authSource.allowBearerFallback && req.headers.authorization?.startsWith("Bearer ")
         ? req.headers.authorization.slice(7)
         : undefined);

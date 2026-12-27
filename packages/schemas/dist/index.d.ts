@@ -25,9 +25,14 @@ export declare const clientRegistrationSchema: z.ZodObject<{
 export declare const clientRegistrationVerifySchema: z.ZodObject<{
     verificationId: z.ZodString;
     otpCode: z.ZodString;
+    scope: z.ZodOptional<z.ZodEnum<{
+        storefront: "storefront";
+        seller: "seller";
+    }>>;
 }, z.core.$strip>;
 export declare const clientRegistrationResendSchema: z.ZodObject<{
-    verificationId: z.ZodString;
+    verificationId: z.ZodOptional<z.ZodString>;
+    email: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export declare const forgotPasswordSchema: z.ZodObject<{
     email: z.ZodString;

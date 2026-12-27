@@ -9,9 +9,12 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Store,
   UserRound,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import ActivePortalSessionCard from "../../../components/auth/ActivePortalSessionCard.jsx";
+import { getWorkspaceLogoUrl, hasCustomBrandingLogo } from "../../../lib/branding.js";
 import "./store-login-2026.css";
 
 function StatusMessage({ id, tone, children, focusRef }) {
@@ -68,6 +71,9 @@ function ErrorAlert({ errorInfo, fallbackMessage, onAction, focusRef }) {
 export default function StoreLogin2026View({
   viewModel,
   isIndo: isIndoProp,
+  branding = null,
+  activeSession = null,
+  switchingAccount = false,
   fieldRefs = {},
   messageRefs = {},
   onSubmit,
@@ -77,6 +83,9 @@ export default function StoreLogin2026View({
   onTogglePassword,
   onForgotPassword,
   onCreateAccount,
+  onContinueSession,
+  onSwitchAccount,
+  onOpenSellerLogin,
   onAction,
 }) {
   const { form, status, submitting, disabled } = viewModel;
@@ -94,11 +103,25 @@ export default function StoreLogin2026View({
     ? t("login.hidePassword") || (isIndo ? "Sembunyikan sandi" : "Hide password")
     : t("login.showPassword") || (isIndo ? "Tampilkan sandi" : "Show password");
 
+  const hasBrandLogo = hasCustomBrandingLogo(branding?.clientLogoUrl);
+  const clientLogoSrc = getWorkspaceLogoUrl("client", branding?.clientLogoUrl);
+  const workspaceBrandName = String(branding?.workspaceBrandName || "TP PRENEURS").trim();
+
   return (
     <main className="sl26-page">
       <div className="sl26-shell">
         {/* Left Side: Brand Showcase & Value Prop */}
         <section className="sl26-hero" aria-labelledby="store-login-title">
+          {hasBrandLogo ? (
+            <div className="mb-1 flex items-center">
+              <img
+                src={clientLogoSrc}
+                alt={workspaceBrandName}
+                className="h-10 w-auto max-w-[200px] object-contain"
+              />
+            </div>
+          ) : null}
+
           <div className="sl26-badge">
             <Sparkles className="sl26-badge-icon" size={14} />
             <span>{t("login.badgeMarketplace") || (isIndo ? "Marketplace Resmi" : "Official Marketplace")}</span>
@@ -153,127 +176,157 @@ export default function StoreLogin2026View({
             </div>
           </div>
 
-          {status.redirectNotice ? (
+          {status.redirectNotice && !activeSession ? (
             <div className="sl26-redirect" role="status">
               <ShoppingBag size={16} className="sl26-redirect-icon shrink-0" />
               <span>{status.redirectNotice}</span>
             </div>
           ) : null}
 
-          <form className="sl26-form" onSubmit={onSubmit}>
-            {/* Email Field */}
-            <div className="sl26-field">
-              <label htmlFor="store-login-email" className="sl26-label">
-                {t("login.email") || "Email"}
-              </label>
-              <div className="sl26-input-wrapper">
-                <Mail size={16} className="sl26-input-icon" />
-                <input
-                  id="store-login-email"
-                  ref={fieldRefs.emailRef}
-                  type="email"
-                  value={form.email}
-                  onChange={(event) => onEmailChange(event.target.value)}
-                  placeholder={t("login.emailPlaceholder") || (isIndo ? "anda@email.com" : "you@email.com")}
-                  autoComplete="email"
-                  className={`sl26-input ${status.isInvalidCredentials ? "is-invalid" : ""}`}
-                  required
-                />
+          {activeSession ? (
+            <ActivePortalSessionCard
+              portalLabel={isIndo ? "Pembeli" : "Buyer"}
+              user={activeSession}
+              isIndo={isIndo}
+              continueLabel={isIndo ? "Lanjutkan ke Dashboard Akun" : "Continue to Account Dashboard"}
+              onContinue={onContinueSession}
+              onSwitchAccount={onSwitchAccount}
+              switching={switchingAccount}
+            />
+          ) : (
+            <form className="sl26-form" onSubmit={onSubmit} noValidate>
+              {/* Email or Phone Field */}
+              <div className="sl26-field">
+                <label htmlFor="store-login-email" className="sl26-label">
+                  {isIndo ? "Email atau Nomor HP" : "Email or Phone Number"}
+                </label>
+                <div className="sl26-input-wrapper">
+                  <Mail size={16} className="sl26-input-icon" />
+                  <input
+                    id="store-login-email"
+                    ref={fieldRefs.emailRef}
+                    type="text"
+                    inputMode="email"
+                    value={form.email}
+                    onChange={(event) => onEmailChange(event.target.value)}
+                    placeholder={
+                      isIndo ? "anda@email.com atau 0812..." : "you@email.com or 0812..."
+                    }
+                    autoComplete="username"
+                    className={`sl26-input ${status.isInvalidCredentials ? "is-invalid" : ""}`}
+                    required
+                  />
+                </div>
               </div>
-            </div>
 
-            {/* Password Field */}
-            <div className="sl26-field">
-              <label htmlFor="store-login-password" className="sl26-label">
-                {t("login.password") || (isIndo ? "Kata Sandi" : "Password")}
-              </label>
-              <div className="sl26-input-wrapper">
-                <LockKeyhole size={16} className="sl26-input-icon" />
-                <input
-                  id="store-login-password"
-                  ref={fieldRefs.passwordRef}
-                  type={passwordInputType}
-                  value={form.password}
-                  onChange={(event) => onPasswordChange(event.target.value)}
-                  placeholder="••••••••••••"
-                  autoComplete="current-password"
-                  className={`sl26-input sl26-input--password ${status.isInvalidCredentials ? "is-invalid" : ""}`}
-                  required
-                />
+              {/* Password Field */}
+              <div className="sl26-field">
+                <label htmlFor="store-login-password" className="sl26-label">
+                  {t("login.password") || (isIndo ? "Kata Sandi" : "Password")}
+                </label>
+                <div className="sl26-input-wrapper">
+                  <LockKeyhole size={16} className="sl26-input-icon" />
+                  <input
+                    id="store-login-password"
+                    ref={fieldRefs.passwordRef}
+                    type={passwordInputType}
+                    value={form.password}
+                    onChange={(event) => onPasswordChange(event.target.value)}
+                    placeholder="••••••••••••"
+                    autoComplete="current-password"
+                    className={`sl26-input sl26-input--password ${status.isInvalidCredentials ? "is-invalid" : ""}`}
+                    required
+                  />
+                  <button
+                    type="button"
+                    onClick={onTogglePassword}
+                    className="sl26-eye-btn"
+                    title={passwordToggleLabel}
+                    aria-label={passwordToggleLabel}
+                  >
+                    {form.showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Options Row: Remember Me & Forgot Password */}
+              <div className="sl26-options">
+                <label className="sl26-remember">
+                  <input
+                    type="checkbox"
+                    checked={form.remember}
+                    onChange={(event) => onRememberChange(event.target.checked)}
+                    className="sl26-checkbox"
+                  />
+                  <span>{t("login.rememberMe") || (isIndo ? "Ingat saya" : "Remember me")}</span>
+                </label>
                 <button
                   type="button"
-                  onClick={onTogglePassword}
-                  className="sl26-eye-btn"
-                  title={passwordToggleLabel}
-                  aria-label={passwordToggleLabel}
+                  onClick={onForgotPassword}
+                  className="sl26-forgot-btn"
                 >
-                  {form.showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {t("login.forgotPassword") || (isIndo ? "Lupa sandi?" : "Forgot password?")}
                 </button>
               </div>
-            </div>
 
-            {/* Options Row: Remember Me & Forgot Password */}
-            <div className="sl26-options">
-              <label className="sl26-remember">
-                <input
-                  type="checkbox"
-                  checked={form.remember}
-                  onChange={(event) => onRememberChange(event.target.checked)}
-                  className="sl26-checkbox"
-                />
-                <span>{t("login.rememberMe") || (isIndo ? "Ingat saya" : "Remember me")}</span>
-              </label>
+              {/* Status & Error Alerts */}
+              <StatusMessage
+                id="store-login-status"
+                tone={status.noticeMessage ? "warning" : "success"}
+                focusRef={messageRefs.statusRef}
+              >
+                {status.noticeMessage || status.successMessage}
+              </StatusMessage>
+              <ErrorAlert
+                errorInfo={status.errorInfo}
+                fallbackMessage={status.errorMessage}
+                onAction={onAction || onForgotPassword}
+                focusRef={messageRefs.errorRef}
+              />
+
+              {/* Submit Button */}
+              <button
+                className="sl26-submit-btn"
+                type="submit"
+                disabled={disabled}
+              >
+                {submitting ? (
+                  <span className="sl26-submit-inner">
+                    <span className="sl26-spinner" />
+                    <span>{t("login.signingIn") || (isIndo ? "Masuk..." : "Signing in...")}</span>
+                  </span>
+                ) : (
+                  <span>{status.submitLabel || (isIndo ? "Masuk" : "Sign in")}</span>
+                )}
+              </button>
+            </form>
+          )}
+
+          {/* Registration & Seller Portal Footer */}
+          <div className="sl26-footer flex flex-col items-center gap-2">
+            <div>
+              <span>{t("login.newHere") || (isIndo ? "Pengguna baru?" : "New here?")}</span>{" "}
               <button
                 type="button"
-                onClick={onForgotPassword}
-                className="sl26-forgot-btn"
+                onClick={onCreateAccount}
+                className="sl26-register-link"
               >
-                {t("login.forgotPassword") || (isIndo ? "Lupa sandi?" : "Forgot password?")}
+                {t("login.createAccount") || (isIndo ? "Buat akun" : "Create an account")}
               </button>
             </div>
-
-            {/* Status & Error Alerts */}
-            <StatusMessage
-              id="store-login-status"
-              tone={status.noticeMessage ? "warning" : "success"}
-              focusRef={messageRefs.statusRef}
-            >
-              {status.noticeMessage || status.successMessage}
-            </StatusMessage>
-            <ErrorAlert
-              errorInfo={status.errorInfo}
-              fallbackMessage={status.errorMessage}
-              onAction={onAction || onForgotPassword}
-              focusRef={messageRefs.errorRef}
-            />
-
-            {/* Submit Button */}
-            <button
-              className="sl26-submit-btn"
-              type="submit"
-              disabled={disabled}
-            >
-              {submitting ? (
-                <span className="sl26-submit-inner">
-                  <span className="sl26-spinner" />
-                  <span>{t("login.signingIn") || (isIndo ? "Masuk..." : "Signing in...")}</span>
-                </span>
-              ) : (
-                <span>{status.submitLabel || (isIndo ? "Masuk" : "Sign in")}</span>
-              )}
-            </button>
-          </form>
-
-          {/* Registration Footer */}
-          <div className="sl26-footer">
-            <span>{t("login.newHere") || (isIndo ? "Pengguna baru?" : "New here?")}</span>{" "}
-            <button
-              type="button"
-              onClick={onCreateAccount}
-              className="sl26-register-link"
-            >
-              {t("login.createAccount") || (isIndo ? "Buat akun" : "Create an account")}
-            </button>
+            {onOpenSellerLogin ? (
+              <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <Store size={13} aria-hidden="true" />
+                <span>{isIndo ? "Ingin mengelola toko?" : "Managing a store?"}</span>
+                <button
+                  type="button"
+                  onClick={onOpenSellerLogin}
+                  className="font-semibold text-[#034c85] underline-offset-2 hover:underline dark:text-sky-400"
+                >
+                  {isIndo ? "Masuk ke Seller Center" : "Seller Login"}
+                </button>
+              </div>
+            ) : null}
           </div>
         </section>
       </div>

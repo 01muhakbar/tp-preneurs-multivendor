@@ -18,40 +18,22 @@ import {
   UserRound,
   XCircle,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { api } from "../../../api/axios.ts";
+import { useSellerAuth } from "../../../auth/authDomainHooks.js";
 import { useTheme } from "../../../theme/ThemeProvider.jsx";
 import useStoreBranding from "../../../hooks/useStoreBranding.js";
 import { getWorkspaceLogoUrl, hasCustomBrandingLogo } from "../../../lib/branding.js";
+import { getRetryAfterSeconds } from "../../../utils/authRateLimit.js";
 import "./seller-verify-email-2026.css";
 
 const STORE_APPLICATION_PATH = "/seller/store-application?from=seller-verify-email";
 const LOGIN_THEN_APPLICATION_PATH =
-  "/auth/login?next=/seller/store-application?from=seller-verify-email";
+  "/seller/login?next=/seller/store-application?from=seller-verify-email";
 
 const LS_EMAIL_KEY = "seller_verify_email_address";
 const LS_VERIFICATION_ID_KEY = "seller_verify_verification_id";
-
-const RESEND_COOLDOWN_SECONDS = 45;
-
-const TIMELINE_STEPS = [
-  {
-    Icon: Inbox,
-    title: "Check your inbox",
-    text: "Look for an email from TP Preneurs in your inbox or spam folder.",
-  },
-  {
-    Icon: LinkIcon,
-    title: "Enter the verification code",
-    text: "Type the 6-digit code from the email to confirm your address.",
-  },
-  {
-    Icon: UserRound,
-    title: "Continue seller application",
-    text: "Once verified, you'll be redirected to continue your seller onboarding.",
-  },
-];
-
-/* ── Helpers ──────────────────────────────────────────── */
+const RESEND_COOLDOWN_SECONDS = 60;
 
 const maskEmail = (email) => {
   if (!email || typeof email !== "string") return "";
@@ -92,17 +74,17 @@ const writeLocalStorage = (key, value) => {
   }
 };
 
-/* ── Component ───────────────────────────────────────── */
-
 export default function SellerVerifyEmailPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const { refreshSession } = useSellerAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { branding } = useStoreBranding();
+  const { i18n } = useTranslation("seller");
+  const isIndo = String(i18n.language || "").toLowerCase().startsWith("id");
   const cooldownRef = useRef(null);
 
-  /* resolve email */
   const [email] = useState(() => {
     const fromState = location.state?.email;
     const fromParam = searchParams.get("email");
@@ -110,7 +92,6 @@ export default function SellerVerifyEmailPage() {
     return (fromState || fromParam || fromStorage || "").trim().toLowerCase();
   });
 
-  /* resolve verificationId */
   const [verificationId, setVerificationId] = useState(() => {
     const fromState =
       location.state?.verificationId ||
@@ -120,18 +101,73 @@ export default function SellerVerifyEmailPage() {
     return fromState || fromStorage || "";
   });
 
+  const deliveryFailedInitial = Boolean(location.state?.deliveryFailed);
+
   const [otpCode, setOtpCode] = useState("");
   const [otpError, setOtpError] = useState("");
-  const [status, setStatus] = useState("sent"); // sent | verifying | verified | failed
-  const [message, setMessage] = useState("Verification email sent successfully!");
-  const [error, setError] = useState("");
+  const [status, setStatus] = useState(deliveryFailedInitial ? "failed" : "sent");
+  const [message, setMessage] = useState(() =>
+    deliveryFailedInitial
+      ? ""
+      : isIndo
+        ? "Kode verifikasi telah dikirim ke email Anda!"
+        : "Verification email sent successfully!"
+  );
+  const [error, setError] = useState(() =>
+    deliveryFailedInitial
+      ? isIndo
+        ? "Pengiriman email OTP sebelumnya gagal. Klik Kirim Ulang untuk meminta kode baru."
+        : "Previous OTP email delivery failed. Click Resend to request a new code."
+      : ""
+  );
   const [cooldown, setCooldown] = useState(0);
   const [isResending, setIsResending] = useState(false);
   const [isContinuing, setIsContinuing] = useState(false);
 
+  const brandDisplayName = String(branding?.workspaceBrandName || "TP Preneurs").trim();
+
+  const timelineSteps = isIndo
+    ? [
+        {
+          Icon: Inbox,
+          title: "Periksa kotak masuk email",
+          text: `Cari email dari ${brandDisplayName} di kotak masuk atau folder spam Anda.`,
+        },
+        {
+          Icon: LinkIcon,
+          title: "Masukkan kode verifikasi 6 digit",
+          text: "Ketik 6 digit kode OTP dari email untuk mengonfirmasi alamat Anda.",
+        },
+        {
+          Icon: UserRound,
+          title: "Lanjutkan pengajuan toko",
+          text: "Setelah terverifikasi, Anda akan diarahkan ke formulir onboarding Seller.",
+        },
+      ]
+    : [
+        {
+          Icon: Inbox,
+          title: "Check your inbox",
+          text: `Look for an email from ${brandDisplayName} in your inbox or spam folder.`,
+        },
+        {
+          Icon: LinkIcon,
+          title: "Enter the verification code",
+          text: "Type the 6-digit code from the email to confirm your address.",
+        },
+        {
+          Icon: UserRound,
+          title: "Continue seller application",
+          text: "Once verified, you'll be redirected to continue your seller onboarding.",
+        },
+      ];
+
   const continueToApplication = useCallback(async () => {
     try {
-      const response = await api.get("/auth/account/me", { withCredentials: true });
+      const response = await api.get("/auth/seller/me", {
+        withCredentials: true,
+        headers: { "X-Auth-Scope": "seller" },
+      });
       const user =
         response?.data?.data?.user || response?.data?.user || response?.data?.id;
       navigate(user ? STORE_APPLICATION_PATH : LOGIN_THEN_APPLICATION_PATH, {
@@ -142,7 +178,6 @@ export default function SellerVerifyEmailPage() {
     }
   }, [navigate]);
 
-  /* persist email + verificationId */
   useEffect(() => {
     if (email) writeLocalStorage(LS_EMAIL_KEY, email);
   }, [email]);
@@ -151,7 +186,6 @@ export default function SellerVerifyEmailPage() {
     if (verificationId) writeLocalStorage(LS_VERIFICATION_ID_KEY, verificationId);
   }, [verificationId]);
 
-  /* cooldown timer */
   useEffect(() => {
     if (cooldown <= 0) return undefined;
     cooldownRef.current = window.setTimeout(() => {
@@ -160,84 +194,128 @@ export default function SellerVerifyEmailPage() {
     return () => window.clearTimeout(cooldownRef.current);
   }, [cooldown]);
 
-  /* ── Verify OTP ──────────────────────────────────── */
   const handleVerifyOtp = useCallback(async () => {
     if (!verificationId) {
-      setOtpError("Verification session expired. Please register again.");
+      setOtpError(
+        isIndo
+          ? "Sesi kode verifikasi belum tersedia. Klik 'Kirim Ulang Email Verifikasi' di bawah untuk mendapatkan kode baru."
+          : "Verification session not found. Click 'Resend Verification Email' below to receive a fresh code."
+      );
       setStatus("failed");
       return;
     }
     const code = otpCode.trim();
     if (!/^\d{6}$/.test(code)) {
-      setOtpError("Please enter a valid 6-digit verification code.");
+      setOtpError(
+        isIndo
+          ? "Masukkan 6 digit kode verifikasi yang valid."
+          : "Please enter a valid 6-digit verification code."
+      );
       return;
     }
 
     setOtpError("");
     setStatus("verifying");
-    setMessage("Verifying your code...");
+    setMessage(isIndo ? "Memverifikasi kode Anda..." : "Verifying your code...");
     setError("");
 
     try {
       const response = await api.post(
         "/auth/register/verify-otp",
-        { verificationId, otpCode: code },
-        { withCredentials: true }
+        { verificationId, otpCode: code, scope: "seller" },
+        {
+          withCredentials: true,
+          headers: { "X-Auth-Scope": "seller" },
+        }
       );
+      await refreshSession({}, "seller");
       setStatus("verified");
-      setMessage(response?.data?.message || "Your email has been verified successfully!");
+      setMessage(
+        isIndo
+          ? "Email berhasil diverifikasi! Mengarahkan ke pengajuan toko..."
+          : response?.data?.message || "Your email has been verified successfully!"
+      );
       writeLocalStorage(LS_EMAIL_KEY, "");
       writeLocalStorage(LS_VERIFICATION_ID_KEY, "");
 
-      /* auto-redirect after short delay */
-      setTimeout(() => {
+      window.setTimeout(() => {
         continueToApplication();
-      }, 1800);
+      }, 1500);
     } catch (err) {
       setStatus("failed");
+      const codeErr = String(err?.response?.data?.code || "").trim();
       const serverMsg =
-        err?.response?.data?.message || "The verification code is invalid or expired.";
+        codeErr === "OTP_ATTEMPTS_EXCEEDED"
+          ? isIndo
+            ? "Terlalu banyak percobaan salah. Silakan kirim ulang kode baru."
+            : "Too many attempts. Please request a new code."
+          : isIndo
+            ? "Kode verifikasi tidak valid atau telah kedaluwarsa."
+            : err?.response?.data?.message || "The verification code is invalid or expired.";
       setOtpError(serverMsg);
       setMessage("");
       setError(serverMsg);
     }
-  }, [verificationId, otpCode, continueToApplication]);
+  }, [verificationId, otpCode, isIndo, refreshSession, continueToApplication]);
 
-  /* ── Resend ──────────────────────────────────────── */
   const handleResend = useCallback(async () => {
-    if (isResending || cooldown > 0 || !verificationId) return;
+    if (isResending || cooldown > 0 || (!verificationId && !email)) return;
     setIsResending(true);
     setError("");
     setOtpError("");
 
     try {
-      const response = await api.post(
-        "/auth/register/resend-otp",
-        { verificationId },
-        { withCredentials: true }
-      );
+      const payload = verificationId ? { verificationId } : { email };
+      const response = await api.post("/auth/register/resend-otp", payload, {
+        withCredentials: true,
+        headers: { "X-Auth-Scope": "seller" },
+      });
 
+      const pending = response?.data?.data?.pendingRegistration || null;
       const newVerificationId =
-        response?.data?.data?.pendingRegistration?.verification?.verificationId ||
-        response?.data?.data?.pendingRegistration?.verificationId;
+        pending?.verification?.verificationId || pending?.verificationId;
       if (newVerificationId) {
         setVerificationId(newVerificationId);
       }
 
+      const nextCooldown =
+        Number(pending?.verification?.resendAvailableInSeconds || 0) || RESEND_COOLDOWN_SECONDS;
       setStatus("sent");
-      setMessage(response?.data?.message || "A new verification code has been sent.");
-      setCooldown(RESEND_COOLDOWN_SECONDS);
+      setMessage(
+        isIndo
+          ? "Kode verifikasi baru telah dikirim ke email Anda."
+          : response?.data?.message || "A new verification code has been sent."
+      );
+      setCooldown(nextCooldown);
     } catch (err) {
+      const retryAfter = getRetryAfterSeconds(err);
+      const pending = err?.response?.data?.data?.pending || null;
+      const recoveredId = pending?.verification?.verificationId || pending?.verificationId;
+      if (recoveredId) {
+        setVerificationId(recoveredId);
+      }
+      if (retryAfter > 0) {
+        setCooldown(retryAfter);
+      }
       setError(
-        err?.response?.data?.message ||
-          "Unable to resend verification email. Please try again."
+        err?.response?.status === 409
+          ? isIndo
+            ? "Akun ini sudah aktif. Anda dapat langsung masuk ke Seller Center."
+            : "This account is already active. You can sign in to Seller Center now."
+          : err?.response?.status === 429
+            ? isIndo
+              ? `Mohon tunggu ${retryAfter || 60} detik sebelum meminta kode baru.`
+              : `Please wait ${retryAfter || 60} seconds before requesting another code.`
+            : isIndo
+              ? "Gagal mengirim ulang email verifikasi. Silakan coba lagi."
+              : err?.response?.data?.message ||
+                "Unable to resend verification email. Please try again."
       );
     } finally {
       setIsResending(false);
     }
-  }, [isResending, cooldown, verificationId]);
+  }, [isResending, cooldown, verificationId, email, isIndo]);
 
-  /* ── Continue to Application ─────────────────────── */
   const handleContinue = useCallback(async () => {
     setIsContinuing(true);
     try {
@@ -247,14 +325,16 @@ export default function SellerVerifyEmailPage() {
     }
   }, [continueToApplication]);
 
-  /* ── Open Email ──────────────────────────────────── */
   const emailProvider = getEmailProvider(email);
   const openEmailUrl = emailProvider?.url || (email ? `mailto:${email}` : "mailto:");
   const openEmailLabel = emailProvider
-    ? `Open ${emailProvider.label}`
-    : "Open Email App";
+    ? isIndo
+      ? `Buka ${emailProvider.label}`
+      : `Open ${emailProvider.label}`
+    : isIndo
+      ? "Buka Aplikasi Email"
+      : "Open Email App";
 
-  /* ── Derived ─────────────────────────────────────── */
   const masked = maskEmail(email);
   const isVerified = status === "verified";
   const isVerifying = status === "verifying";
@@ -273,7 +353,6 @@ export default function SellerVerifyEmailPage() {
   return (
     <main className="sv-page">
       <section className="sv-shell" aria-labelledby="sv-title">
-        {/* ════ LEFT PANEL ════ */}
         <aside className="sv-hero">
           <div className="sv-hero__glow" aria-hidden="true" />
 
@@ -290,7 +369,7 @@ export default function SellerVerifyEmailPage() {
               {hasCustomBrandingLogo(branding?.sellerLogoUrl) ? (
                 <img
                   src={getWorkspaceLogoUrl("seller", branding?.sellerLogoUrl)}
-                  alt="Seller Workspace Logo"
+                  alt={`${brandDisplayName} Seller Workspace`}
                   className="h-full w-full object-contain"
                 />
               ) : (
@@ -298,9 +377,7 @@ export default function SellerVerifyEmailPage() {
               )}
             </span>
             <span>
-              <strong>
-                TP <b>Preneurs</b>
-              </strong>
+              <strong>{brandDisplayName}</strong>
               <small>Seller Workspace</small>
             </span>
           </div>
@@ -308,23 +385,23 @@ export default function SellerVerifyEmailPage() {
           <div className="sv-hero__content">
             <span className="sv-pill">
               <ShieldCheck size={15} />
-              Account Verification
+              {isIndo ? "Verifikasi Akun" : "Account Verification"}
             </span>
 
             <h1>
-              Verify your email.
+              {isIndo ? "Verifikasi email Anda." : "Verify your email."}
               <br />
-              <em>Start your seller journey.</em>
+              <em>{isIndo ? "Mulai perjalanan Seller Anda." : "Start your seller journey."}</em>
             </h1>
 
             <p>
-              We&apos;ve sent a secure verification code to your email address.
-              Please check your inbox and verify your account before continuing to
-              your seller onboarding.
+              {isIndo
+                ? "Kami telah mengirimkan kode verifikasi aman ke alamat email Anda. Periksa kotak masuk dan verifikasi akun Anda untuk melanjutkan onboarding Seller."
+                : "We've sent a secure verification code to your email address. Please check your inbox and verify your account before continuing to your seller onboarding."}
             </p>
 
             <div className="sv-timeline">
-              {TIMELINE_STEPS.map(({ Icon, title, text }) => (
+              {timelineSteps.map(({ Icon, title, text }) => (
                 <div className="sv-timeline__step" key={title}>
                   <span className="sv-timeline__icon" aria-hidden="true">
                     <Icon size={18} strokeWidth={2.2} />
@@ -338,7 +415,6 @@ export default function SellerVerifyEmailPage() {
             </div>
           </div>
 
-          {/* illustration */}
           <div className="sv-illustration" aria-hidden="true">
             <div className="sv-scene">
               <div className="sv-scene__platform" />
@@ -350,47 +426,58 @@ export default function SellerVerifyEmailPage() {
             </div>
           </div>
 
-          {/* wrong email card */}
           <div className="sv-wrong-email">
             <span className="sv-wrong-email__icon" aria-hidden="true">
               <Mail size={20} />
             </span>
             <span>
-              <strong>Wrong email address?</strong>
-              <small>Update your email or go back to create account.</small>
+              <strong>{isIndo ? "Salah alamat email?" : "Wrong email address?"}</strong>
+              <small>
+                {isIndo
+                  ? "Perbarui email atau kembali ke pendaftaran akun."
+                  : "Update your email or go back to create account."}
+              </small>
             </span>
             <Link to="/seller/create-account">
-              Update Email <ArrowRight size={14} />
+              {isIndo ? "Ubah Email" : "Update Email"} <ArrowRight size={14} />
             </Link>
           </div>
         </aside>
 
-        {/* ════ RIGHT PANEL ════ */}
         <section className="sv-form-panel">
-          {/* theme toggle */}
-          <div className="sv-theme" role="group" aria-label="Choose appearance">
-            <button
-              type="button"
-              className={resolvedTheme === "light" ? "is-active" : ""}
-              onClick={() => setTheme("light")}
-              aria-label="Use light theme"
-              aria-pressed={resolvedTheme === "light"}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="sv-theme" role="group" aria-label={isIndo ? "Pilih tema" : "Choose appearance"}>
+              <button
+                type="button"
+                className={resolvedTheme === "light" ? "is-active" : ""}
+                onClick={() => setTheme("light")}
+                aria-label={isIndo ? "Tema terang" : "Use light theme"}
+                aria-pressed={resolvedTheme === "light"}
+              >
+                <Sun size={16} aria-hidden="true" /> {isIndo ? "Terang" : "Light"}
+              </button>
+              <button
+                type="button"
+                className={resolvedTheme === "dark" ? "is-active" : ""}
+                onClick={() => setTheme("dark")}
+                aria-label={isIndo ? "Tema gelap" : "Use dark theme"}
+                aria-pressed={resolvedTheme === "dark"}
+              >
+                <Moon size={16} aria-hidden="true" /> {isIndo ? "Gelap" : "Dark"}
+              </button>
+            </div>
+            <select
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              value={isIndo ? "id" : "en"}
+              onChange={(e) => i18n.changeLanguage(e.target.value)}
+              aria-label={isIndo ? "Pilih bahasa" : "Select language"}
             >
-              <Sun size={16} aria-hidden="true" /> Light
-            </button>
-            <button
-              type="button"
-              className={resolvedTheme === "dark" ? "is-active" : ""}
-              onClick={() => setTheme("dark")}
-              aria-label="Use dark theme"
-              aria-pressed={resolvedTheme === "dark"}
-            >
-              <Moon size={16} aria-hidden="true" /> Dark
-            </button>
+              <option value="en">English</option>
+              <option value="id">Indonesia</option>
+            </select>
           </div>
 
           <div className="sv-card">
-            {/* mail illustration */}
             <div className="sv-mail-hero" aria-hidden="true">
               <div className="sv-mail-hero__envelope" />
               <div className="sv-mail-hero__badge">
@@ -401,40 +488,40 @@ export default function SellerVerifyEmailPage() {
               <div className="sv-mail-hero__dot" />
             </div>
 
-            <h2 id="sv-title">Verify Your Email</h2>
+            <h2 id="sv-title">{isIndo ? "Verifikasi Email Anda" : "Verify Your Email"}</h2>
             <p>
-              We sent a verification code to your email address. Please verify
-              your account to continue to Seller Workspace.
+              {isIndo
+                ? "Masukkan kode 6 digit yang dikirim ke email Anda untuk mengaktifkan sesi Seller Workspace."
+                : "We sent a verification code to your email address. Please verify your account to continue to Seller Workspace."}
             </p>
 
-            {/* status banner */}
             {(message || error) && (
               <div
                 className={`sv-status sv-status--${status}`}
                 role={status === "failed" ? "alert" : "status"}
               >
                 {statusIcon}
-                <span>{message || error}</span>
+                <span>{error || message}</span>
               </div>
             )}
 
-            {/* email card */}
             {masked && (
               <div className="sv-email-card">
                 <span className="sv-email-card__icon" aria-hidden="true">
                   <Mail size={20} />
                 </span>
                 <div className="sv-email-card__details">
-                  <small>Email Address</small>
+                  <small>{isIndo ? "Alamat Email" : "Email Address"}</small>
                   <strong>{masked}</strong>
                 </div>
               </div>
             )}
 
-            {/* OTP input */}
             {!isVerified && (
               <div className="sv-otp-section">
-                <label htmlFor="sv-otp-code">Enter verification code</label>
+                <label htmlFor="sv-otp-code">
+                  {isIndo ? "Masukkan kode verifikasi (6 digit)" : "Enter verification code"}
+                </label>
                 <input
                   id="sv-otp-code"
                   className={`sv-otp-input${otpError ? " has-error" : ""}`}
@@ -468,18 +555,18 @@ export default function SellerVerifyEmailPage() {
                 >
                   {isVerifying ? (
                     <>
-                      <Loader2 size={17} /> Verifying...
+                      <Loader2 size={17} className="sv-spin" />{" "}
+                      {isIndo ? "Memverifikasi..." : "Verifying..."}
                     </>
                   ) : (
                     <>
-                      <Check size={17} /> Verify Code
+                      <Check size={17} /> {isIndo ? "Verifikasi Kode" : "Verify Code"}
                     </>
                   )}
                 </button>
               </div>
             )}
 
-            {/* Open Email App */}
             <a
               className="sv-btn-primary"
               href={openEmailUrl}
@@ -491,31 +578,39 @@ export default function SellerVerifyEmailPage() {
               <ExternalLink size={14} />
             </a>
 
-            {/* Resend */}
             <button
               type="button"
               className="sv-btn-secondary"
               onClick={handleResend}
-              disabled={isResending || cooldown > 0 || isVerified || !verificationId}
+              disabled={isResending || cooldown > 0 || isVerified || (!verificationId && !email)}
             >
               <RefreshCw size={17} />
               {isResending
-                ? "Sending..."
-                : "Resend Verification Email"}
+                ? isIndo
+                  ? "Mengirim..."
+                  : "Sending..."
+                : !verificationId && email
+                  ? isIndo
+                    ? "Kirim Kode Verifikasi ke Email Ini"
+                    : "Send Verification Code to This Email"
+                  : isIndo
+                    ? "Kirim Ulang Email Verifikasi"
+                    : "Resend Verification Email"}
             </button>
 
             {cooldown > 0 && (
               <p className="sv-cooldown">
-                You can resend again in <b>{cooldown}s</b>
+                {isIndo ? "Anda dapat mengirim ulang dalam " : "You can resend again in "}
+                <b>{cooldown}s</b>
               </p>
             )}
 
-            {/* Use different email */}
             <div className="sv-different-email">
-              <Link to="/seller/create-account">Use a different email</Link>
+              <Link to="/seller/create-account">
+                {isIndo ? "Gunakan email lain" : "Use a different email"}
+              </Link>
             </div>
 
-            {/* Separator + continue */}
             <button
               type="button"
               className="sv-btn-continue"
@@ -524,44 +619,47 @@ export default function SellerVerifyEmailPage() {
             >
               {isContinuing ? (
                 <>
-                  <Loader2 size={17} /> Checking session...
+                  <Loader2 size={17} className="sv-spin" />{" "}
+                  {isIndo ? "Memeriksa sesi..." : "Checking session..."}
                 </>
               ) : (
                 <>
-                  Continue Seller Application
+                  {isIndo ? "Lanjutkan Pengajuan Toko" : "Continue Seller Application"}
                   <ArrowRight size={17} />
                 </>
               )}
             </button>
 
-            {/* secure note */}
             <div className="sv-secure">
               <ShieldCheck size={16} />
-              Secure verification required for seller onboarding.
+              {isIndo
+                ? "Verifikasi aman diperlukan untuk onboarding Seller."
+                : "Secure verification required for seller onboarding."}
             </div>
           </div>
         </section>
       </section>
 
-      {/* ════ SUPPORT BAR ════ */}
       <section className="sv-support">
         <span aria-hidden="true">
           <Headphones size={25} />
         </span>
         <p>
-          <strong>Need help?</strong>
+          <strong>{isIndo ? "Butuh bantuan?" : "Need help?"}</strong>
           <small>
-            Our support team is here to help you with any issues related to
-            email verification.
+            {isIndo
+              ? "Tim dukungan kami siap membantu jika Anda mengalami kendala verifikasi email."
+              : "Our support team is here to help you with any issues related to email verification."}
           </small>
         </p>
         <Link to="/contact-us">
-          <Headphones size={18} aria-hidden="true" /> Contact Support
+          <Headphones size={18} aria-hidden="true" />{" "}
+          {isIndo ? "Hubungi Bantuan" : "Contact Support"}
         </Link>
       </section>
 
       <footer className="sv-footer">
-        © 2026 TP Preneurs. All rights reserved.
+        © 2026 {brandDisplayName}. {isIndo ? "Hak cipta dilindungi." : "All rights reserved."}
       </footer>
     </main>
   );

@@ -40,7 +40,8 @@ type VerificationInput = {
 };
 
 type ResendInput = {
-  verificationId: string;
+  verificationId?: string;
+  email?: string;
 };
 
 type RegistrationContext = {
@@ -603,11 +604,34 @@ export async function resendClientRegistrationOtp(
   context: RegistrationContext
 ): Promise<ResendResult> {
   const verificationId = sanitizeText(input.verificationId);
+  const email = sanitizeEmail(input.email);
   enforceRateLimit(`resend:ip:${context.ipAddress}`, 12, 60 * 60 * 1000);
-  enforceRateLimit(`resend:verification:${verificationId}`, 8, 60 * 60 * 1000);
 
-  const verification = await findRegistrationVerificationByPublicId(verificationId);
-  const user = verification?.get("user");
+  let verification: any = null;
+  let user: any = null;
+
+  if (verificationId) {
+    enforceRateLimit(`resend:verification:${verificationId}`, 8, 60 * 60 * 1000);
+    verification = await findRegistrationVerificationByPublicId(verificationId);
+    user = verification?.get("user");
+  } else if (email) {
+    enforceRateLimit(`resend:email:${email}`, 6, 60 * 60 * 1000);
+    user = await User.findOne({ where: { email } });
+    if (user && normalizeUserStatus((user as any).status) === USER_STATUS_PENDING) {
+      const ensured = await ensurePendingVerificationForUser(user, {
+        sendIfAllowed: false,
+        isResend: false,
+      });
+      verification = ensured.verification;
+    } else if (user && normalizeUserStatus((user as any).status) === USER_STATUS_ACTIVE) {
+      throw new ClientRegistrationError({
+        status: 409,
+        code: "ALREADY_VERIFIED",
+        message: "This account is already active.",
+      });
+    }
+  }
+
   if (!verification || !user) {
     throw new ClientRegistrationError({
       status: 400,

@@ -67,11 +67,18 @@ export const clientRegistrationVerifySchema = z.object({
     .string()
     .trim()
     .regex(/^\d{6}$/, "Verification code must contain 6 digits"),
+  scope: z.enum(["storefront", "seller"]).optional(),
 });
 
-export const clientRegistrationResendSchema = z.object({
-  verificationId: z.string().trim().min(12).max(96),
-});
+export const clientRegistrationResendSchema = z
+  .object({
+    verificationId: z.string().trim().min(12).max(96).optional(),
+    email: z.string().trim().email().max(160).optional(),
+  })
+  .refine((value) => Boolean(value.verificationId || value.email), {
+    message: "Verification reference or email is required",
+    path: ["verificationId"],
+  });
 
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().email().max(160),

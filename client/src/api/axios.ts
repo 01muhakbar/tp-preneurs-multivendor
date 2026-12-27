@@ -40,27 +40,30 @@ const isScopedEndpointOutsideCurrentArea = (url: string) => {
 };
 
 api.interceptors.request.use((config) => {
-  const requestUrl = String(config.url || "");
-  const usesScopedCookie =
-    requestUrl.startsWith("/seller") ||
-    requestUrl.startsWith("/auth/seller") ||
-    requestUrl.startsWith("/auth/admin") ||
-    requestUrl.startsWith("/admin");
-  let token = null;
-  if (!usesScopedCookie) {
-    try {
-      token = localStorage.getItem("authToken");
-    } catch (_) {
-      token = null;
+  const headers = AxiosHeaders.from(config.headers);
+  // Always rely on scoped HttpOnly cookies (token / token_seller / token_admin) instead of stale localStorage Bearer tokens
+  headers.delete("Authorization");
+
+  if (!headers.has("X-Auth-Scope")) {
+    const currentPath = getCurrentBrowserPath();
+    const requestUrl = String(config.url || "");
+    if (
+      requestUrl.startsWith("/admin") ||
+      requestUrl.startsWith("/auth/admin") ||
+      currentPath.startsWith("/admin")
+    ) {
+      headers.set("X-Auth-Scope", "admin");
+    } else if (
+      requestUrl.startsWith("/seller") ||
+      requestUrl.startsWith("/auth/seller") ||
+      currentPath.startsWith("/seller")
+    ) {
+      headers.set("X-Auth-Scope", "seller");
+    } else {
+      headers.set("X-Auth-Scope", "account");
     }
   }
 
-  const headers = AxiosHeaders.from(config.headers);
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  } else {
-    headers.delete("Authorization");
-  }
   config.headers = headers;
 
   return config;

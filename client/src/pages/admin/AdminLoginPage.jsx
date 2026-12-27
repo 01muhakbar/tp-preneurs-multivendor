@@ -17,10 +17,12 @@ import {
 import { useAdminAuth } from "../../auth/authDomainHooks.js";
 import { clearPendingAuthNotice, readPendingAuthNotice } from "../../auth/authSessionNotice.js";
 import AuthNotice from "../../components/auth/AuthNotice.jsx";
+import ActivePortalSessionCard from "../../components/auth/ActivePortalSessionCard.jsx";
 import useStoreBranding from "../../hooks/useStoreBranding.js";
 import { getWorkspaceLogoUrl } from "../../lib/branding.js";
 import { useTheme } from "../../theme/ThemeProvider.jsx";
 import { useTranslation } from "react-i18next";
+import { buildCooldownButtonLabel } from "../../utils/authUi.js";
 import "./admin-login-2026.css";
 
 const REMEMBERED_ADMIN_EMAIL_KEY = "adminLoginRememberedEmail";
@@ -69,9 +71,16 @@ const getRedirectPath = (from) => {
   return rawPath;
 };
 
-const mapLoginError = (error, t) => {
+const mapLoginError = (error, t, isIndo = false, cooldown = 0) => {
+  const status = Number(error?.status || error?.response?.status || 0);
   const code = error?.code || error?.response?.data?.code || "";
   const message = error?.response?.data?.message || error?.message || "";
+  if (status === 429 || code === "RATE_LIMIT_EXCEEDED" || code === "TOO_MANY_REQUESTS") {
+    const wait = cooldown || Number(error?.retryAfterSeconds || 0) || 60;
+    return isIndo
+      ? `Terlalu banyak percobaan masuk gagal. Silakan tunggu ${wait} detik sebelum mencoba lagi.`
+      : `Too many failed login attempts. Please wait ${wait} seconds before trying again.`;
+  }
   if (code === "VERIFICATION_REQUIRED") {
     return t("login.Please verify your email before accessing Admin Workspace.");
   }
@@ -84,17 +93,17 @@ const mapLoginError = (error, t) => {
   return message || t("login.Login failed. Check your email and password.");
 };
 
-function AdminLoginBrand({ logoSrc, className = "" }) {
+function AdminLoginBrand({ logoSrc, brandName = ADMIN_LOGIN_BRAND_NAME, className = "" }) {
   return (
     <div
       className={`admin-login-2026__brand ${className}`.trim()}
-      aria-label={`${ADMIN_LOGIN_BRAND_NAME} ${ADMIN_LOGIN_WORKSPACE_LABEL}`}
+      aria-label={`${brandName} ${ADMIN_LOGIN_WORKSPACE_LABEL}`}
     >
       <span className="admin-login-2026__brand-mark">
         <img src={logoSrc} alt="" className="admin-login-2026__brand-image" />
       </span>
       <span className="admin-login-2026__brand-copy">
-        <strong>{ADMIN_LOGIN_BRAND_NAME}</strong>
+        <strong>{brandName}</strong>
         <small>{ADMIN_LOGIN_WORKSPACE_LABEL}</small>
       </span>
     </div>
@@ -102,7 +111,14 @@ function AdminLoginBrand({ logoSrc, className = "" }) {
 }
 
 export default function AdminLoginPage() {
-  const { login } = useAdminAuth();
+  const {
+    user: adminUser,
+    isAuthenticated,
+    isAdminRole,
+    isLoading: isAdminAuthLoading,
+    login,
+    logout,
+  } = useAdminAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -110,6 +126,7 @@ export default function AdminLoginPage() {
   const { resolvedTheme, setTheme } = useTheme();
   const { i18n, t } = useTranslation("admin");
 
+  const isIndo = String(i18n.language || "").toLowerCase().startsWith("id");
   const isDark = resolvedTheme === "dark";
   const noticeRef = useRef(null);
   const errorRef = useRef(null);
@@ -120,18 +137,29 @@ export default function AdminLoginPage() {
   const [authNotice, setAuthNotice] = useState("");
   const [clientError, setClientError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
 
   const redirectPath = useMemo(() => getRedirectPath(location.state?.from), [location.state?.from]);
+  const hasActiveAdminSession = !isAdminAuthLoading && isAuthenticated && isAdminRole && Boolean(adminUser);
 
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return undefined;
+    const timer = window.setTimeout(() => {
+      setCooldownSeconds((value) => Math.max(0, value - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldownSeconds]);
 
   const mutation = useMutation({
     mutationFn: async () => {
       const normalizedEmail = email.trim();
-      const result = await login(normalizedEmail, password);
+      const result = await login(normalizedEmail, password, { remember: rememberEmail });
       if (!result?.ok) {
         const nextError = new Error(result?.message || t("login.Login failed."));
         nextError.code = result?.code || "";
         nextError.status = result?.status || null;
+        nextError.retryAfterSeconds = Number(result?.data?.retryAfterSeconds || 0) || 0;
         throw nextError;
       }
       return result;
@@ -145,10 +173,33 @@ export default function AdminLoginPage() {
       await queryClient.invalidateQueries({ queryKey: ["admin", "me"], exact: true });
       navigate(redirectPath, { replace: true });
     },
-    onError: () => {
-      // The visible alert below owns user-facing error feedback.
+    onError: (err) => {
+      const wait = Number(err?.retryAfterSeconds || 0);
+      if (err?.status === 429 && wait > 0) {
+        setCooldownSeconds(wait);
+      }
     },
   });
+
+  const handleSwitchAdminAccount = async () => {
+    setIsSwitchingAccount(true);
+    setClientError("");
+    mutation.reset();
+    try {
+      await logout("admin");
+      setPassword("");
+      setAuthNotice(
+        isIndo
+          ? "Anda telah keluar dari sesi Admin sebelumnya. Silakan masuk dengan akun Admin lain."
+          : "Signed out of your previous Admin session. You can now sign in with another Admin account."
+      );
+      window.setTimeout(() => {
+        emailInputRef.current?.focus();
+      }, 60);
+    } finally {
+      setIsSwitchingAccount(false);
+    }
+  };
 
   useEffect(() => {
     const rememberedEmail = readRememberedEmail();
@@ -213,9 +264,18 @@ export default function AdminLoginPage() {
     if (mutation.isError) mutation.reset();
   };
 
-  const errorMessage = clientError || (mutation.isError ? mapLoginError(mutation.error, t) : "");
+  const errorMessage =
+    clientError || (mutation.isError ? mapLoginError(mutation.error, t, isIndo, cooldownSeconds) : "");
   const errorCode = mutation.error?.code || "";
   const adminLogoSrc = getWorkspaceLogoUrl("admin", branding?.adminLogoUrl);
+  const brandDisplayName = String(branding?.workspaceBrandName || ADMIN_LOGIN_BRAND_NAME).trim();
+  const passwordToggleLabel = showPassword
+    ? isIndo
+      ? "Sembunyikan kata sandi"
+      : "Hide password"
+    : isIndo
+      ? "Tampilkan kata sandi"
+      : "Show password";
 
   return (
     <main className={`admin-login-2026 ${isDark ? "admin-login-2026--dark" : ""}`}>
@@ -224,7 +284,7 @@ export default function AdminLoginPage() {
           type="button"
           className="admin-login-icon-btn"
           onClick={() => setTheme(isDark ? "light" : "dark")}
-          aria-label="Toggle theme"
+          aria-label={isIndo ? "Ubah tema tampilan" : "Toggle theme"}
         >
           {isDark ? <Moon size={16} /> : <Sun size={16} />}
         </button>
@@ -232,7 +292,7 @@ export default function AdminLoginPage() {
           className="admin-login-lang-select"
           value={i18n.language?.startsWith("id") ? "id" : "en"}
           onChange={(e) => i18n.changeLanguage(e.target.value)}
-          aria-label="Select language"
+          aria-label={isIndo ? "Pilih bahasa" : "Select language"}
         >
           <option value="en">English</option>
           <option value="id">Indonesia</option>
@@ -241,7 +301,7 @@ export default function AdminLoginPage() {
 
       <section className="admin-login-2026__shell" aria-label="Admin login">
         <aside className="admin-login-2026__hero" aria-label="TP Preneurs admin workspace">
-          <AdminLoginBrand logoSrc={adminLogoSrc} />
+          <AdminLoginBrand logoSrc={adminLogoSrc} brandName={brandDisplayName} />
 
           <div className="admin-login-2026__hero-copy">
             <h1>{t("login.Welcome back, Admin")}</h1>
@@ -253,17 +313,17 @@ export default function AdminLoginPage() {
             <div className="admin-login-2026__dashboard admin-login-2026__dashboard--left">
               <span>{t("login.Overview")}</span>
               <div className="admin-login-2026__chart-line" />
-              <div className="admin-login-2026__donut">72%</div>
+              <div className="admin-login-2026__donut">RBAC</div>
             </div>
             <div className="admin-login-2026__shield">
               <ShieldCheck />
               <LockKeyhole />
             </div>
             <div className="admin-login-2026__dashboard admin-login-2026__dashboard--right">
-              <span>{t("login.Users")}</span>
-              <strong>1,248</strong>
-              <small>{t("login.Active users")}</small>
-              <em>+12%</em>
+              <span>{isIndo ? "Akses" : "Access"}</span>
+              <strong>{isIndo ? "Terkontrol" : "Scoped"}</strong>
+              <small>{isIndo ? "Sesi HttpOnly Terisolasi" : "Isolated HttpOnly Session"}</small>
+              <em>TLS</em>
             </div>
             <div className="admin-login-2026__bulb">
               <div className="admin-login-2026__bulb-rays">
@@ -303,11 +363,15 @@ export default function AdminLoginPage() {
             </div>
           </div>
 
-          <p className="admin-login-2026__copyright">&copy; 2026 TP Preneurs. {t("login.All rights reserved.")}</p>
+          <p className="admin-login-2026__copyright">&copy; 2026 {brandDisplayName}. {t("login.All rights reserved.")}</p>
         </aside>
 
         <section className="admin-login-2026__panel" aria-labelledby="admin-login-title">
-          <AdminLoginBrand logoSrc={adminLogoSrc} className="admin-login-2026__mobile-brand" />
+          <AdminLoginBrand
+            logoSrc={adminLogoSrc}
+            brandName={brandDisplayName}
+            className="admin-login-2026__mobile-brand"
+          />
 
           <div className="admin-login-2026__card">
             <p className="admin-login-2026__eyebrow">
@@ -326,104 +390,125 @@ export default function AdminLoginPage() {
               {authNotice}
             </AuthNotice>
 
-            <form className="admin-login-2026__form" onSubmit={handleSubmit} noValidate>
-              <div className="admin-login-2026__field">
-                <label htmlFor="admin-login-email">{t("login.Email")}</label>
-                <div className="admin-login-2026__input-wrap">
-                  <Mail aria-hidden="true" />
-                  <input
-                    id="admin-login-email"
-                    ref={emailInputRef}
-                    type="email"
-                    value={email}
-                    onChange={handleEmailChange}
-                    placeholder="superadmin@local.dev"
-                    autoComplete="email"
-                    required
-                    aria-describedby={errorMessage ? "admin-login-error" : undefined}
-                  />
+            {hasActiveAdminSession ? (
+              <ActivePortalSessionCard
+                portalLabel="Admin"
+                user={adminUser}
+                isIndo={isIndo}
+                continueLabel={isIndo ? "Lanjutkan ke Dashboard Admin" : "Continue to Admin Dashboard"}
+                onContinue={() => navigate(redirectPath, { replace: true })}
+                onSwitchAccount={handleSwitchAdminAccount}
+                switching={isSwitchingAccount}
+              />
+            ) : (
+              <form className="admin-login-2026__form" onSubmit={handleSubmit} noValidate>
+                <div className="admin-login-2026__field">
+                  <label htmlFor="admin-login-email">{t("login.Email")}</label>
+                  <div className="admin-login-2026__input-wrap">
+                    <Mail aria-hidden="true" />
+                    <input
+                      id="admin-login-email"
+                      ref={emailInputRef}
+                      type="email"
+                      value={email}
+                      onChange={handleEmailChange}
+                      placeholder="admin@tppreneurs.com"
+                      autoComplete="email"
+                      required
+                      aria-describedby={errorMessage ? "admin-login-error" : undefined}
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div className="admin-login-2026__field">
-                <div className="admin-login-2026__label-row">
-                  <label htmlFor="admin-login-password">{t("login.Password")}</label>
-                  <Link to="/admin/forgot-password">{t("login.Forgot password?")}</Link>
+                <div className="admin-login-2026__field">
+                  <div className="admin-login-2026__label-row">
+                    <label htmlFor="admin-login-password">{t("login.Password")}</label>
+                    <Link to="/admin/forgot-password">{t("login.Forgot password?")}</Link>
+                  </div>
+                  <div className="admin-login-2026__input-wrap">
+                    <LockKeyhole aria-hidden="true" />
+                    <input
+                      id="admin-login-password"
+                      type={showPassword ? "text" : "password"}
+                      value={password}
+                      onChange={handlePasswordChange}
+                      placeholder="••••••••••••"
+                      autoComplete="current-password"
+                      required
+                      aria-describedby={errorMessage ? "admin-login-error" : undefined}
+                    />
+                    <button
+                      type="button"
+                      className="admin-login-2026__password-toggle"
+                      onClick={() => setShowPassword((value) => !value)}
+                      aria-label={passwordToggleLabel}
+                      title={passwordToggleLabel}
+                      aria-pressed={showPassword}
+                    >
+                      {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                    </button>
+                  </div>
                 </div>
-                <div className="admin-login-2026__input-wrap">
-                  <LockKeyhole aria-hidden="true" />
-                  <input
-                    id="admin-login-password"
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={handlePasswordChange}
-                    placeholder="************"
-                    autoComplete="current-password"
-                    required
-                    aria-describedby={errorMessage ? "admin-login-error" : undefined}
-                  />
-                  <button
-                    type="button"
-                    className="admin-login-2026__password-toggle"
-                    onClick={() => setShowPassword((value) => !value)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    aria-pressed={showPassword}
-                  >
-                    {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                  </button>
+
+                <div className="admin-login-2026__options">
+                  <label className="admin-login-2026__remember">
+                    <input
+                      type="checkbox"
+                      checked={rememberEmail}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        setRememberEmail(checked);
+                        if (!checked) persistRememberedEmail(false, "");
+                      }}
+                    />
+                    <span aria-hidden="true" />
+                    {isIndo ? "Ingat saya (7 hari)" : t("login.Remember email")}
+                  </label>
                 </div>
-              </div>
 
-              <div className="admin-login-2026__options">
-                <label className="admin-login-2026__remember">
-                  <input
-                    type="checkbox"
-                    checked={rememberEmail}
-                    onChange={(event) => setRememberEmail(event.target.checked)}
-                  />
-                  <span aria-hidden="true" />
-                  {t("login.Remember email")}
-                </label>
-              </div>
+                <AuthNotice
+                  id="admin-login-error"
+                  tone="error"
+                  live="assertive"
+                  focusRef={errorRef}
+                  className="admin-login-2026__notice"
+                >
+                  {errorMessage}
+                </AuthNotice>
 
-              <AuthNotice
-                id="admin-login-error"
-                tone="error"
-                live="assertive"
-                focusRef={errorRef}
-                className="admin-login-2026__notice"
-              >
-                {errorMessage}
-              </AuthNotice>
+                {errorCode === "VERIFICATION_REQUIRED" ? (
+                  <p className="admin-login-2026__helper">
+                    {t("login.Need another verification email?")}{" "}
+                    <Link to={`/admin/resend-verification?email=${encodeURIComponent(email.trim())}`}>
+                      {t("login.Resend verification")}
+                    </Link>
+                  </p>
+                ) : null}
+                {errorCode === "APPROVAL_REQUIRED" ? (
+                  <p className="admin-login-2026__helper">
+                    {t("login.Your account is verified. Admin Workspace approval is still pending.")}
+                  </p>
+                ) : null}
+                {errorCode === "ACCOUNT_INACTIVE" ? (
+                  <p className="admin-login-2026__helper">
+                    {t("login.This account is inactive. Contact Admin Workspace if you need sign-in access restored.")}
+                  </p>
+                ) : null}
 
-              {errorCode === "VERIFICATION_REQUIRED" ? (
-                <p className="admin-login-2026__helper">
-                  {t("login.Need another verification email?")}{" "}
-                  <Link to={`/admin/resend-verification?email=${encodeURIComponent(email.trim())}`}>
-                    {t("login.Resend verification")}
-                  </Link>
-                </p>
-              ) : null}
-              {errorCode === "APPROVAL_REQUIRED" ? (
-                <p className="admin-login-2026__helper">
-                  {t("login.Your account is verified. Admin Workspace approval is still pending.")}
-                </p>
-              ) : null}
-              {errorCode === "ACCOUNT_INACTIVE" ? (
-                <p className="admin-login-2026__helper">
-                  {t("login.This account is inactive. Contact Admin Workspace if you need sign-in access restored.")}
-                </p>
-              ) : null}
-
-              <button
-                type="submit"
-                className="admin-login-2026__submit"
-                disabled={mutation.isPending}
-              >
-                <span>{mutation.isPending ? t("login.Signing in...") : t("login.Login")}</span>
-                <ArrowRight aria-hidden="true" />
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  className="admin-login-2026__submit"
+                  disabled={mutation.isPending || cooldownSeconds > 0}
+                >
+                  <span>
+                    {mutation.isPending
+                      ? t("login.Signing in...")
+                      : buildCooldownButtonLabel(cooldownSeconds, t("login.Login"))}
+                  </span>
+                  <ArrowRight aria-hidden="true" />
+                </button>
+              </form>
+            )}
 
             <p className="admin-login-2026__create">
               {t("login.Need a staff account?")} <Link to="/admin/create-account">{t("login.Create account")}</Link>

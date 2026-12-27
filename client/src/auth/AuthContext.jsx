@@ -97,6 +97,37 @@ const normalizeRole = (role) => {
   return raw.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || null;
 };
 
+const isAdminQueryKey = (queryKey) => {
+  const first = String(Array.isArray(queryKey) ? queryKey[0] : queryKey || "").toLowerCase();
+  return (
+    first === "admin" ||
+    first.startsWith("admin-") ||
+    first.startsWith("admin_") ||
+    first === "dashboard" ||
+    first === "staff" ||
+    first === "customers"
+  );
+};
+
+const isSellerQueryKey = (queryKey) => {
+  const first = String(Array.isArray(queryKey) ? queryKey[0] : queryKey || "").toLowerCase();
+  return first === "seller" || first.startsWith("seller-") || first.startsWith("seller_") || first.startsWith("seller2026");
+};
+
+const isAccountQueryKey = (queryKey) => {
+  const first = String(Array.isArray(queryKey) ? queryKey[0] : queryKey || "").toLowerCase();
+  return (
+    first === "account" ||
+    first.startsWith("account-") ||
+    first.startsWith("account_") ||
+    first === "cart" ||
+    first === "orders" ||
+    first === "my-orders" ||
+    first === "wishlist" ||
+    first === "user"
+  );
+};
+
 export function AuthProvider({ children }) {
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -134,6 +165,19 @@ export function AuthProvider({ children }) {
       : currentScope === "seller"
         ? isSellerLoading
         : isAccountLoading;
+
+  const purgeScopeQueries = (scope) => {
+    if (scope === "admin") {
+      queryClient.removeQueries({ predicate: (query) => isAdminQueryKey(query.queryKey) });
+      return;
+    }
+    if (scope === "seller") {
+      queryClient.removeQueries({ predicate: (query) => isSellerQueryKey(query.queryKey) });
+      return;
+    }
+    queryClient.removeQueries({ predicate: (query) => isAccountQueryKey(query.queryKey) });
+    resetBuyerCartSessionSync();
+  };
 
   const clearSession = (scope = currentScope) => {
     if (scope === "admin") {
@@ -176,6 +220,12 @@ export function AuthProvider({ children }) {
 
   const refreshSession = async (options = {}, scope = currentScope) => {
     const markExpiredOnUnauthorized = options?.markExpiredOnUnauthorized === true;
+    const prevUserId =
+      scope === "admin"
+        ? Number(adminUser?.id || 0)
+        : scope === "seller"
+          ? Number(sellerUser?.id || 0)
+          : Number(accountUser?.id || 0);
 
     if (scope === "admin") {
       setIsAdminLoading(true);
@@ -198,7 +248,12 @@ export function AuthProvider({ children }) {
           storePendingAuthNotice(DEFAULT_SESSION_EXPIRED_NOTICE);
         }
         clearSession(scope);
-        return;
+        return null;
+      }
+
+      const nextUserId = Number(nextUser?.id || 0);
+      if (prevUserId > 0 && nextUserId > 0 && prevUserId !== nextUserId) {
+        purgeScopeQueries(scope);
       }
 
       const nextRole = normalizeRole(nextUser?.role);
@@ -217,6 +272,7 @@ export function AuthProvider({ children }) {
       if (import.meta.env.DEV) {
         console.log("[auth] refreshSession user", { scope, user: nextUser });
       }
+      return nextUser;
     } catch (error) {
       const status = error?.response?.status;
       if (status === 401 || status === 403) {
@@ -230,11 +286,12 @@ export function AuthProvider({ children }) {
           );
         }
         clearSession(scope);
-        return;
+        return null;
       }
       if (import.meta.env.DEV) {
         console.info("[auth] refreshSession skipped", error);
       }
+      return null;
     } finally {
       if (scope === "admin") {
         setIsAdminLoading(false);
@@ -246,25 +303,28 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const login = async (email, password) => {
+  const login = async (email, password, options = {}) => {
     if (!email || !password) {
       return { ok: false, message: "Email and password are required." };
     }
 
     setIsAdminLoading(true);
     try {
-      const response = await adminLoginRequest({ email, password });
+      const response = await adminLoginRequest({
+        email,
+        password,
+        remember: Boolean(options?.remember),
+      });
       const nextUser = response?.user || response?.data?.user || null;
       const nextRole = normalizeRole(nextUser?.role || response?.role || response?.data?.role);
-      const token = response?.token || response?.data?.token || null;
 
-      if (token) {
-        try {
-          localStorage.setItem("adminAuthToken", token);
-        } catch {
-          // ignore storage errors
-        }
+      try {
+        localStorage.removeItem("adminAuthToken");
+      } catch {
+        // ignore storage errors
       }
+
+      purgeScopeQueries("admin");
 
       if (nextUser) {
         setAdminUser(nextUser);
@@ -302,38 +362,23 @@ export function AuthProvider({ children }) {
       // ignore logout errors
     } finally {
       clearSession(scope);
-      if (scope === "admin") {
-        queryClient.removeQueries({ queryKey: ["admin", "me"], exact: true });
-      } else if (scope === "seller") {
-        queryClient.removeQueries({ queryKey: ["seller"] });
-      } else {
-        queryClient.removeQueries({ queryKey: ["account"] });
-        queryClient.removeQueries({ queryKey: ["cart"] });
-        queryClient.removeQueries({ queryKey: ["orders"] });
-      }
+      purgeScopeQueries(scope);
     }
   };
 
-  useEffect(() => {
-    const hasToken = (() => {
-      try {
-        return Boolean(
-          localStorage.getItem(
-            currentScope === "admin"
-              ? "adminAuthToken"
-              : currentScope === "seller"
-                ? "sellerAuthToken"
-                : "authToken"
-          )
-        );
-      } catch {
-        return false;
-      }
-    })();
+  const isLoginEntryPage =
+    location.pathname === "/auth/login" ||
+    location.pathname === "/auth/register" ||
+    location.pathname === "/admin/login" ||
+    location.pathname === "/admin/create-account" ||
+    location.pathname === "/seller/login" ||
+    location.pathname === "/seller/create-account";
 
+  useEffect(() => {
     const shouldProbe =
-      hasToken ||
+      isLoginEntryPage ||
       readAuthHint(currentScope) ||
+      (currentScope === "admin" && location.pathname.startsWith("/admin")) ||
       (currentScope === "seller" && location.pathname.startsWith("/seller/stores")) ||
       (currentScope === "account" &&
         (location.pathname === "/checkout/success" || location.pathname.startsWith("/user/")));
@@ -359,7 +404,7 @@ export function AuthProvider({ children }) {
     });
 
     return unsubscribe;
-  }, [currentScope, resetBuyerCartSessionSync]);
+  }, [currentScope, isLoginEntryPage, resetBuyerCartSessionSync]);
 
   const value = useMemo(
     () => ({

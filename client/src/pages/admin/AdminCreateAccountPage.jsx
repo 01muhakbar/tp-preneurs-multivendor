@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { adminStaffSignupSchema } from "@ecommerce/schemas";
 import {
   ArrowRight,
@@ -20,6 +20,8 @@ import {
   UsersRound,
 } from "lucide-react";
 import { registerAdminStaffAccount } from "../../api/adminPublicAuth.ts";
+import { useAdminAuth } from "../../auth/authDomainHooks.js";
+import ActivePortalSessionCard from "../../components/auth/ActivePortalSessionCard.jsx";
 import useStoreBranding from "../../hooks/useStoreBranding.js";
 import { getWorkspaceLogoUrl } from "../../lib/branding.js";
 import { useTheme } from "../../theme/ThemeProvider.jsx";
@@ -154,14 +156,14 @@ const getPasswordStrength = (password, t) => {
   return { score, label: t("signup.Strong"), helper: t("signup.Strong password.") };
 };
 
-function AdminSignupBrand({ logoSrc, compact = false }) {
+function AdminSignupBrand({ logoSrc, brandName = "TP Preneurs", compact = false }) {
   return (
     <div className={`admin-signup-2026__brand${compact ? " is-compact" : ""}`}>
       <span className="admin-signup-2026__brand-mark">
         <img src={logoSrc} alt="" />
       </span>
       <span className="admin-signup-2026__brand-copy">
-        <strong>TP Preneurs</strong>
+        <strong>{brandName}</strong>
         <small>Admin Workspace</small>
       </span>
     </div>
@@ -178,19 +180,30 @@ function FieldError({ id, message }) {
 }
 
 export default function AdminCreateAccountPage() {
+  const navigate = useNavigate();
   const startedAtRef = useRef(Date.now());
   const statusRef = useRef(null);
   const fieldRefs = useRef({});
+  const {
+    user: adminUser,
+    isAuthenticated,
+    isAdminRole,
+    isLoading: isAdminAuthLoading,
+    logout,
+  } = useAdminAuth();
   const { branding } = useStoreBranding();
   const { resolvedTheme, setTheme } = useTheme();
   const { i18n, t } = useTranslation("admin");
+  const isIndo = String(i18n.language || "").toLowerCase().startsWith("id");
   const [form, setForm] = useState(EMPTY_FORM);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [touched, setTouched] = useState({});
   const [statusMessage, setStatusMessage] = useState("");
   const [statusTone, setStatusTone] = useState("neutral");
+  const [isExistingAccountConflict, setIsExistingAccountConflict] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [showPasswordConfirm, setShowPasswordConfirm] = useState(false);
@@ -199,6 +212,9 @@ export default function AdminCreateAccountPage() {
 
   const isDark = resolvedTheme === "dark";
   const adminLogoSrc = getWorkspaceLogoUrl("admin", branding?.adminLogoUrl);
+  const brandDisplayName = String(branding?.workspaceBrandName || "TP Preneurs").trim();
+  const hasActiveAdminSession =
+    !isAdminAuthLoading && isAuthenticated && isAdminRole && Boolean(adminUser) && !registrationComplete;
   const passwordStrength = useMemo(
     () => getPasswordStrength(form.password, t),
     [form.password, t]
@@ -207,7 +223,26 @@ export default function AdminCreateAccountPage() {
     () => validateForm(form, termsAccepted, t),
     [form, termsAccepted, t]
   );
-  const isFormValid = Object.keys(validationErrors).length === 0;
+
+  const handleSwitchAdminAccount = async () => {
+    setIsSwitchingAccount(true);
+    setStatusMessage("");
+    setStatusTone("neutral");
+    setFieldErrors({});
+    setIsExistingAccountConflict(false);
+    try {
+      await logout("admin");
+      startedAtRef.current = Date.now();
+      setStatusMessage(
+        isIndo
+          ? "Anda telah keluar dari sesi Admin sebelumnya. Silakan lengkapi data untuk mendaftarkan akun Staff baru."
+          : "Signed out of your previous Admin session. You can now register a new Staff account."
+      );
+      setStatusTone("success");
+    } finally {
+      setIsSwitchingAccount(false);
+    }
+  };
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return undefined;
@@ -229,7 +264,17 @@ export default function AdminCreateAccountPage() {
   };
 
   const setField = (key, value) => {
-    setForm((current) => ({ ...current, [key]: value }));
+    let sanitizedValue = value;
+    if (key === "phoneNumber") {
+      sanitizedValue = String(value || "").replace(/\s+/g, "");
+      if (sanitizedValue.startsWith("+62")) {
+        sanitizedValue = sanitizedValue.slice(3);
+      } else if (sanitizedValue.startsWith("62") && sanitizedValue.length > 3) {
+        sanitizedValue = sanitizedValue.slice(2);
+      }
+    }
+    setForm((current) => ({ ...current, [key]: sanitizedValue }));
+    setIsExistingAccountConflict(false);
     setFieldErrors((current) => {
       if (!current[key]) return current;
       const next = { ...current };
@@ -274,6 +319,7 @@ export default function AdminCreateAccountPage() {
     setTouched(allTouched);
     setStatusMessage("");
     setStatusTone("neutral");
+    setIsExistingAccountConflict(false);
 
     const frontendErrors = validateForm(form, termsAccepted, t);
     if (Object.keys(frontendErrors).length > 0) {
@@ -313,17 +359,55 @@ export default function AdminCreateAccountPage() {
       setForm((current) => ({ ...current, password: "", passwordConfirm: "" }));
       focusStatus();
     } catch (error) {
-      const backendFieldErrors = toFieldErrors(error);
-      setFieldErrors(backendFieldErrors);
+      const errorCode = String(error?.response?.data?.code || "").trim();
+      const status = Number(error?.response?.status || 0);
+      const rawBackendFieldErrors = toFieldErrors(error);
+      const localizedErrors = { ...rawBackendFieldErrors };
+
+      if (isIndo && localizedErrors.email) {
+        localizedErrors.email = [
+          status === 409 || errorCode === "CONTACT_UNAVAILABLE"
+            ? "Alamat email ini sudah terdaftar pada akun lain."
+            : "Masukkan alamat email yang valid.",
+        ];
+      }
+      if (isIndo && localizedErrors.phoneNumber) {
+        localizedErrors.phoneNumber = [
+          status === 409 || errorCode === "CONTACT_UNAVAILABLE"
+            ? "Nomor WhatsApp / telepon ini sudah terdaftar pada akun lain."
+            : "Masukkan nomor telepon Indonesia yang valid.",
+        ];
+      }
+
+      setFieldErrors(localizedErrors);
       const retryAfterSeconds = getRetryAfterSeconds(error);
-      setStatusMessage(
-        error?.response?.status === 429 && retryAfterSeconds > 0
-          ? buildRetryAfterMessage(retryAfterSeconds)
-          : error?.response?.data?.message || t("signup.We could not create this account right now.")
-      );
+      if (status === 409 || errorCode === "CONTACT_UNAVAILABLE") {
+        setIsExistingAccountConflict(true);
+      }
+
+      let nextStatusMessage =
+        error?.response?.data?.message || t("signup.We could not create this account right now.");
+      if (status === 429 && retryAfterSeconds > 0) {
+        nextStatusMessage = isIndo
+          ? `Terlalu banyak percobaan pendaftaran. Mohon tunggu ${retryAfterSeconds} detik sebelum mencoba kembali.`
+          : buildRetryAfterMessage(retryAfterSeconds);
+      } else if (errorCode === "REQUEST_REJECTED") {
+        nextStatusMessage = isIndo
+          ? "Permintaan terlalu cepat atau tidak dapat diproses. Mohon tunggu 2 detik lalu coba kembali."
+          : "Request submitted too quickly. Please wait 2 seconds and try again.";
+      } else if (status === 409 || errorCode === "CONTACT_UNAVAILABLE") {
+        nextStatusMessage = isIndo
+          ? localizedErrors.phoneNumber
+            ? "Nomor telepon ini sudah terdaftar pada akun lain. Gunakan nomor lain atau masuk ke akun Anda."
+            : "Alamat email ini sudah terdaftar pada akun lain. Gunakan email lain atau masuk ke Admin Workspace."
+          : error?.response?.data?.message ||
+            "This email or phone number is already registered to another account.";
+      }
+
+      setStatusMessage(nextStatusMessage);
       setStatusTone("error");
       if (retryAfterSeconds > 0) setCooldownSeconds(retryAfterSeconds);
-      if (!focusFirstError(backendFieldErrors)) focusStatus();
+      if (!focusFirstError(localizedErrors)) focusStatus();
     } finally {
       setIsSubmitting(false);
     }
@@ -361,7 +445,7 @@ export default function AdminCreateAccountPage() {
 
       <div className="admin-signup-2026__shell">
         <section className="admin-signup-2026__hero" aria-labelledby="admin-signup-hero-title">
-          <AdminSignupBrand logoSrc={adminLogoSrc} />
+          <AdminSignupBrand logoSrc={adminLogoSrc} brandName={brandDisplayName} />
 
           <div className="admin-signup-2026__hero-copy">
             <span className="admin-signup-2026__eyebrow">
@@ -420,11 +504,37 @@ export default function AdminCreateAccountPage() {
 
         <section className="admin-signup-2026__form-panel" aria-labelledby="admin-signup-title">
           <div className="admin-signup-2026__mobile-brand">
-            <AdminSignupBrand logoSrc={adminLogoSrc} compact />
+            <AdminSignupBrand logoSrc={adminLogoSrc} brandName={brandDisplayName} compact />
           </div>
 
           <div className="admin-signup-2026__card">
-            {registrationComplete ? (
+            {hasActiveAdminSession ? (
+              <div className="space-y-4">
+                <div className="admin-signup-2026__card-heading">
+                  <p className="admin-signup-2026__card-kicker">{t("signup.Admin onboarding")}</p>
+                  <h2 id="admin-signup-title">{t("signup.Create account")}</h2>
+                  <p className="admin-signup-2026__card-intro">
+                    {isIndo
+                      ? "Anda sedang masuk ke Admin Workspace di browser ini."
+                      : "You are currently signed in to Admin Workspace in this browser."}
+                  </p>
+                </div>
+                <ActivePortalSessionCard
+                  portalLabel="Admin"
+                  user={adminUser}
+                  isIndo={isIndo}
+                  continueLabel={isIndo ? "Lanjutkan ke Dashboard Admin" : "Continue to Admin Dashboard"}
+                  onContinue={() => navigate("/admin/dashboard", { replace: true })}
+                  onSwitchAccount={handleSwitchAdminAccount}
+                  switching={isSwitchingAccount}
+                  otherPortalNote={
+                    isIndo
+                      ? "Untuk mendaftarkan akun Staff baru, keluar terlebih dahulu dari sesi Admin ini. Sesi Pembeli atau Seller di tab lain tidak akan terpengaruh."
+                      : "To register a new Staff account, sign out of this Admin session first. Any active Buyer or Seller sessions in other tabs stay untouched."
+                  }
+                />
+              </div>
+            ) : registrationComplete ? (
               <div className="admin-signup-2026__success">
                 <span className="admin-signup-2026__success-icon" aria-hidden="true">
                   <CheckCircle2 size={36} />
@@ -473,7 +583,15 @@ export default function AdminCreateAccountPage() {
                     role={statusTone === "error" ? "alert" : "status"}
                   >
                     <ShieldCheck size={18} aria-hidden="true" />
-                    <span>{statusMessage}</span>
+                    <div className="flex flex-col gap-1">
+                      <span>{statusMessage}</span>
+                      {isExistingAccountConflict ? (
+                        <Link to="/admin/login" className="inline-flex items-center gap-1 font-semibold underline">
+                          {isIndo ? "Masuk ke Admin Workspace" : "Sign in to Admin Workspace"}{" "}
+                          <ArrowRight size={14} aria-hidden="true" />
+                        </Link>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
 
@@ -581,7 +699,15 @@ export default function AdminCreateAccountPage() {
                         type="button"
                         className="admin-signup-2026__password-toggle"
                         onClick={() => setShowPassword((current) => !current)}
-                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        aria-label={
+                          showPassword
+                            ? isIndo
+                              ? "Sembunyikan kata sandi"
+                              : "Hide password"
+                            : isIndo
+                              ? "Tampilkan kata sandi"
+                              : "Show password"
+                        }
                         aria-pressed={showPassword}
                       >
                         {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -623,7 +749,15 @@ export default function AdminCreateAccountPage() {
                         type="button"
                         className="admin-signup-2026__password-toggle"
                         onClick={() => setShowPasswordConfirm((current) => !current)}
-                        aria-label={showPasswordConfirm ? "Hide password confirmation" : "Show password confirmation"}
+                        aria-label={
+                          showPasswordConfirm
+                            ? isIndo
+                              ? "Sembunyikan konfirmasi sandi"
+                              : "Hide password confirmation"
+                            : isIndo
+                              ? "Tampilkan konfirmasi sandi"
+                              : "Show password confirmation"
+                        }
                         aria-pressed={showPasswordConfirm}
                       >
                         {showPasswordConfirm ? <EyeOff size={18} /> : <Eye size={18} />}
@@ -643,8 +777,14 @@ export default function AdminCreateAccountPage() {
                     />
                     <span aria-hidden="true"><Check size={13} strokeWidth={3} /></span>
                     <small>
-                      {t("signup.I agree to the")} <Link to="/terms-and-conditions">{t("signup.Terms of Service")}</Link> {t("signup.and")}{" "}
-                      <Link to="/privacy-policy">{t("signup.Privacy Policy")}</Link>.
+                      {t("signup.I agree to the")}{" "}
+                      <a href="/terms-and-conditions" target="_blank" rel="noopener noreferrer">
+                        {t("signup.Terms of Service")}
+                      </a>{" "}
+                      {t("signup.and")}{" "}
+                      <a href="/privacy-policy" target="_blank" rel="noopener noreferrer">
+                        {t("signup.Privacy Policy")}
+                      </a>.
                     </small>
                   </label>
                   <FieldError id="admin-create-account-terms-error" message={visibleError("termsAccepted")} />
@@ -652,7 +792,7 @@ export default function AdminCreateAccountPage() {
                   <button
                     className="admin-signup-2026__submit"
                     type="submit"
-                    disabled={!isFormValid || isSubmitting || cooldownSeconds > 0}
+                    disabled={isSubmitting || cooldownSeconds > 0}
                     aria-busy={isSubmitting}
                   >
                     <span>
@@ -666,9 +806,9 @@ export default function AdminCreateAccountPage() {
 
                 <div className="admin-signup-2026__card-footer">
                   <p>{t("signup.Already have an account?")} <Link to="/admin/login">{t("signup.Login")}</Link></p>
-                  <a href="mailto:support@tpreneurs.com">
+                  <Link to="/contact-us">
                     <Headphones size={16} aria-hidden="true" /> {t("signup.Need help? Contact support")}
-                  </a>
+                  </Link>
                 </div>
               </>
             )}

@@ -25,6 +25,7 @@ import {
 import { api } from "../../../api/axios.ts";
 import { sellerLogin } from "../../../api/auth.service.js";
 import { useSellerAuth } from "../../../auth/authDomainHooks.js";
+import ActivePortalSessionCard from "../../../components/auth/ActivePortalSessionCard.jsx";
 import { useTheme } from "../../../theme/ThemeProvider.jsx";
 import { useTranslation } from "react-i18next";
 import useStoreBranding from "../../../hooks/useStoreBranding.js";
@@ -160,10 +161,11 @@ const persistRememberedEmail = (remember, email) => {
 export default function SellerLoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isAuthenticated, refreshSession, logout } = useSellerAuth();
+  const { user, isSellerSession, isLoading: isSellerAuthLoading, refreshSession, logout } = useSellerAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { branding } = useStoreBranding();
   const { i18n, t } = useTranslation("seller");
+  const isIndo = String(i18n.language || "").toLowerCase().startsWith("id");
   const emailRef = useRef(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -171,9 +173,14 @@ export default function SellerLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitError, setSubmitError] = useState("");
+  const [submitErrorCode, setSubmitErrorCode] = useState("");
+  const [pendingVerificationData, setPendingVerificationData] = useState(null);
+  const [sessionNotice, setSessionNotice] = useState("");
   const [showAdminLink, setShowAdminLink] = useState(false);
   const [isInvalidCredentials, setIsInvalidCredentials] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isContinuingSession, setIsContinuingSession] = useState(false);
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
 
   useEffect(() => {
@@ -189,41 +196,66 @@ export default function SellerLoginPage() {
     [location.search]
   );
 
-  useEffect(() => {
-    let active = true;
-    if (isAuthenticated) {
-      api
-        .get("/auth/seller/me")
-        .then((res) => {
-          if (!active) return;
-          const data = res?.data?.data || res?.data;
-          const stores = data?.stores || [];
-          if (stores.length === 0 || data?.requiresOnboarding) {
-            navigate(
-              safeNextPath ||
-                data?.redirectTo ||
-                "/seller/store-application?from=seller-verify-email",
-              { replace: true }
-            );
-          } else {
-            const selectedStore = getPreferredStore(normalizeStores(stores));
-            const storeSlug = getStoreSlug(selectedStore);
-            if (storeSlug) {
-              navigate(
-                safeNextPath || `/seller/stores/${encodeURIComponent(storeSlug)}`,
-                { replace: true }
-              );
-            }
-          }
-        })
-        .catch(() => {
-          // Keep login form accessible if me query fails
-        });
+  const hasActiveSellerSession = !isSellerAuthLoading && isSellerSession && Boolean(user);
+
+  const handleContinueSellerSession = async () => {
+    setIsContinuingSession(true);
+    try {
+      const res = await api.get("/auth/seller/me");
+      const data = res?.data?.data || res?.data;
+      const stores = data?.stores || [];
+      if (stores.length === 0 || data?.requiresOnboarding) {
+        navigate(
+          safeNextPath ||
+            data?.redirectTo ||
+            "/seller/store-application?from=seller-verify-email",
+          { replace: true }
+        );
+        return;
+      }
+      const selectedStore = getPreferredStore(normalizeStores(stores));
+      const storeSlug = getStoreSlug(selectedStore);
+      if (storeSlug) {
+        navigate(
+          safeNextPath || `/seller/stores/${encodeURIComponent(storeSlug)}`,
+          { replace: true }
+        );
+        return;
+      }
+      navigate("/seller/store-application?from=seller-verify-email", { replace: true });
+    } catch {
+      setSubmitError(
+        isIndo
+          ? "Sesi Seller Anda tidak dapat dimuat. Silakan masuk kembali."
+          : "Could not resume your Seller session. Please sign in again."
+      );
+      await logout("seller");
+    } finally {
+      setIsContinuingSession(false);
     }
-    return () => {
-      active = false;
-    };
-  }, [isAuthenticated, navigate, safeNextPath]);
+  };
+
+  const handleSwitchSellerAccount = async () => {
+    setIsSwitchingAccount(true);
+    setSubmitError("");
+    setSubmitErrorCode("");
+    setShowAdminLink(false);
+    setIsInvalidCredentials(false);
+    try {
+      await logout("seller");
+      setPassword("");
+      setSessionNotice(
+        isIndo
+          ? "Anda telah keluar dari akun Seller sebelumnya. Silakan masuk dengan akun Seller lain."
+          : "Signed out of your previous Seller account. You can now sign in with another Seller account."
+      );
+      window.setTimeout(() => {
+        emailRef.current?.focus();
+      }, 60);
+    } finally {
+      setIsSwitchingAccount(false);
+    }
+  };
 
   useEffect(() => {
     const rememberedEmail = readRememberedEmail();
@@ -283,6 +315,9 @@ export default function SellerLoginPage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setSubmitError("");
+    setSubmitErrorCode("");
+    setPendingVerificationData(null);
+    setSessionNotice("");
     setShowAdminLink(false);
     setIsInvalidCredentials(false);
 
@@ -296,6 +331,7 @@ export default function SellerLoginPage() {
       const loginResponse = await sellerLogin({
         email: normalizedEmail,
         password,
+        remember,
       });
       const authenticatedRole = getResponseRole(loginResponse);
 
@@ -305,8 +341,8 @@ export default function SellerLoginPage() {
         return;
       }
 
+      // Strictly refresh ONLY the seller scope so Buyer/Admin sessions in the same browser stay untouched
       await refreshSession({}, "seller");
-      await refreshSession({}, "account");
 
       try {
         localStorage.setItem("seller_login_path", "/seller/login");
@@ -366,17 +402,29 @@ export default function SellerLoginPage() {
         responseData?.code === "ADMIN_WORKSPACE_LOGIN_REQUIRED";
 
       if (isAdminAccount) {
+        setSubmitErrorCode("ADMIN_WORKSPACE_LOGIN_REQUIRED");
         setSubmitError(t("login.This account belongs to Admin Workspace. Please use Admin Login."));
         setShowAdminLink(true);
       } else {
+        const errorCode = String(responseData?.code || "").trim();
+        setSubmitErrorCode(errorCode);
         const rawMessage = responseData?.message || "";
         let displayError = rawMessage;
 
-        if (
+        if (errorCode === "VERIFICATION_REQUIRED") {
+          setPendingVerificationData(responseData?.data?.pending || responseData?.data || null);
+          displayError = isIndo
+            ? "Email akun Seller Anda belum diverifikasi. Silakan verifikasi email terlebih dahulu."
+            : "Your Seller account email is not verified yet. Please verify your email first.";
+        } else if (errorCode === "ACCOUNT_NOT_ACTIVE") {
+          displayError = isIndo
+            ? "Akun Seller Anda saat ini belum aktif atau ditangguhkan. Silakan hubungi tim bantuan."
+            : "Your Seller account is currently inactive or suspended. Please contact support.";
+        } else if (
           !rawMessage ||
           rawMessage === "Invalid payload" ||
           rawMessage === "Please check your email and password format." ||
-          responseData?.code === "INVALID_PAYLOAD"
+          errorCode === "INVALID_PAYLOAD"
         ) {
           displayError = t("login.Check your email and password format.", {
             defaultValue: "Invalid email or password format. Please verify and try again.",
@@ -391,7 +439,7 @@ export default function SellerLoginPage() {
           });
         } else if (
           rawMessage === "Please enter a valid email address." ||
-          responseData?.code === "INVALID_IDENTIFIER_FORMAT"
+          errorCode === "INVALID_IDENTIFIER_FORMAT"
         ) {
           displayError = t("login.Enter a valid email address.", {
             defaultValue: "Please enter a valid email address.",
@@ -470,7 +518,9 @@ export default function SellerLoginPage() {
               <BarChart3 size={19} />
             </div>
             <div className="seller-login-illustration__shop">
-              <div className="seller-login-illustration__sign">Your Store</div>
+              <div className="seller-login-illustration__sign">
+                {isIndo ? "Toko Anda" : "Your Store"}
+              </div>
               <div className="seller-login-illustration__awning">
                 <span />
                 <span />
@@ -532,160 +582,241 @@ export default function SellerLoginPage() {
               <p>{t("login.Sign in to continue to your Seller Workspace.")}</p>
             </div>
 
-            <form className="seller-login-form" onSubmit={handleSubmit} noValidate>
-              <div className="seller-login-field">
-                <label htmlFor="seller-login-email">{t("login.Email", { defaultValue: "Email" })}</label>
-                <div
-                  className={`seller-login-input ${
-                    fieldErrors.email ? "seller-login-input--error" : ""
-                  }`}
-                >
-                  <Mail size={19} aria-hidden="true" />
-                  <input
-                    id="seller-login-email"
-                    ref={emailRef}
-                    type="email"
-                    value={email}
-                    onChange={handleEmailChange}
-                    placeholder={t("login.Enter your email address", { defaultValue: "Enter your email address" })}
-                    autoComplete="email"
-                    aria-invalid={Boolean(fieldErrors.email)}
-                    aria-describedby={
-                      fieldErrors.email ? "seller-login-email-error" : undefined
-                    }
-                  />
-                </div>
-                {fieldErrors.email ? (
-                  <p className="seller-login-field__error" id="seller-login-email-error">
-                    {fieldErrors.email}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="seller-login-field">
-                <div className="seller-login-field__label-row">
-                  <label htmlFor="seller-login-password">{t("login.Password")}</label>
-                  <Link to="/seller/forgot-password">{t("login.Forgot password?")}</Link>
-                </div>
-                <div
-                  className={`seller-login-input ${
-                    fieldErrors.password ? "seller-login-input--error" : ""
-                  }`}
-                >
-                  <LockKeyhole size={19} aria-hidden="true" />
-                  <input
-                    id="seller-login-password"
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={handlePasswordChange}
-                    placeholder={t("login.Enter your password")}
-                    autoComplete="current-password"
-                    aria-invalid={Boolean(fieldErrors.password)}
-                    aria-describedby={
-                      fieldErrors.password ? "seller-login-password-error" : undefined
-                    }
-                  />
-                  <button
-                    className="seller-login-password-toggle"
-                    type="button"
-                    onClick={() => setShowPassword((current) => !current)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    aria-pressed={showPassword}
-                    title={showPassword ? "Hide password" : "Show password"}
-                  >
-                    {showPassword ? (
-                      <EyeOff size={19} aria-hidden="true" />
-                    ) : (
-                      <Eye size={19} aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-                {fieldErrors.password ? (
-                  <p
-                    className="seller-login-field__error"
-                    id="seller-login-password-error"
-                  >
-                    {fieldErrors.password}
-                  </p>
-                ) : null}
-              </div>
-
-              <label className="seller-login-remember">
-                <input
-                  type="checkbox"
-                  checked={remember}
-                  onChange={(event) => setRemember(event.target.checked)}
-                />
-                <span aria-hidden="true">
-                  <Check size={13} strokeWidth={3} />
-                </span>
-                {t("login.Remember me")}
-              </label>
-
-              {submitError ? (
-                <div className="seller-login-alert" role="alert" aria-live="polite">
-                  <ShieldAlert size={19} className="seller-login-alert__icon" aria-hidden="true" />
-                  <div className="seller-login-alert__body">
-                    <p className="seller-login-alert__title">
-                      {isInvalidCredentials
-                        ? t("login.Email or password does not match", {
-                            defaultValue: "Email atau kata sandi tidak sesuai",
-                          })
-                        : submitError}
-                    </p>
-                    {isInvalidCredentials ? (
-                      <p className="seller-login-alert__desc">
-                        {t(
-                          "login.Please verify your email and password (check for Caps Lock or typos). You can reset your password if you forgot it, or create a seller account if you haven't registered.",
-                          {
-                            defaultValue:
-                              "Periksa kembali penulisan email dan kata sandi Anda (pastikan Caps Lock tidak aktif). Anda dapat mengatur ulang kata sandi jika lupa, atau mendaftar jika belum memiliki akun.",
-                          }
-                        )}
-                      </p>
-                    ) : null}
-                    {showAdminLink ? (
-                      <div className="seller-login-alert__actions">
-                        <Link to="/admin/login" className="seller-login-alert__link">
-                          {t("login.Open Admin Login")} &rarr;
-                        </Link>
-                      </div>
-                    ) : null}
-                    {isInvalidCredentials ? (
-                      <div className="seller-login-alert__actions">
-                        <Link to="/seller/forgot-password" className="seller-login-alert__link">
-                          {t("login.Forgot password?", { defaultValue: "Lupa kata sandi?" })}
-                        </Link>
-                        <span className="seller-login-alert__dot" aria-hidden="true">
-                          &bull;
-                        </span>
-                        <Link to="/seller/create-account" className="seller-login-alert__link">
-                          {t("login.Create an account", { defaultValue: "Buat akun" })}
-                        </Link>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              ) : null}
-
-              <button
-                className={`seller-login-submit ${
-                  isSubmitting || cooldownSeconds > 0 ? "is-loading" : ""
-                }`}
-                type="submit"
-                disabled={isSubmitting || cooldownSeconds > 0}
-                aria-busy={isSubmitting}
+            {sessionNotice ? (
+              <div
+                role="status"
+                className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
               >
-                {isSubmitting ? (
-                  t("login.Signing in...")
-                ) : (
-                  <>
-                    <span>{buildCooldownButtonLabel(cooldownSeconds, t("login.Sign In"))}</span>
-                    <ArrowRight size={19} aria-hidden="true" />
-                  </>
-                )}
-              </button>
-            </form>
+                {sessionNotice}
+              </div>
+            ) : null}
+
+            {hasActiveSellerSession ? (
+              <ActivePortalSessionCard
+                portalLabel="Seller"
+                user={user}
+                isIndo={isIndo}
+                continueLabel={
+                  isContinuingSession
+                    ? isIndo
+                      ? "Membuka Seller Center..."
+                      : "Opening Seller Center..."
+                    : isIndo
+                      ? "Lanjutkan ke Seller Center"
+                      : "Continue to Seller Center"
+                }
+                onContinue={handleContinueSellerSession}
+                onSwitchAccount={handleSwitchSellerAccount}
+                switching={isSwitchingAccount || isContinuingSession}
+              />
+            ) : (
+              <form className="seller-login-form" onSubmit={handleSubmit} noValidate>
+                <div className="seller-login-field">
+                  <label htmlFor="seller-login-email">
+                    {isIndo ? "Email atau Nomor HP" : "Email or Phone Number"}
+                  </label>
+                  <div
+                    className={`seller-login-input ${
+                      fieldErrors.email ? "seller-login-input--error" : ""
+                    }`}
+                  >
+                    <Mail size={19} aria-hidden="true" />
+                    <input
+                      id="seller-login-email"
+                      ref={emailRef}
+                      type="text"
+                      inputMode="email"
+                      value={email}
+                      onChange={handleEmailChange}
+                      placeholder={
+                        isIndo
+                          ? "Masukkan email atau nomor HP terdaftar"
+                          : "Enter your registered email or phone"
+                      }
+                      autoComplete="username"
+                      aria-invalid={Boolean(fieldErrors.email)}
+                      aria-describedby={
+                        fieldErrors.email ? "seller-login-email-error" : undefined
+                      }
+                    />
+                  </div>
+                  {fieldErrors.email ? (
+                    <p className="seller-login-field__error" id="seller-login-email-error">
+                      {fieldErrors.email}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="seller-login-field">
+                  <div className="seller-login-field__label-row">
+                    <label htmlFor="seller-login-password">{t("login.Password")}</label>
+                    <Link to="/seller/forgot-password">{t("login.Forgot password?")}</Link>
+                  </div>
+                  <div
+                    className={`seller-login-input ${
+                      fieldErrors.password ? "seller-login-input--error" : ""
+                    }`}
+                  >
+                    <LockKeyhole size={19} aria-hidden="true" />
+                    <input
+                      id="seller-login-password"
+                      type={showPassword ? "text" : "password"}
+                      value={password}
+                      onChange={handlePasswordChange}
+                      placeholder={t("login.Enter your password")}
+                      autoComplete="current-password"
+                      aria-invalid={Boolean(fieldErrors.password)}
+                      aria-describedby={
+                        fieldErrors.password ? "seller-login-password-error" : undefined
+                      }
+                    />
+                    <button
+                      className="seller-login-password-toggle"
+                      type="button"
+                      onClick={() => setShowPassword((current) => !current)}
+                      aria-label={
+                        showPassword
+                          ? isIndo
+                            ? "Sembunyikan kata sandi"
+                            : "Hide password"
+                          : isIndo
+                            ? "Tampilkan kata sandi"
+                            : "Show password"
+                      }
+                      aria-pressed={showPassword}
+                      title={
+                        showPassword
+                          ? isIndo
+                            ? "Sembunyikan kata sandi"
+                            : "Hide password"
+                          : isIndo
+                            ? "Tampilkan kata sandi"
+                            : "Show password"
+                      }
+                    >
+                      {showPassword ? (
+                        <EyeOff size={19} aria-hidden="true" />
+                      ) : (
+                        <Eye size={19} aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                  {fieldErrors.password ? (
+                    <p
+                      className="seller-login-field__error"
+                      id="seller-login-password-error"
+                    >
+                      {fieldErrors.password}
+                    </p>
+                  ) : null}
+                </div>
+
+                <label className="seller-login-remember">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setRemember(checked);
+                      if (!checked) persistRememberedEmail(false, "");
+                    }}
+                  />
+                  <span aria-hidden="true">
+                    <Check size={13} strokeWidth={3} />
+                  </span>
+                  {t("login.Remember me")}
+                </label>
+
+                {submitError ? (
+                  <div className="seller-login-alert" role="alert" aria-live="polite">
+                    <ShieldAlert size={19} className="seller-login-alert__icon" aria-hidden="true" />
+                    <div className="seller-login-alert__body">
+                      <p className="seller-login-alert__title">
+                        {isInvalidCredentials
+                          ? t("login.Email or password does not match", {
+                              defaultValue: "Email atau kata sandi tidak sesuai",
+                            })
+                          : submitError}
+                      </p>
+                      {isInvalidCredentials ? (
+                        <p className="seller-login-alert__desc">
+                          {t(
+                            "login.Please verify your email and password (check for Caps Lock or typos). You can reset your password if you forgot it, or create a seller account if you haven't registered.",
+                            {
+                              defaultValue:
+                                "Periksa kembali penulisan email dan kata sandi Anda (pastikan Caps Lock tidak aktif). Anda dapat mengatur ulang kata sandi jika lupa, atau mendaftar jika belum memiliki akun.",
+                            }
+                          )}
+                        </p>
+                      ) : null}
+                      {showAdminLink ? (
+                        <div className="seller-login-alert__actions">
+                          <Link to="/admin/login" className="seller-login-alert__link">
+                            {t("login.Open Admin Login")} &rarr;
+                          </Link>
+                        </div>
+                      ) : null}
+                      {submitErrorCode === "VERIFICATION_REQUIRED" ? (
+                        <div className="seller-login-alert__actions">
+                          <Link
+                            to={`/seller/verify-email?email=${encodeURIComponent(email.trim())}`}
+                            state={{
+                              email: email.trim().toLowerCase(),
+                              verificationId:
+                                pendingVerificationData?.verification?.verificationId ||
+                                pendingVerificationData?.verificationId ||
+                                "",
+                              pendingRegistration: pendingVerificationData || undefined,
+                            }}
+                            className="seller-login-alert__link"
+                          >
+                            {isIndo ? "Verifikasi Email Sekarang" : "Verify Email Now"} &rarr;
+                          </Link>
+                        </div>
+                      ) : null}
+                      {submitErrorCode === "ACCOUNT_NOT_ACTIVE" ? (
+                        <div className="seller-login-alert__actions">
+                          <Link to="/contact-us" className="seller-login-alert__link">
+                            {isIndo ? "Hubungi Bantuan" : "Contact Support"} &rarr;
+                          </Link>
+                        </div>
+                      ) : null}
+                      {isInvalidCredentials ? (
+                        <div className="seller-login-alert__actions">
+                          <Link to="/seller/forgot-password" className="seller-login-alert__link">
+                            {t("login.Forgot password?", { defaultValue: "Lupa kata sandi?" })}
+                          </Link>
+                          <span className="seller-login-alert__dot" aria-hidden="true">
+                            &bull;
+                          </span>
+                          <Link to="/seller/create-account" className="seller-login-alert__link">
+                            {t("login.Create an account", { defaultValue: "Buat akun" })}
+                          </Link>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+
+                <button
+                  className={`seller-login-submit ${
+                    isSubmitting || cooldownSeconds > 0 ? "is-loading" : ""
+                  }`}
+                  type="submit"
+                  disabled={isSubmitting || cooldownSeconds > 0}
+                  aria-busy={isSubmitting}
+                >
+                  {isSubmitting ? (
+                    t("login.Signing in...")
+                  ) : (
+                    <>
+                      <span>{buildCooldownButtonLabel(cooldownSeconds, t("login.Sign In"))}</span>
+                      <ArrowRight size={19} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </form>
+            )}
 
             <div className="seller-login-card__links">
               <p>
@@ -721,7 +852,8 @@ export default function SellerLoginPage() {
       </section>
 
       <footer className="seller-login-footer">
-        © 2026 TP Preneurs. All rights reserved.
+        © 2026 {String(branding?.workspaceBrandName || "TP Preneurs").trim()}.{" "}
+        {isIndo ? "Hak cipta dilindungi." : "All rights reserved."}
       </footer>
     </main>
   );

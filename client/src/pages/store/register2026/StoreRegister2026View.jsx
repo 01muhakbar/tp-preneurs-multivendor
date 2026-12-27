@@ -13,10 +13,13 @@ import {
   Phone,
   ShieldCheck,
   Sparkles,
+  Store,
   UserPlus,
   UserRound,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import ActivePortalSessionCard from "../../../components/auth/ActivePortalSessionCard.jsx";
+import { getWorkspaceLogoUrl, hasCustomBrandingLogo } from "../../../lib/branding.js";
 import "./store-register-2026.css";
 
 const assignRef = (fieldRefs, key) => (node) => {
@@ -115,6 +118,7 @@ function RegisterForm({
   onChange,
   onSubmit,
   onSignIn,
+  onOpenSellerRegister,
   onTogglePassword,
   onToggleConfirmPassword,
   isIndo,
@@ -330,11 +334,21 @@ function RegisterForm({
           />
           <span>
             {t("register.agreeTo") || (isIndo ? "Saya menyetujui" : "I agree to the")}{" "}
-            <a href="/terms-and-conditions" className="sr26-link">
+            <a
+              href="/terms-and-conditions"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="sr26-link"
+            >
               {t("register.terms") || (isIndo ? "syarat & ketentuan" : "terms")}
             </a>{" "}
             {t("register.and") || (isIndo ? "dan" : "and")}{" "}
-            <a href="/privacy-policy" className="sr26-link">
+            <a
+              href="/privacy-policy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="sr26-link"
+            >
               {t("register.privacyPolicy") || (isIndo ? "kebijakan privasi" : "privacy policy")}
             </a>.
           </span>
@@ -361,12 +375,27 @@ function RegisterForm({
         )}
       </button>
 
-      {/* Footer / Switch to Login */}
-      <div className="sr26-footer">
-        <span>{t("register.alreadyHaveAccount") || (isIndo ? "Sudah punya akun?" : "Already have an account?")}</span>{" "}
-        <button type="button" onClick={onSignIn} className="sr26-signin-link">
-          {t("register.signIn") || (isIndo ? "Masuk" : "Sign in")}
-        </button>
+      {/* Footer / Switch to Login & Seller Signup */}
+      <div className="sr26-footer flex flex-col items-center gap-2">
+        <div>
+          <span>{t("register.alreadyHaveAccount") || (isIndo ? "Sudah punya akun?" : "Already have an account?")}</span>{" "}
+          <button type="button" onClick={onSignIn} className="sr26-signin-link">
+            {t("register.signIn") || (isIndo ? "Masuk" : "Sign in")}
+          </button>
+        </div>
+        {onOpenSellerRegister ? (
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+            <Store size={13} aria-hidden="true" />
+            <span>{isIndo ? "Ingin membuka toko?" : "Want to sell on TP Preneurs?"}</span>
+            <button
+              type="button"
+              onClick={onOpenSellerRegister}
+              className="font-semibold text-[#034c85] underline-offset-2 hover:underline dark:text-sky-400"
+            >
+              {isIndo ? "Daftar sebagai Seller" : "Create Seller Account"}
+            </button>
+          </div>
+        ) : null}
       </div>
     </form>
   );
@@ -555,11 +584,17 @@ function OtpForm({
 export default function StoreRegister2026View({
   viewModel,
   isIndo: isIndoProp,
+  branding = null,
+  activeSession = null,
+  switchingAccount = false,
   fieldRefs,
   statusRef,
   onChange,
   onSubmit,
   onSignIn,
+  onContinueSession,
+  onSwitchAccount,
+  onOpenSellerRegister,
   onTogglePassword,
   onToggleConfirmPassword,
   onOtpChange,
@@ -579,11 +614,25 @@ export default function StoreRegister2026View({
           i18n?.language === "id-ID" ||
           (typeof i18n?.language === "string" && i18n.language.startsWith("id"));
 
+  const hasBrandLogo = hasCustomBrandingLogo(branding?.clientLogoUrl);
+  const clientLogoSrc = getWorkspaceLogoUrl("client", branding?.clientLogoUrl);
+  const workspaceBrandName = String(branding?.workspaceBrandName || "TP PRENEURS").trim();
+
   return (
     <main className="sr26-page">
       <div className="sr26-shell">
         {/* Left Side: Brand Hero Showcase */}
         <section className="sr26-hero" aria-labelledby="store-register-title">
+          {hasBrandLogo ? (
+            <div className="mb-1 flex items-center">
+              <img
+                src={clientLogoSrc}
+                alt={workspaceBrandName}
+                className="h-10 w-auto max-w-[200px] object-contain"
+              />
+            </div>
+          ) : null}
+
           <div className="sr26-badge">
             <Sparkles className="sr26-badge-icon" size={14} />
             <span>{t("register.badgeMarketplace") || (isIndo ? "Marketplace Resmi" : "Official Marketplace")}</span>
@@ -621,7 +670,39 @@ export default function StoreRegister2026View({
 
         {/* Right Side: Register or OTP Card */}
         <section className="sr26-card" aria-label="Create Account">
-          {isOtp ? (
+          {activeSession && !isOtp ? (
+            <div className="space-y-4">
+              <div className="sr26-card-head">
+                <div className="sr26-avatar-box">
+                  <UserPlus size={22} className="sr26-avatar-icon" />
+                </div>
+                <div>
+                  <h2 className="sr26-card-title">
+                    {t("register.title") || (isIndo ? "Buat akun Anda" : "Create your account")}
+                  </h2>
+                  <p className="sr26-card-sub">
+                    {isIndo
+                      ? "Anda sedang masuk dengan akun pembeli di browser ini."
+                      : "You are currently signed in to a buyer account in this browser."}
+                  </p>
+                </div>
+              </div>
+              <ActivePortalSessionCard
+                portalLabel={isIndo ? "Pembeli" : "Buyer"}
+                user={activeSession}
+                isIndo={isIndo}
+                continueLabel={isIndo ? "Lanjutkan ke Dashboard Akun" : "Continue to Account Dashboard"}
+                onContinue={onContinueSession}
+                onSwitchAccount={onSwitchAccount}
+                switching={switchingAccount}
+                otherPortalNote={
+                  isIndo
+                    ? "Untuk mendaftarkan akun pembeli baru, keluar dulu dari akun ini. Sesi Seller atau Admin di tab lain tidak akan terpengaruh."
+                    : "To register a new buyer account, sign out here first. Any active Seller or Admin session in other tabs will remain untouched."
+                }
+              />
+            </div>
+          ) : isOtp ? (
             <OtpForm
               viewModel={viewModel}
               fieldRefs={fieldRefs}
@@ -640,6 +721,7 @@ export default function StoreRegister2026View({
               onChange={onChange}
               onSubmit={onSubmit}
               onSignIn={onSignIn}
+              onOpenSellerRegister={onOpenSellerRegister}
               onTogglePassword={onTogglePassword}
               onToggleConfirmPassword={onToggleConfirmPassword}
               isIndo={isIndo}

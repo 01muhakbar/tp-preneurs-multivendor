@@ -6,6 +6,7 @@ import {
   clientRegistrationVerifySchema,
 } from "@ecommerce/schemas";
 import { useAccountAuth } from "../../auth/authDomainHooks.js";
+import useStoreBranding from "../../hooks/useStoreBranding.js";
 import { useCart } from "../../hooks/useCart.ts";
 import * as cartApi from "../../api/cartApi.ts";
 import { clearGuestCart, getGuestCart } from "../../utils/guestCart.ts";
@@ -364,6 +365,16 @@ const getPhoneNumber = (phone) => {
   return `+62${digits}`;
 };
 
+const computeRemainingSeconds = (isoTimestamp, fallbackSeconds = 0) => {
+  if (isoTimestamp) {
+    const parsedMs = Date.parse(isoTimestamp);
+    if (Number.isFinite(parsedMs)) {
+      return Math.max(0, Math.ceil((parsedMs - Date.now()) / 1000));
+    }
+  }
+  return Math.max(0, Number(fallbackSeconds) || 0);
+};
+
 export default function StoreRegisterPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -388,8 +399,10 @@ export default function StoreRegisterPage() {
     (typeof i18n.language === "string" && i18n.language.startsWith("id")) ||
     (typeof window !== "undefined" && localStorage.getItem("store_language") === "Indonesia");
 
-  const { refreshSession, isAccountSession } = useAccountAuth();
+  const { user, logout, refreshSession, isAccountSession, isLoading: isAuthLoading } = useAccountAuth();
+  const { branding } = useStoreBranding();
   const { refreshCart } = useCart();
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const startedAtRef = useRef(Date.now());
   const statusRef = useRef(null);
   const fieldRefs = useRef({
@@ -421,32 +434,62 @@ export default function StoreRegisterPage() {
   const [isResending, setIsResending] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showPasswordConfirm, setShowPasswordConfirm] = useState(false);
-  const [countdown, setCountdown] = useState(
-    Number(readPendingRegistration()?.verification?.resendAvailableInSeconds || 0)
+  const [countdown, setCountdown] = useState(() =>
+    computeRemainingSeconds(
+      readPendingRegistration()?.verification?.resendAvailableAt,
+      readPendingRegistration()?.verification?.resendAvailableInSeconds || 0
+    )
   );
   const [expiresCountdown, setExpiresCountdown] = useState(() =>
-    Number(readPendingRegistration()?.verification?.expiresInSeconds || 600)
+    computeRemainingSeconds(
+      readPendingRegistration()?.verification?.expiresAt,
+      readPendingRegistration()?.verification?.expiresInSeconds || 600
+    )
   );
   const currentStep = pendingRegistration ? "verify" : "register";
   const pendingVerification = pendingRegistration?.verification || null;
-  const canSubmitOtp = pendingVerification?.canSubmitOtp !== false;
+  const canSubmitOtp = pendingVerification?.canSubmitOtp !== false && expiresCountdown > 0;
   const deliveryFailed = pendingVerification?.deliveryStatus === "FAILED";
 
-  useEffect(() => {
-    if (isAccountSession) {
-      navigate(ACCOUNT_DASHBOARD_PATH, { replace: true });
+  const handleSwitchBuyerAccount = async () => {
+    setIsSwitchingAccount(true);
+    setStatusMessage("");
+    setStatusTone("neutral");
+    setFieldErrors({});
+    try {
+      await logout("account");
+      startedAtRef.current = Date.now();
+      setStatusMessage(
+        isIndo
+          ? "Anda telah keluar dari akun sebelumnya. Silakan lengkapi data untuk mendaftarkan akun pembeli baru."
+          : "Signed out of your previous account. You can now create a new buyer account."
+      );
+      setStatusTone("success");
+      window.setTimeout(() => {
+        fieldRefs.current.name?.focus();
+      }, 60);
+    } finally {
+      setIsSwitchingAccount(false);
     }
-  }, [isAccountSession, navigate]);
+  };
 
   useEffect(() => {
     const locationPending = location.state?.pendingRegistration || location.state?.pendingVerification;
     if (locationPending && typeof locationPending === "object") {
       setPendingRegistration(locationPending);
       writePendingRegistration(locationPending);
-      setCountdown(Number(locationPending?.verification?.resendAvailableInSeconds || 0));
-      if (locationPending?.verification?.expiresInSeconds) {
-        setExpiresCountdown(Number(locationPending.verification.expiresInSeconds));
-      }
+      setCountdown(
+        computeRemainingSeconds(
+          locationPending?.verification?.resendAvailableAt,
+          locationPending?.verification?.resendAvailableInSeconds || 0
+        )
+      );
+      setExpiresCountdown(
+        computeRemainingSeconds(
+          locationPending?.verification?.expiresAt,
+          locationPending?.verification?.expiresInSeconds || 600
+        )
+      );
       if (location.state?.pendingNotice) {
         setStatusMessage(String(location.state.pendingNotice));
         setStatusTone("warning");
@@ -456,27 +499,55 @@ export default function StoreRegisterPage() {
 
   useEffect(() => {
     writePendingRegistration(pendingRegistration);
-    setCountdown(Number(pendingRegistration?.verification?.resendAvailableInSeconds || 0));
-    if (pendingRegistration?.verification?.expiresInSeconds) {
-      setExpiresCountdown(Number(pendingRegistration.verification.expiresInSeconds));
+    if (!pendingRegistration) {
+      setCountdown(0);
+      setExpiresCountdown(0);
+      return undefined;
     }
+
+    const syncTimersFromWallClock = () => {
+      const verification = pendingRegistration?.verification;
+      if (verification?.resendAvailableAt) {
+        setCountdown(computeRemainingSeconds(verification.resendAvailableAt, 0));
+      } else {
+        setCountdown((value) => Math.max(0, value - 1));
+      }
+      if (verification?.expiresAt) {
+        setExpiresCountdown(computeRemainingSeconds(verification.expiresAt, 0));
+      } else {
+        setExpiresCountdown((value) => Math.max(0, value - 1));
+      }
+    };
+
+    // Initial sync immediately
+    setCountdown(
+      computeRemainingSeconds(
+        pendingRegistration?.verification?.resendAvailableAt,
+        pendingRegistration?.verification?.resendAvailableInSeconds || 0
+      )
+    );
+    setExpiresCountdown(
+      computeRemainingSeconds(
+        pendingRegistration?.verification?.expiresAt,
+        pendingRegistration?.verification?.expiresInSeconds || 600
+      )
+    );
+
+    const intervalId = window.setInterval(syncTimersFromWallClock, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        syncTimersFromWallClock();
+      }
+    };
+    window.addEventListener("focus", syncTimersFromWallClock);
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener("focus", syncTimersFromWallClock);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [pendingRegistration]);
-
-  useEffect(() => {
-    if (countdown <= 0) return undefined;
-    const timer = window.setTimeout(() => {
-      setCountdown((value) => Math.max(0, value - 1));
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [countdown]);
-
-  useEffect(() => {
-    if (expiresCountdown <= 0) return undefined;
-    const timer = window.setTimeout(() => {
-      setExpiresCountdown((value) => Math.max(0, value - 1));
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [expiresCountdown]);
 
   const scrollToErrorOrNotice = (preferredKey) => {
     window.setTimeout(() => {
@@ -591,7 +662,7 @@ export default function StoreRegisterPage() {
   const completeAuthenticatedRegistration = async () => {
     await mergeGuestCart();
     const pendingFrom = await mergePendingAdd();
-    await refreshSession();
+    await refreshSession({}, "account");
     await refreshCart(false);
     writePendingRegistration(null);
     setPendingRegistration(null);
@@ -815,9 +886,11 @@ export default function StoreRegisterPage() {
         : (isIndo ? "Buat akun" : "Create account"),
       verifyLabel: isVerifying
         ? (isIndo ? "Memverifikasi..." : "Verifying...")
-        : canSubmitOtp
-          ? (isIndo ? "Verifikasi email" : "Verify email")
-          : (isIndo ? "Tunggu kode verifikasi baru" : "Wait for a new verification code"),
+        : expiresCountdown <= 0
+          ? (isIndo ? "Kode kedaluwarsa — kirim ulang" : "Code expired — resend")
+          : canSubmitOtp
+            ? (isIndo ? "Verifikasi email" : "Verify email")
+            : (isIndo ? "Tunggu kode verifikasi baru" : "Wait for a new verification code"),
       resendLabel: isResending
         ? (isIndo ? "Mengirim kode baru..." : "Sending new code...")
         : buildCooldownButtonLabel(
@@ -850,11 +923,19 @@ export default function StoreRegisterPage() {
     <StoreRegister2026View
       viewModel={viewModel}
       isIndo={isIndo}
+      branding={branding}
+      activeSession={
+        !isAuthLoading && isAccountSession && user && !pendingRegistration ? user : null
+      }
+      switchingAccount={isSwitchingAccount}
       fieldRefs={fieldRefs}
       statusRef={statusRef}
       onChange={setField}
       onSubmit={handleRegisterSubmit}
       onSignIn={() => navigate("/auth/login")}
+      onContinueSession={() => navigate(ACCOUNT_DASHBOARD_PATH, { replace: true })}
+      onSwitchAccount={handleSwitchBuyerAccount}
+      onOpenSellerRegister={() => navigate("/seller/create-account")}
       onTogglePassword={() => setShowPassword((value) => !value)}
       onToggleConfirmPassword={() => setShowPasswordConfirm((value) => !value)}
       onOtpChange={handleOtpChange}

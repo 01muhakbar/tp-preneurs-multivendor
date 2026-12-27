@@ -8,20 +8,46 @@ import * as cartApi from "../../api/cartApi.ts";
 import { clearGuestCart, getGuestCart } from "../../utils/guestCart.ts";
 import { getRetryAfterSeconds } from "../../utils/authRateLimit.js";
 import { clearPendingAuthNotice, readPendingAuthNotice } from "../../auth/authSessionNotice.js";
-import {
-  PASSWORD_HIDDEN_HELPER,
-  buildCooldownButtonLabel,
-  buildRetryAfterMessage,
-} from "../../utils/authUi.js";
+import { buildCooldownButtonLabel } from "../../utils/authUi.js";
+import useStoreBranding from "../../hooks/useStoreBranding.js";
 import StoreLogin2026View from "./login2026/StoreLogin2026View.jsx";
 import { createStoreLogin2026ViewModel } from "./login2026/storeLogin2026Adapter.js";
 
+const REMEMBERED_STORE_EMAIL_KEY = "store_login_remembered_email";
 const PENDING_ADD_KEY = "pending_cart_add";
 const PENDING_ADD_CONSUMED_KEY = "pending_cart_add_consumed";
 const ADMIN_WORKSPACE_ROLES = new Set(["admin", "super_admin", "superadmin", "staff"]);
 const PUBLIC_LOGIN_PATH = "/auth/login";
 const ACCOUNT_DASHBOARD_PATH = "/user/overview";
 const LEGACY_ACCOUNT_PATH = "/account";
+
+const readRememberedStoreIdentifier = () => {
+  try {
+    return String(window.localStorage.getItem(REMEMBERED_STORE_EMAIL_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+};
+
+const persistRememberedStoreIdentifier = (shouldRemember, identifier) => {
+  try {
+    if (shouldRemember && identifier) {
+      window.localStorage.setItem(REMEMBERED_STORE_EMAIL_KEY, identifier);
+    } else {
+      window.localStorage.removeItem(REMEMBERED_STORE_EMAIL_KEY);
+    }
+  } catch {
+    // ignore storage errors in private browsing
+  }
+};
+
+const isValidIdentifier = (value) => {
+  const trimmed = String(value || "").trim();
+  if (!trimmed) return false;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed.toLowerCase())) return true;
+  const digits = trimmed.replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 16;
+};
 
 const normalizeRole = (value) => String(value || "").trim().toLowerCase();
 const normalizePostLoginTarget = (value) =>
@@ -96,6 +122,24 @@ const resolveLoginErrorPresentation = (err, isIndo = false, cooldown = 0) => {
     };
   }
 
+  // 4b. Validation error (400)
+  if (
+    status === 400 ||
+    code === "INVALID_PAYLOAD" ||
+    code === "INVALID_IDENTIFIER_FORMAT"
+  ) {
+    return {
+      title: isIndo ? "Periksa Kembali Data Anda" : "Please Check Your Input",
+      message:
+        rawMessage ||
+        (isIndo
+          ? "Format email, nomor HP, atau kata sandi belum sesuai."
+          : "Please check your email, phone number, and password format."),
+      isInvalidCredentials: false,
+      action: null,
+    };
+  }
+
   // 5. Generic Fallback
   return {
     title: isIndo ? "Gagal Masuk" : "Sign In Failed",
@@ -130,15 +174,17 @@ export default function StoreLoginPage() {
     i18n.language === "id-ID" ||
     (typeof i18n.language === "string" && i18n.language.startsWith("id"));
 
-  const { refreshSession, isAccountSession } = useAccountAuth();
+  const { user, refreshSession, logout, isAccountSession, isLoading: isAuthLoading } = useAccountAuth();
+  const { branding } = useStoreBranding();
   const { refreshCart } = useCart();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => readRememberedStoreIdentifier());
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [authError, setAuthError] = useState(null);
   const [noticeMessage, setNoticeMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const emailRef = useRef(null);
@@ -146,11 +192,39 @@ export default function StoreLoginPage() {
   const statusRef = useRef(null);
   const errorRef = useRef(null);
 
-  useEffect(() => {
-    if (isAccountSession) {
-      navigate(ACCOUNT_DASHBOARD_PATH, { replace: true });
+  const resolveContinueTarget = () => {
+    const fromState = location.state?.from;
+    const resolvedFrom =
+      typeof fromState === "string"
+        ? fromState
+        : fromState && fromState.pathname
+          ? `${fromState.pathname || ""}${fromState.search || ""}${fromState.hash || ""}`
+          : null;
+    return resolvedFrom && resolvedFrom !== "/auth/login"
+      ? normalizePostLoginTarget(resolvedFrom)
+      : ACCOUNT_DASHBOARD_PATH;
+  };
+
+  const handleSwitchAccount = async () => {
+    setIsSwitchingAccount(true);
+    setAuthError(null);
+    setNoticeMessage("");
+    setSuccessMessage("");
+    try {
+      await logout("account");
+      setPassword("");
+      setSuccessMessage(
+        isIndo
+          ? "Anda telah keluar dari akun sebelumnya. Silakan masuk dengan akun pembeli lain."
+          : "Signed out of your previous account. You can now sign in with another buyer account."
+      );
+      window.setTimeout(() => {
+        emailRef.current?.focus();
+      }, 60);
+    } finally {
+      setIsSwitchingAccount(false);
     }
-  }, [isAccountSession, navigate]);
+  };
 
   useEffect(() => {
     const hasRedirectContext = Boolean(location.state?.from || location.state?.authNotice);
@@ -200,16 +274,60 @@ export default function StoreLoginPage() {
     if (authError) setAuthError(null);
   };
 
+  const handleRememberChange = (checked) => {
+    setRemember(checked);
+    if (!checked) {
+      persistRememberedStoreIdentifier(false, "");
+    }
+  };
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     setAuthError(null);
     setNoticeMessage("");
     setSuccessMessage("");
+
+    const trimmedIdentifier = String(email || "").trim();
+    if (!trimmedIdentifier) {
+      setAuthError({
+        status: 400,
+        code: "INVALID_PAYLOAD",
+        message: isIndo
+          ? "Masukkan alamat email atau nomor HP Anda."
+          : "Please enter your email address or phone number.",
+      });
+      emailRef.current?.focus();
+      return;
+    }
+
+    if (!isValidIdentifier(trimmedIdentifier)) {
+      setAuthError({
+        status: 400,
+        code: "INVALID_IDENTIFIER_FORMAT",
+        message: isIndo
+          ? "Format email atau nomor HP (8-16 digit) tidak valid."
+          : "Please enter a valid email address or phone number (8-16 digits).",
+      });
+      emailRef.current?.focus();
+      return;
+    }
+
+    if (!password) {
+      setAuthError({
+        status: 400,
+        code: "INVALID_PAYLOAD",
+        message: isIndo ? "Masukkan kata sandi Anda." : "Please enter your password.",
+      });
+      passwordRef.current?.focus();
+      return;
+    }
+
+    persistRememberedStoreIdentifier(remember, trimmedIdentifier);
     setIsSubmitting(true);
     try {
       const response = await api.post(
         "/auth/login",
-        { email, password },
+        { email: trimmedIdentifier, password, remember },
         { withCredentials: true }
       );
       const mergeGuestCart = async () => {
@@ -278,7 +396,7 @@ export default function StoreLoginPage() {
       }
       await mergeGuestCart();
       const pendingFrom = await mergePendingAdd();
-      await refreshSession();
+      await refreshSession({}, "account");
       await refreshCart(false);
       const authenticatedRole = normalizeRole(
         response?.data?.data?.user?.role || response?.data?.user?.role
@@ -383,15 +501,21 @@ export default function StoreLoginPage() {
     <StoreLogin2026View
       viewModel={viewModel}
       isIndo={isIndo}
+      branding={branding}
+      activeSession={!isAuthLoading && isAccountSession && user ? user : null}
+      switchingAccount={isSwitchingAccount}
       fieldRefs={{ emailRef, passwordRef }}
       messageRefs={{ statusRef, errorRef }}
       onSubmit={handleSubmit}
       onEmailChange={handleEmailChange}
       onPasswordChange={handlePasswordChange}
-      onRememberChange={setRemember}
+      onRememberChange={handleRememberChange}
       onTogglePassword={() => setShowPassword((value) => !value)}
       onForgotPassword={() => navigate("/auth/forgot-password", { state: { email } })}
       onCreateAccount={() => navigate("/auth/register")}
+      onContinueSession={() => navigate(resolveContinueTarget(), { replace: true })}
+      onSwitchAccount={handleSwitchAccount}
+      onOpenSellerLogin={() => navigate("/seller/login")}
       onAction={handleAction}
     />
   );

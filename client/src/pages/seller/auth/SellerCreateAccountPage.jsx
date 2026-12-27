@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
@@ -19,15 +19,18 @@ import {
   UserRound,
 } from "lucide-react";
 import { api } from "../../../api/axios.ts";
+import { useSellerAuth } from "../../../auth/authDomainHooks.js";
+import ActivePortalSessionCard from "../../../components/auth/ActivePortalSessionCard.jsx";
 import { useTheme } from "../../../theme/ThemeProvider.jsx";
 import { useTranslation } from "react-i18next";
 import useStoreBranding from "../../../hooks/useStoreBranding.js";
 import { getWorkspaceLogoUrl, hasCustomBrandingLogo } from "../../../lib/branding.js";
+import { getRetryAfterSeconds } from "../../../utils/authRateLimit.js";
+import { buildCooldownButtonLabel } from "../../../utils/authUi.js";
 import "./seller-create-account-2026.css";
 
-const STORE_APPLICATION_PATH = "/user/store-application?from=seller-create-account";
-const LOGIN_AFTER_REGISTRATION_PATH =
-  "/auth/login?registered=1&next=/user/store-application?from=seller-create-account";
+const STORE_APPLICATION_PATH = "/seller/store-application?from=seller-create-account";
+const LOGIN_AFTER_REGISTRATION_PATH = "/seller/login";
 
 const getBenefits = (t) => [
   {
@@ -78,9 +81,11 @@ const getPhoneNumber = (phone) => {
 
 export default function SellerCreateAccountPage() {
   const navigate = useNavigate();
+  const { user, isSellerSession, isLoading: isSellerAuthLoading, logout } = useSellerAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const { branding } = useStoreBranding();
   const { i18n, t } = useTranslation("seller");
+  const isIndo = String(i18n.language || "").toLowerCase().startsWith("id");
   const startedAtRef = useRef(Date.now());
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -90,19 +95,75 @@ export default function SellerCreateAccountPage() {
   const [agree, setAgree] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [submitError, setSubmitError] = useState("");
+  const [isExistingAccountConflict, setIsExistingAccountConflict] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSwitchingAccount, setIsSwitchingAccount] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [pendingVerification, setPendingVerification] = useState(null);
 
+  const hasActiveSellerSession = !isSellerAuthLoading && isSellerSession && Boolean(user);
+  const brandDisplayName = String(branding?.workspaceBrandName || "TP Preneurs").trim();
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return undefined;
+    const timer = window.setTimeout(() => {
+      setCooldownSeconds((value) => Math.max(0, value - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldownSeconds]);
+
+  const handleContinueSellerSession = async () => {
+    try {
+      const res = await api.get("/auth/seller/me");
+      const data = res?.data?.data || res?.data;
+      const stores = Array.isArray(data?.stores) ? data.stores : [];
+      const activeStore = stores.find((s) => String(s?.status || "").toUpperCase() === "ACTIVE") || stores[0];
+      const slug = activeStore?.slug || activeStore?.storeSlug || activeStore?.id;
+      if (slug) {
+        navigate(`/seller/stores/${encodeURIComponent(String(slug))}`, { replace: true });
+        return;
+      }
+      navigate(STORE_APPLICATION_PATH, { replace: true });
+    } catch {
+      navigate("/seller/login", { replace: true });
+    }
+  };
+
+  const handleSwitchSellerAccount = async () => {
+    setIsSwitchingAccount(true);
+    setSubmitError("");
+    setSuccessMessage("");
+    setFieldErrors({});
+    try {
+      await logout("seller");
+      startedAtRef.current = Date.now();
+      setSuccessMessage(
+        isIndo
+          ? "Anda telah keluar dari akun Seller sebelumnya. Silakan lengkapi formulir untuk mendaftar akun baru."
+          : "Signed out of your previous Seller account. You can now create a new Seller account."
+      );
+    } finally {
+      setIsSwitchingAccount(false);
+    }
+  };
+
+  // Aligned 100% with backend passwordStrengthSchema (min 8, letters + at least 1 digit)
   const passwordRules = useMemo(
     () => [
       { label: t("signup.At least 8 characters"), met: password.length >= 8 },
-      { label: t("signup.One uppercase letter"), met: /[A-Z]/.test(password) },
-      { label: t("signup.One number or symbol"), met: /[\d\W_]/.test(password) },
+      {
+        label: isIndo ? "Minimal 1 huruf (A–Z / a–z)" : "At least one letter (A–Z)",
+        met: /[A-Za-z]/.test(password),
+      },
+      {
+        label: isIndo ? "Minimal 1 angka (0–9)" : "At least one number (0–9)",
+        met: /\d/.test(password),
+      },
     ],
-    [password, t]
+    [password, t, isIndo]
   );
 
   const clearFieldError = (name) => {
@@ -112,9 +173,27 @@ export default function SellerCreateAccountPage() {
     });
   };
 
+  const handlePhoneChange = (rawValue) => {
+    let sanitized = String(rawValue || "").replace(/\s+/g, "");
+    if (sanitized.startsWith("+62")) {
+      sanitized = sanitized.slice(3);
+    } else if (sanitized.startsWith("62") && sanitized.length > 3) {
+      sanitized = sanitized.slice(2);
+    }
+    setPhone(sanitized);
+    clearFieldError("phone");
+  };
+
   const validate = () => {
     const errors = {};
-    if (!fullName.trim()) errors.fullName = t("signup.Enter your full name.");
+    const trimmedName = fullName.trim();
+    if (!trimmedName) {
+      errors.fullName = t("signup.Enter your full name.");
+    } else if (trimmedName.length < 3) {
+      errors.fullName = isIndo
+        ? "Nama lengkap minimal 3 karakter."
+        : "Full name must be at least 3 characters.";
+    }
     if (!email.trim()) {
       errors.email = t("signup.Enter your email address.");
     } else if (!EMAIL_PATTERN.test(email.trim())) {
@@ -131,7 +210,9 @@ export default function SellerCreateAccountPage() {
     if (!password) {
       errors.password = t("signup.Create a password.");
     } else if (!passwordRules.every((rule) => rule.met)) {
-      errors.password = t("signup.Your password must meet all three requirements.");
+      errors.password = isIndo
+        ? "Kata sandi minimal 8 karakter serta mengandung minimal 1 huruf dan 1 angka."
+        : "Password must be at least 8 characters and include at least 1 letter and 1 number.";
     }
     if (!confirmPassword) {
       errors.confirmPassword = t("signup.Confirm your password.");
@@ -147,6 +228,7 @@ export default function SellerCreateAccountPage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setSubmitError("");
+    setIsExistingAccountConflict(false);
     setSuccessMessage("");
     setPendingVerification(null);
 
@@ -221,7 +303,7 @@ export default function SellerCreateAccountPage() {
       );
       if (!hasSession) {
         try {
-          const sessionResponse = await api.get("/auth/account/me");
+          const sessionResponse = await api.get("/auth/seller/me");
           hasSession = Boolean(
             sessionResponse?.data?.data?.user ||
               sessionResponse?.data?.user ||
@@ -236,6 +318,40 @@ export default function SellerCreateAccountPage() {
         replace: true,
       });
     } catch (error) {
+      const errorCode = String(error?.response?.data?.code || "").trim();
+      const pendingOnError =
+        error?.response?.data?.data?.pending ||
+        error?.response?.data?.data?.pendingRegistration ||
+        null;
+
+      // If OTP delivery failed (503) but the pending registration exists, forward user to verify page so they can Resend!
+      if (errorCode === "OTP_DELIVERY_FAILED" && pendingOnError) {
+        try {
+          localStorage.setItem("seller_verify_email_address", normalizedEmail);
+          const vid =
+            pendingOnError?.verification?.verificationId || pendingOnError?.verificationId || "";
+          if (vid) localStorage.setItem("seller_verify_verification_id", vid);
+        } catch {
+          /* ignore */
+        }
+        navigate(`/seller/verify-email?email=${encodeURIComponent(normalizedEmail)}`, {
+          replace: true,
+          state: {
+            email: normalizedEmail,
+            verificationId:
+              pendingOnError?.verification?.verificationId || pendingOnError?.verificationId,
+            pendingRegistration: pendingOnError,
+            deliveryFailed: true,
+          },
+        });
+        return;
+      }
+
+      const retryAfterSeconds = getRetryAfterSeconds(error);
+      if (retryAfterSeconds > 0) {
+        setCooldownSeconds(retryAfterSeconds);
+      }
+
       const rawFieldErrors =
         error?.response?.data?.errors?.fieldErrors ||
         error?.response?.data?.errors ||
@@ -243,12 +359,14 @@ export default function SellerCreateAccountPage() {
         {};
 
       const newFieldErrors = {};
-      const isIndonesian = i18n.language?.startsWith("id");
+      const isIndonesian = isIndo;
 
       if (rawFieldErrors.fullName || rawFieldErrors.name) {
-        newFieldErrors.fullName = Array.isArray(rawFieldErrors.fullName || rawFieldErrors.name)
-          ? (rawFieldErrors.fullName || rawFieldErrors.name)[0]
-          : String(rawFieldErrors.fullName || rawFieldErrors.name);
+        newFieldErrors.fullName = isIndonesian
+          ? "Nama lengkap minimal 3 karakter."
+          : Array.isArray(rawFieldErrors.fullName || rawFieldErrors.name)
+            ? (rawFieldErrors.fullName || rawFieldErrors.name)[0]
+            : String(rawFieldErrors.fullName || rawFieldErrors.name);
       }
       if (rawFieldErrors.email) {
         const msg = Array.isArray(rawFieldErrors.email) ? rawFieldErrors.email[0] : String(rawFieldErrors.email);
@@ -265,9 +383,11 @@ export default function SellerCreateAccountPage() {
           : msg;
       }
       if (rawFieldErrors.password) {
-        newFieldErrors.password = Array.isArray(rawFieldErrors.password)
-          ? rawFieldErrors.password[0]
-          : String(rawFieldErrors.password);
+        newFieldErrors.password = isIndonesian
+          ? "Kata sandi minimal 8 karakter serta mengandung minimal 1 huruf dan 1 angka."
+          : Array.isArray(rawFieldErrors.password)
+            ? rawFieldErrors.password[0]
+            : String(rawFieldErrors.password);
       }
       if (rawFieldErrors.confirmPassword || rawFieldErrors.passwordConfirm || rawFieldErrors.passwordConfirmation) {
         newFieldErrors.confirmPassword = Array.isArray(rawFieldErrors.confirmPassword || rawFieldErrors.passwordConfirm || rawFieldErrors.passwordConfirmation)
@@ -283,18 +403,30 @@ export default function SellerCreateAccountPage() {
       setFieldErrors(newFieldErrors);
 
       let bannerMessage = error?.response?.data?.message;
-      if (newFieldErrors.phone) {
+      if (error?.response?.status === 429 || errorCode === "RATE_LIMIT_EXCEEDED" || errorCode === "TOO_MANY_REQUESTS") {
+        const wait = retryAfterSeconds || 60;
         bannerMessage = isIndonesian
-          ? "Nomor telepon yang Anda masukkan sudah terdaftar pada akun lain. Silakan gunakan nomor telepon lain atau masuk ke akun yang sudah ada."
-          : (error?.response?.data?.message || "This phone number is already registered to another account. Please use a different phone number.");
-      } else if (newFieldErrors.email) {
+          ? `Terlalu banyak percobaan pendaftaran. Mohon tunggu ${wait} detik sebelum mencoba kembali.`
+          : `Too many registration attempts. Please wait ${wait} seconds before trying again.`;
+      } else if (errorCode === "REQUEST_REJECTED") {
         bannerMessage = isIndonesian
-          ? "Alamat email yang Anda masukkan sudah terdaftar. Silakan gunakan email lain atau masuk ke akun Anda."
-          : (error?.response?.data?.message || "This email address is already registered. Please use another email or log in.");
-      } else if (error?.response?.status === 409) {
-        bannerMessage = isIndonesian
-          ? "Data pendaftaran sudah terdaftar pada akun lain. Silakan periksa kembali email dan nomor telepon Anda."
-          : (error?.response?.data?.message || "Registration conflict detected. Please review your details and try again.");
+          ? "Permintaan pendaftaran terlalu cepat atau tidak dapat diproses. Mohon tunggu 2 detik lalu coba lagi."
+          : "We could not process this registration request right now. Please wait 2 seconds and try again.";
+      } else if (error?.response?.status === 409 || errorCode === "CONTACT_UNAVAILABLE") {
+        setIsExistingAccountConflict(true);
+        if (newFieldErrors.phone) {
+          bannerMessage = isIndonesian
+            ? "Nomor telepon yang Anda masukkan sudah terdaftar pada akun lain. Silakan masuk atau gunakan nomor lain."
+            : "This phone number is already registered to another account. Please sign in or use a different number.";
+        } else if (newFieldErrors.email) {
+          bannerMessage = isIndonesian
+            ? "Alamat email yang Anda masukkan sudah terdaftar. Silakan masuk ke akun Anda atau gunakan email lain."
+            : "This email address is already registered. Please sign in or use another email.";
+        } else {
+          bannerMessage = isIndonesian
+            ? "Data pendaftaran sudah terdaftar pada akun lain. Silakan masuk atau periksa kembali email dan nomor HP Anda."
+            : "Registration conflict detected. Please sign in or review your email and phone number.";
+        }
       }
 
       setSubmitError(
@@ -337,7 +469,7 @@ export default function SellerCreateAccountPage() {
               )}
             </span>
             <span>
-              <strong>TP <b>Preneurs</b></strong>
+              <strong>{brandDisplayName}</strong>
               <small>Seller Workspace</small>
             </span>
           </div>
@@ -405,90 +537,130 @@ export default function SellerCreateAccountPage() {
               <p>{t("signup.Join TP Preneurs and start growing your business today.")}</p>
             </header>
 
-            <form className="seller-create-form" onSubmit={handleSubmit} noValidate>
-              <div className="seller-create-field">
-                <label htmlFor="seller-create-name">{t("signup.Full Name")}</label>
-                <div className={`seller-create-input ${fieldErrors.fullName ? "has-error" : ""}`}>
-                  <UserRound size={18} aria-hidden="true" />
-                  <input id="seller-create-name" value={fullName} onChange={(event) => { setFullName(event.target.value); clearFieldError("fullName"); }} type="text" autoComplete="name" placeholder={t("signup.Enter your full name")} aria-invalid={Boolean(fieldErrors.fullName)} aria-describedby={fieldErrors.fullName ? "seller-create-name-error" : undefined} />
-                </div>
-                {fieldErrors.fullName ? <p id="seller-create-name-error" className="seller-create-field__error">{fieldErrors.fullName}</p> : null}
-              </div>
-
-              <div className="seller-create-field">
-                <label htmlFor="seller-create-email">{t("signup.Email Address")}</label>
-                <div className={`seller-create-input ${fieldErrors.email ? "has-error" : ""}`}>
-                  <Mail size={18} aria-hidden="true" />
-                  <input id="seller-create-email" value={email} onChange={(event) => { setEmail(event.target.value); clearFieldError("email"); }} type="email" inputMode="email" autoComplete="email" placeholder={t("signup.Enter your email address")} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? "seller-create-email-error" : undefined} />
-                </div>
-                {fieldErrors.email ? <p id="seller-create-email-error" className="seller-create-field__error">{fieldErrors.email}</p> : null}
-              </div>
-
-              <div className="seller-create-field">
-                <label htmlFor="seller-create-phone">{t("signup.WhatsApp / Phone number")}</label>
-                <div className="seller-create-phone-row">
-                  <div className="seller-create-fixed-code" aria-label="Country calling code">
-                    <svg aria-hidden="true" className="seller-create-fixed-flag" viewBox="0 0 3 2" width="18" height="13" style={{ borderRadius: '1.5px', border: '1px solid rgba(128, 128, 128, 0.15)', display: 'block', overflow: 'hidden' }}>
-                      <rect width="3" height="1" fill="#ed2939" />
-                      <rect y="1" width="3" height="1" fill="#ffffff" />
-                    </svg>
-                    <span className="seller-create-fixed-num">+62</span>
+            {hasActiveSellerSession ? (
+              <ActivePortalSessionCard
+                portalLabel="Seller"
+                user={user}
+                isIndo={isIndo}
+                continueLabel={isIndo ? "Lanjutkan ke Seller Center" : "Continue to Seller Center"}
+                onContinue={handleContinueSellerSession}
+                onSwitchAccount={handleSwitchSellerAccount}
+                switching={isSwitchingAccount}
+                otherPortalNote={
+                  isIndo
+                    ? "Anda sedang masuk dengan akun Seller ini. Untuk mendaftarkan akun Seller baru, keluar terlebih dahulu — sesi Pembeli/Admin di tab lain tetap aman."
+                    : "You are currently signed in to this Seller account. Sign out here first to register a new Seller account — your Buyer/Admin tabs stay untouched."
+                }
+              />
+            ) : (
+              <form className="seller-create-form" onSubmit={handleSubmit} noValidate>
+                <div className="seller-create-field">
+                  <label htmlFor="seller-create-name">{t("signup.Full Name")}</label>
+                  <div className={`seller-create-input ${fieldErrors.fullName ? "has-error" : ""}`}>
+                    <UserRound size={18} aria-hidden="true" />
+                    <input id="seller-create-name" value={fullName} onChange={(event) => { setFullName(event.target.value); clearFieldError("fullName"); }} type="text" autoComplete="name" placeholder={t("signup.Enter your full name")} aria-invalid={Boolean(fieldErrors.fullName)} aria-describedby={fieldErrors.fullName ? "seller-create-name-error" : undefined} />
                   </div>
-                  <div className={`seller-create-input ${fieldErrors.phone ? "has-error" : ""}`}>
-                    <Phone size={18} aria-hidden="true" />
-                    <input id="seller-create-phone" value={phone} onChange={(event) => { setPhone(event.target.value); clearFieldError("phone"); }} type="tel" inputMode="tel" autoComplete="tel-national" placeholder={t("signup.Enter your phone number")} aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "seller-create-phone-error" : undefined} />
+                  {fieldErrors.fullName ? <p id="seller-create-name-error" className="seller-create-field__error">{fieldErrors.fullName}</p> : null}
+                </div>
+
+                <div className="seller-create-field">
+                  <label htmlFor="seller-create-email">{t("signup.Email Address")}</label>
+                  <div className={`seller-create-input ${fieldErrors.email ? "has-error" : ""}`}>
+                    <Mail size={18} aria-hidden="true" />
+                    <input id="seller-create-email" value={email} onChange={(event) => { setEmail(event.target.value); clearFieldError("email"); }} type="email" inputMode="email" autoComplete="email" placeholder={t("signup.Enter your email address")} aria-invalid={Boolean(fieldErrors.email)} aria-describedby={fieldErrors.email ? "seller-create-email-error" : undefined} />
                   </div>
+                  {fieldErrors.email ? <p id="seller-create-email-error" className="seller-create-field__error">{fieldErrors.email}</p> : null}
                 </div>
-                {fieldErrors.phone ? <p id="seller-create-phone-error" className="seller-create-field__error">{fieldErrors.phone}</p> : null}
-              </div>
 
-              <div className="seller-create-field">
-                <label htmlFor="seller-create-password">{t("signup.Password")}</label>
-                <div className={`seller-create-input ${fieldErrors.password ? "has-error" : ""}`}>
-                  <LockKeyhole size={18} aria-hidden="true" />
-                  <input id="seller-create-password" value={password} onChange={(event) => { setPassword(event.target.value); clearFieldError("password"); }} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder={t("signup.Create a strong password")} aria-invalid={Boolean(fieldErrors.password)} aria-describedby="seller-create-password-rules" />
-                  <button type="button" className="seller-create-password-toggle" onClick={() => setShowPassword((current) => !current)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                <div className="seller-create-field">
+                  <label htmlFor="seller-create-phone">{t("signup.WhatsApp / Phone number")}</label>
+                  <div className="seller-create-phone-row">
+                    <div className="seller-create-fixed-code" aria-label={isIndo ? "Kode negara Indonesia" : "Country calling code"}>
+                      <svg aria-hidden="true" className="seller-create-fixed-flag" viewBox="0 0 3 2" width="18" height="13" style={{ borderRadius: '1.5px', border: '1px solid rgba(128, 128, 128, 0.15)', display: 'block', overflow: 'hidden' }}>
+                        <rect width="3" height="1" fill="#ed2939" />
+                        <rect y="1" width="3" height="1" fill="#ffffff" />
+                      </svg>
+                      <span className="seller-create-fixed-num">+62</span>
+                    </div>
+                    <div className={`seller-create-input ${fieldErrors.phone ? "has-error" : ""}`}>
+                      <Phone size={18} aria-hidden="true" />
+                      <input id="seller-create-phone" value={phone} onChange={(event) => handlePhoneChange(event.target.value)} type="tel" inputMode="tel" autoComplete="tel-national" placeholder={t("signup.Enter your phone number")} aria-invalid={Boolean(fieldErrors.phone)} aria-describedby={fieldErrors.phone ? "seller-create-phone-error" : undefined} />
+                    </div>
+                  </div>
+                  {fieldErrors.phone ? <p id="seller-create-phone-error" className="seller-create-field__error">{fieldErrors.phone}</p> : null}
                 </div>
-                {fieldErrors.password ? <p className="seller-create-field__error">{fieldErrors.password}</p> : null}
-              </div>
 
-              <div className="seller-create-field">
-                <label htmlFor="seller-create-password-confirm">{t("signup.Confirm Password")}</label>
-                <div className={`seller-create-input ${fieldErrors.confirmPassword ? "has-error" : ""}`}>
-                  <LockKeyhole size={18} aria-hidden="true" />
-                  <input id="seller-create-password-confirm" value={confirmPassword} onChange={(event) => { setConfirmPassword(event.target.value); clearFieldError("confirmPassword"); }} type={showConfirmPassword ? "text" : "password"} autoComplete="new-password" placeholder={t("signup.Confirm your password")} aria-invalid={Boolean(fieldErrors.confirmPassword)} aria-describedby={fieldErrors.confirmPassword ? "seller-create-confirm-error" : undefined} />
-                  <button type="button" className="seller-create-password-toggle" onClick={() => setShowConfirmPassword((current) => !current)} aria-label={showConfirmPassword ? "Hide confirmed password" : "Show confirmed password"} aria-pressed={showConfirmPassword}>{showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                <div className="seller-create-field">
+                  <label htmlFor="seller-create-password">{t("signup.Password")}</label>
+                  <div className={`seller-create-input ${fieldErrors.password ? "has-error" : ""}`}>
+                    <LockKeyhole size={18} aria-hidden="true" />
+                    <input id="seller-create-password" value={password} onChange={(event) => { setPassword(event.target.value); clearFieldError("password"); }} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder={t("signup.Create a strong password")} aria-invalid={Boolean(fieldErrors.password)} aria-describedby="seller-create-password-rules" />
+                    <button type="button" className="seller-create-password-toggle" onClick={() => setShowPassword((current) => !current)} aria-label={showPassword ? (isIndo ? "Sembunyikan kata sandi" : "Hide password") : (isIndo ? "Tampilkan kata sandi" : "Show password")} aria-pressed={showPassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                  </div>
+                  {fieldErrors.password ? <p className="seller-create-field__error">{fieldErrors.password}</p> : null}
                 </div>
-                {fieldErrors.confirmPassword ? <p id="seller-create-confirm-error" className="seller-create-field__error">{fieldErrors.confirmPassword}</p> : null}
-              </div>
 
-              <div className="seller-create-rules" id="seller-create-password-rules">
-                {passwordRules.map((rule) => <span className={rule.met ? "is-met" : ""} key={rule.label}><CheckCircle2 size={15} aria-hidden="true" />{rule.label}</span>)}
-              </div>
-
-              <div>
-                <label className="seller-create-agreement">
-                  <input type="checkbox" checked={agree} onChange={(event) => { setAgree(event.target.checked); clearFieldError("agree"); }} aria-invalid={Boolean(fieldErrors.agree)} aria-describedby={fieldErrors.agree ? "seller-create-agree-error" : undefined} />
-                  <span className="seller-create-checkbox" aria-hidden="true"><Check size={13} strokeWidth={3} /></span>
-                  <span>{t("signup.I agree to the")} <Link to="/terms-and-conditions">{t("signup.Terms of Service")}</Link> {t("signup.and")} <Link to="/privacy-policy">{t("signup.Privacy Policy")}</Link>.</span>
-                </label>
-                {fieldErrors.agree ? <p id="seller-create-agree-error" className="seller-create-field__error">{fieldErrors.agree}</p> : null}
-              </div>
-
-              {submitError ? <div className="seller-create-alert seller-create-alert--error" role="alert"><ShieldCheck size={18} aria-hidden="true" /><span>{submitError}</span></div> : null}
-              {successMessage ? (
-                <div className="seller-create-alert seller-create-alert--success" role="status">
-                  <CheckCircle2 size={19} aria-hidden="true" />
-                  <span>{successMessage}</span>
-                  {pendingVerification ? <button type="button" onClick={continueToVerification}>{t("signup.Continue to email verification")} <ArrowRight size={15} /></button> : null}
+                <div className="seller-create-field">
+                  <label htmlFor="seller-create-password-confirm">{t("signup.Confirm Password")}</label>
+                  <div className={`seller-create-input ${fieldErrors.confirmPassword ? "has-error" : ""}`}>
+                    <LockKeyhole size={18} aria-hidden="true" />
+                    <input id="seller-create-password-confirm" value={confirmPassword} onChange={(event) => { setConfirmPassword(event.target.value); clearFieldError("confirmPassword"); }} type={showConfirmPassword ? "text" : "password"} autoComplete="new-password" placeholder={t("signup.Confirm your password")} aria-invalid={Boolean(fieldErrors.confirmPassword)} aria-describedby={fieldErrors.confirmPassword ? "seller-create-confirm-error" : undefined} />
+                    <button type="button" className="seller-create-password-toggle" onClick={() => setShowConfirmPassword((current) => !current)} aria-label={showConfirmPassword ? (isIndo ? "Sembunyikan konfirmasi sandi" : "Hide confirmed password") : (isIndo ? "Tampilkan konfirmasi sandi" : "Show confirmed password")} aria-pressed={showConfirmPassword}>{showConfirmPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                  </div>
+                  {fieldErrors.confirmPassword ? <p id="seller-create-confirm-error" className="seller-create-field__error">{fieldErrors.confirmPassword}</p> : null}
                 </div>
-              ) : null}
 
-              <button className="seller-create-submit" type="submit" disabled={isSubmitting}>
-                <UserRound size={19} aria-hidden="true" />
-                {isSubmitting ? t("signup.Creating Account...") : t("signup.Create Account")}
-              </button>
-            </form>
+                <div className="seller-create-rules" id="seller-create-password-rules">
+                  {passwordRules.map((rule) => <span className={rule.met ? "is-met" : ""} key={rule.label}><CheckCircle2 size={15} aria-hidden="true" />{rule.label}</span>)}
+                </div>
+
+                <div>
+                  <label className="seller-create-agreement">
+                    <input type="checkbox" checked={agree} onChange={(event) => { setAgree(event.target.checked); clearFieldError("agree"); }} aria-invalid={Boolean(fieldErrors.agree)} aria-describedby={fieldErrors.agree ? "seller-create-agree-error" : undefined} />
+                    <span className="seller-create-checkbox" aria-hidden="true"><Check size={13} strokeWidth={3} /></span>
+                    <span>
+                      {t("signup.I agree to the")}{" "}
+                      <a href="/terms-and-conditions" target="_blank" rel="noopener noreferrer">
+                        {t("signup.Terms of Service")}
+                      </a>{" "}
+                      {t("signup.and")}{" "}
+                      <a href="/privacy-policy" target="_blank" rel="noopener noreferrer">
+                        {t("signup.Privacy Policy")}
+                      </a>.
+                    </span>
+                  </label>
+                  {fieldErrors.agree ? <p id="seller-create-agree-error" className="seller-create-field__error">{fieldErrors.agree}</p> : null}
+                </div>
+
+                {submitError ? (
+                  <div className="seller-create-alert seller-create-alert--error" role="alert">
+                    <ShieldCheck size={18} aria-hidden="true" />
+                    <div className="flex flex-col gap-1.5">
+                      <span>{submitError}</span>
+                      {isExistingAccountConflict ? (
+                        <Link to="/seller/login" className="inline-flex items-center gap-1 font-semibold underline">
+                          {isIndo ? "Masuk ke Seller Center Sekarang" : "Sign in to Seller Center"} <ArrowRight size={14} />
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+                {successMessage ? (
+                  <div className="seller-create-alert seller-create-alert--success" role="status">
+                    <CheckCircle2 size={19} aria-hidden="true" />
+                    <span>{successMessage}</span>
+                    {pendingVerification ? <button type="button" onClick={continueToVerification}>{t("signup.Continue to email verification")} <ArrowRight size={15} /></button> : null}
+                  </div>
+                ) : null}
+
+                <button className="seller-create-submit" type="submit" disabled={isSubmitting || cooldownSeconds > 0}>
+                  <UserRound size={19} aria-hidden="true" />
+                  {isSubmitting
+                    ? t("signup.Creating Account...")
+                    : buildCooldownButtonLabel(cooldownSeconds, t("signup.Create Account"))}
+                </button>
+              </form>
+            )}
 
             <div className="seller-create-form-links">
               <p>
@@ -511,7 +683,9 @@ export default function SellerCreateAccountPage() {
         <Link to="/contact-us"><Headphones size={18} aria-hidden="true" /> {t("signup.Contact Support")}</Link>
       </section>
 
-      <footer className="seller-create-footer">© 2026 TP Preneurs. All rights reserved.</footer>
+      <footer className="seller-create-footer">
+        © 2026 {brandDisplayName}. {isIndo ? "Hak cipta dilindungi." : "All rights reserved."}
+      </footer>
     </main>
   );
 }

@@ -30,14 +30,14 @@ const ADMIN_RESET_INVALID_MESSAGE =
 
 const ADMIN_VERIFY_EXPIRY_MS = Number(process.env.ADMIN_VERIFY_EXPIRY_MS || 24 * 60 * 60 * 1000);
 const ADMIN_VERIFY_MIN_SUBMIT_DELAY_MS = Number(
-  process.env.ADMIN_VERIFY_MIN_SUBMIT_DELAY_MS || 4000
+  process.env.ADMIN_VERIFY_MIN_SUBMIT_DELAY_MS || 1500
 );
 const ADMIN_VERIFY_RESEND_COOLDOWN_MS = Number(
   process.env.ADMIN_VERIFY_RESEND_COOLDOWN_MS || 60 * 1000
 );
 const ADMIN_RESET_EXPIRY_MS = Number(process.env.ADMIN_RESET_EXPIRY_MS || 60 * 60 * 1000);
 const ADMIN_RESET_MIN_SUBMIT_DELAY_MS = Number(
-  process.env.ADMIN_RESET_MIN_SUBMIT_DELAY_MS || 3000
+  process.env.ADMIN_RESET_MIN_SUBMIT_DELAY_MS || 1500
 );
 
 type AuthContext = {
@@ -158,7 +158,16 @@ function assertSubmissionGuards(input: { honeypot?: string; startedAt: number },
     });
   }
   const startedAt = Number(input.startedAt || 0);
-  if (!Number.isFinite(startedAt) || Date.now() - startedAt < minDelayMs) {
+  if (!Number.isFinite(startedAt) || startedAt <= 0) {
+    throw new AdminPublicAuthError({
+      status: 400,
+      code: "REQUEST_REJECTED",
+      message: "We could not process this request.",
+    });
+  }
+  const elapsedMs = Date.now() - startedAt;
+  // Allow slight client clock skew (up to 15s ahead) while blocking instant bot submissions
+  if (elapsedMs < -15000 || (elapsedMs >= 0 && elapsedMs < minDelayMs)) {
     throw new AdminPublicAuthError({
       status: 400,
       code: "REQUEST_REJECTED",
@@ -222,8 +231,9 @@ async function sendAdminVerificationEmail(input: {
   const text = [
     `Hi ${input.name || "there"},`,
     "",
-    "Your Admin Workspace account is almost ready.",
-    `Open this link to verify your email and activate the Staff account: ${input.verifyUrl}`,
+    "Your Admin Workspace Staff registration is almost complete.",
+    `Open this link to verify your email address: ${input.verifyUrl}`,
+    "After your email is verified, an Admin Workspace reviewer will approve your Staff account before you can sign in.",
     `This link expires in ${input.expiresInHours} hour(s) and can only be used once.`,
     "",
     "If you did not request this account, you can ignore this email.",
@@ -232,15 +242,16 @@ async function sendAdminVerificationEmail(input: {
   const html = `
     <div style="font-family: Arial, sans-serif; color: #0f172a; line-height: 1.6;">
       <p>Hi ${input.name || "there"},</p>
-      <p>Your Admin Workspace account is almost ready.</p>
+      <p>Your Admin Workspace Staff registration is almost complete.</p>
       <p>
         <a
           href="${input.verifyUrl}"
-          style="display: inline-block; padding: 10px 16px; background: #0f172a; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: 600;"
+          style="display: inline-block; padding: 10px 16px; background: #034c85; color: #ffffff; text-decoration: none; border-radius: 8px; font-weight: 600;"
         >
           Verify email
         </a>
       </p>
+      <p>After your email is verified, an Admin Workspace reviewer will approve your Staff account before you can sign in.</p>
       <p>Or copy this URL into your browser:</p>
       <p style="word-break: break-all;">${input.verifyUrl}</p>
       <p>This link expires in ${input.expiresInHours} hour(s) and can only be used once.</p>
