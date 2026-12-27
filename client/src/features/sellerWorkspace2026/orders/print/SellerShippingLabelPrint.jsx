@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Download, Loader2, Printer, X } from "lucide-react";
 import toast from "react-hot-toast";
 import useStoreBranding from "../../../../hooks/useStoreBranding.js";
-import { getWorkspaceLogoUrl } from "../../../../lib/branding.js";
+import { getCachedClientLogoUrl, getClientLogoUrl } from "../../../../lib/branding.js";
 import {
   buildShippingLabelViewModel,
   downloadSellerShippingLabelPdf,
@@ -34,18 +34,12 @@ function ShippingLabelSheet({ vm, logoSrc, barcodeUrl, qrDataUrl, isIndo }) {
         <div className="slabel-header__left">
           <div className="slabel-brand">
             {logoSrc && !logoFailed ? (
-              <div className="slabel-brand__lockup">
-                <img
-                  src={logoSrc}
-                  alt="TP PRENEURS"
-                  className="slabel-brand__logo"
-                  onError={() => setLogoFailed(true)}
-                />
-                <div className="slabel-brand__wordmark">
-                  <span className="slabel-brand__tp">TP</span>
-                  <span className="slabel-brand__preneurs">PRENEURS</span>
-                </div>
-              </div>
+              <img
+                src={logoSrc}
+                alt="TP PRENEURS"
+                className="slabel-brand__logo"
+                onError={() => setLogoFailed(true)}
+              />
             ) : (
               <div className="slabel-brand__wordmark">
                 <span className="slabel-brand__tp">TP</span>
@@ -167,8 +161,8 @@ function ShippingLabelSheet({ vm, logoSrc, barcodeUrl, qrDataUrl, isIndo }) {
 export function SellerShippingLabelModal({ isOpen, onClose, label, isIndo = true }) {
   const { branding } = useStoreBranding({ enabled: Boolean(isOpen && label) });
   const logoSrc = useMemo(
-    () => getWorkspaceLogoUrl("seller", branding?.sellerLogoUrl || branding?.headerLogoUrl),
-    [branding?.sellerLogoUrl, branding?.headerLogoUrl]
+    () => getClientLogoUrl(branding?.clientLogoUrl || getCachedClientLogoUrl()),
+    [branding?.clientLogoUrl]
   );
   const vm = useMemo(() => buildShippingLabelViewModel(label, isIndo), [label, isIndo]);
   const [barcodeUrl, setBarcodeUrl] = useState("");

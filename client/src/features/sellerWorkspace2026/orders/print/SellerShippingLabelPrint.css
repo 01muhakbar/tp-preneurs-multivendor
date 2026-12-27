@@ -218,10 +218,12 @@
 
 .slabel-brand__logo {
   display: block;
-  max-height: 7.5mm;
-  max-width: 12mm;
+  height: 8.5mm;
+  max-height: 9mm;
+  max-width: 46mm;
   width: auto;
   object-fit: contain;
+  object-position: left center;
 }
 
 .slabel-brand__wordmark {

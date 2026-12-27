@@ -9,7 +9,7 @@ import AccountOrderInvoicePrint, {
 } from "../../account/invoice/AccountOrderInvoicePrint.jsx";
 import { buildAccountOrderInvoiceModel } from "../../account/invoice/accountOrderInvoiceAdapter.js";
 import useStoreBranding from "../../../hooks/useStoreBranding.js";
-import { resolveAssetUrl } from "../../../lib/assetUrl.js";
+import { getCachedClientLogoUrl, getClientLogoUrl } from "../../../lib/branding.js";
 import {
   getSellerSuborderShippingLabel,
   respondSellerSuborderReturn,
@@ -176,11 +176,9 @@ export default function Seller2026LiveSuborderDetailPage() {
           };
         })
       : [];
-    const headerLogo = branding?.headerLogoUrl
-      ? resolveAssetUrl(branding.headerLogoUrl)
-      : branding?.sellerLogoUrl
-        ? resolveAssetUrl(branding.sellerLogoUrl)
-        : "";
+    const headerLogo = getClientLogoUrl(
+      branding?.clientLogoUrl || getCachedClientLogoUrl()
+    );
     const resolvedFulfillmentStatus =
       (typeof orderDetail2026.fulfillmentStatus === "object"
         ? orderDetail2026.fulfillmentStatus?.code

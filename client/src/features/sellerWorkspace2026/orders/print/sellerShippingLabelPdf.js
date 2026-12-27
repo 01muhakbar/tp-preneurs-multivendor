@@ -210,15 +210,15 @@ export async function downloadSellerShippingLabelPdf(label, { logoUrl = "", isIn
       doc.setTextColor(...ORANGE);
       doc.text("PRENEURS", wordX + tpW + 0.8, y + 4.2);
     } else {
-      const maxH = 7.2;
-      const maxW = 34;
+      const maxH = 8.4;
+      const maxW = 44;
       let drawW = maxH * ratio;
       let drawH = maxH;
       if (drawW > maxW) {
         drawW = maxW;
         drawH = drawW / ratio;
       }
-      doc.addImage(logoAsset.dataUrl, "PNG", margin, y - 0.5, drawW, drawH);
+      doc.addImage(logoAsset.dataUrl, "PNG", margin, y - 0.6, drawW, drawH);
     }
   } else {
     doc.setFont("helvetica", "bold");

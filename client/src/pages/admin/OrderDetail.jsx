@@ -17,7 +17,7 @@ import AdminOrderAuditReportModal from "../../components/admin/orders/AdminOrder
 import { buildAdminOrderAuditReportModel } from "../../components/admin/orders/adminOrderAuditReportPdf.js";
 import { SellerShippingLabelModal } from "../../features/sellerWorkspace2026/orders/print/SellerShippingLabelPrint.jsx";
 import useStoreBranding from "../../hooks/useStoreBranding.js";
-import { resolveAssetUrl } from "../../lib/assetUrl.js";
+import { getCachedClientLogoUrl, getClientLogoUrl } from "../../lib/branding.js";
 
 const formatCompactOrderNumber = (invoiceNo, orderId, createdAt) => {
   const raw = String(invoiceNo || "").trim();
@@ -104,11 +104,10 @@ export default function OrderDetail() {
   // Always load branding once order is ready so Ctrl+P direct print also includes the dynamic logo
   const { branding } = useStoreBranding({ enabled: Boolean(order) });
 
-  const resolvedBrandLogoUrl = useMemo(() => {
-    if (branding?.headerLogoUrl) return resolveAssetUrl(branding.headerLogoUrl);
-    if (branding?.adminLogoUrl) return resolveAssetUrl(branding.adminLogoUrl);
-    return "";
-  }, [branding]);
+  const resolvedBrandLogoUrl = useMemo(
+    () => getClientLogoUrl(branding?.clientLogoUrl || getCachedClientLogoUrl()),
+    [branding?.clientLogoUrl]
+  );
 
   const adminInvoiceData = useMemo(() => {
     if (!order) return null;

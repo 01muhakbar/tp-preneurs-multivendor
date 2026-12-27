@@ -16,7 +16,7 @@ import AccountOrderInvoicePrint, {
 } from "../account/invoice/AccountOrderInvoicePrint.jsx";
 import { buildAccountOrderInvoiceModel } from "../account/invoice/accountOrderInvoiceAdapter.js";
 import useStoreBranding from "../../hooks/useStoreBranding.js";
-import { resolveAssetUrl } from "../../lib/assetUrl.js";
+import { getCachedClientLogoUrl, getClientLogoUrl } from "../../lib/branding.js";
 import { prevData } from "../../lib/rq.ts";
 import useAdminLocale from "../../hooks/useAdminLocale.js";
 import {
@@ -651,11 +651,9 @@ export default function Orders() {
 
   const activeInvoiceData = useMemo(() => {
     if (!invoicePreviewOrder) return null;
-    const headerLogo = branding?.headerLogoUrl
-      ? resolveAssetUrl(branding.headerLogoUrl)
-      : branding?.adminLogoUrl
-        ? resolveAssetUrl(branding.adminLogoUrl)
-        : "";
+    const headerLogo = getClientLogoUrl(
+      branding?.clientLogoUrl || getCachedClientLogoUrl()
+    );
     return buildAccountOrderInvoiceModel({
       order: invoicePreviewOrder,
       isIndo: isId,
