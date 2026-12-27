@@ -7,8 +7,10 @@ import {
   Box,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   Eye,
   FileClock,
@@ -20,9 +22,11 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { exportSellerProducts } from "../../../api/sellerProducts.ts";
 import { resolveAssetUrl } from "../../../lib/assetUrl.js";
@@ -325,6 +329,11 @@ function SellerProductThumbnail({ product }) {
   }, [product]);
 
   const [index, setIndex] = useState(0);
+  const candidatesKey = candidates.join("|");
+
+  useEffect(() => {
+    setIndex(0);
+  }, [product?.id, candidatesKey]);
 
   if (candidates.length === 0 || index >= candidates.length) {
     return (
@@ -405,17 +414,28 @@ export default function Seller2026LiveProductsPage() {
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState(null);
   const [activeMenuId, setActiveMenuId] = useState(null);
+  const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importFile, setImportFile] = useState(null);
+  const [importResult, setImportResult] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const data = productsQuery.data;
 
   useEffect(() => {
-    if (!activeMenuId) return;
-    const handleDocumentClick = () => setActiveMenuId(null);
+    setSelected([]);
+  }, [query.page, query.search, query.status, query.category, query.stock, query.productType, query.limit]);
+
+  useEffect(() => {
+    if (!activeMenuId && !bulkMenuOpen) return;
+    const handleDocumentClick = () => {
+      setActiveMenuId(null);
+      setBulkMenuOpen(false);
+    };
     window.addEventListener("click", handleDocumentClick);
     return () => window.removeEventListener("click", handleDocumentClick);
-  }, [activeMenuId]);
+  }, [activeMenuId, bulkMenuOpen]);
 
   const updateQuery = (updates) => {
     const next = new URLSearchParams(searchParams);
@@ -430,22 +450,14 @@ export default function Seller2026LiveProductsPage() {
     setSearchParams(next);
   };
 
-  const visibleProducts = useMemo(() => {
-    let list = data.products;
-    if (query.stock !== "all") {
-      list = list.filter((product) => inventoryStateKey(product.stock) === query.stock);
-    }
-    if (query.productType !== "all") {
-      list = list.filter((product) => (product.productType || "physical") === query.productType);
-    }
-    return list;
-  }, [data.products, query.stock, query.productType]);
+  const visibleProducts = data.products;
 
   const toggleAll = (checked) => setSelected(checked ? visibleProducts.map((item) => item.id) : []);
 
   const handleExport = async () => {
     if (!storeId) return;
     setExporting(true);
+    setNotice(null);
     try {
       const result = await exportSellerProducts(storeId, {
         ids: selected.map(Number).filter(Boolean),
@@ -457,8 +469,134 @@ export default function Seller2026LiveProductsPage() {
       anchor.download = result.filename;
       anchor.click();
       URL.revokeObjectURL(url);
+      setNotice({
+        type: "success",
+        text: isId ? "Daftar produk berhasil diekspor (CSV)." : "Products exported successfully (CSV).",
+      });
+    } catch (error) {
+      setNotice({
+        type: "error",
+        text: toErrorMessage(error, isId ? "Gagal mengekspor produk." : "Failed to export products."),
+      });
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleBulkSubmit = async (action) => {
+    const numericIds = selected.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+    if (!numericIds.length) return;
+    setBulkMenuOpen(false);
+    setNotice(null);
+    try {
+      const res = await productsQuery.bulkSubmitForReview({ action, ids: numericIds });
+      const ok = Number(res?.summary?.successCount || 0);
+      const fail = Number(res?.summary?.failureCount || 0);
+      setSelected([]);
+      if (ok > 0 && fail === 0) {
+        setNotice({
+          type: "success",
+          text: isId
+            ? `${ok} produk berhasil diajukan untuk tinjauan Admin.`
+            : `${ok} product(s) submitted for Admin review.`,
+        });
+      } else if (ok > 0 && fail > 0) {
+        setNotice({
+          type: "warning",
+          text: isId
+            ? `${ok} produk berhasil diajukan, ${fail} produk dilewati (bukan status draf/revisi yang memenuhi syarat).`
+            : `${ok} submitted, ${fail} skipped (not eligible for this review action).`,
+        });
+      } else {
+        const firstReason = res?.results?.find((entry) => entry?.message)?.message;
+        setNotice({
+          type: "error",
+          text:
+            firstReason ||
+            (isId
+              ? "Tidak ada produk terpilih yang memenuhi syarat untuk diajukan tinjauan."
+              : "None of the selected products are eligible for review submission."),
+        });
+      }
+    } catch (error) {
+      setNotice({
+        type: "error",
+        text: toErrorMessage(error, isId ? "Gagal memproses aksi massal." : "Bulk action failed."),
+      });
+    }
+  };
+
+  const handleDuplicate = async (product) => {
+    setActiveMenuId(null);
+    setNotice(null);
+    try {
+      await productsQuery.duplicateProduct(product.id);
+      setNotice({
+        type: "success",
+        text: isId
+          ? `Produk "${product.name}" berhasil diduplikasi sebagai draf baru.`
+          : `Product "${product.name}" duplicated as a new draft.`,
+      });
+    } catch (error) {
+      setNotice({
+        type: "error",
+        text: toErrorMessage(error, isId ? "Gagal menduplikasi produk." : "Failed to duplicate product."),
+      });
+    }
+  };
+
+  const handleQuickSubmitReview = async (product) => {
+    setActiveMenuId(null);
+    setNotice(null);
+    try {
+      await productsQuery.submitProductForReview(product.id);
+      setNotice({
+        type: "success",
+        text: isId
+          ? `Produk "${product.name}" berhasil diajukan untuk tinjauan Admin.`
+          : `Product "${product.name}" submitted for Admin review.`,
+      });
+    } catch (error) {
+      setNotice({
+        type: "error",
+        text: toErrorMessage(error, isId ? "Gagal mengajukan tinjauan produk." : "Failed to submit product for review."),
+      });
+    }
+  };
+
+  const handleDownloadCsvTemplate = () => {
+    const csvContent = [
+      "name,sku,price,salePrice,stock,description,tags",
+      '"Contoh Produk Kampus","SKU-001",25000,20000,15,"Deskripsi singkat produk","kampus,unggulan"',
+    ].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "tp-preneurs-import-template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRunImport = async () => {
+    if (!importFile) return;
+    setNotice(null);
+    try {
+      const result = await productsQuery.importProducts(importFile);
+      setImportResult(result);
+      if (result.created > 0) {
+        setNotice({
+          type: result.failed > 0 ? "warning" : "success",
+          text: isId
+            ? `Impor selesai: ${result.created} produk dibuat sebagai draf${result.failed ? `, ${result.failed} baris gagal` : ""}.`
+            : `Import finished: ${result.created} draft(s) created${result.failed ? `, ${result.failed} row(s) failed` : ""}.`,
+        });
+      }
+    } catch (error) {
+      setNotice({
+        type: "error",
+        text: toErrorMessage(error, isId ? "Gagal mengimpor file CSV." : "Failed to import CSV file."),
+      });
     }
   };
 
@@ -555,17 +693,70 @@ export default function Seller2026LiveProductsPage() {
             <Download size={16} />
             {exporting ? t.exporting : t.export}
           </button>
-          <button disabled title={t.importDisabled}>
-            <Upload size={16} />
-            {t.import}
-          </button>
-          <button
-            disabled={!selected.length}
-            title={selected.length ? (isId ? "Aksi massal tersedia" : "Bulk actions available") : t.bulkDisabled}
-          >
-            <Archive size={16} />
-            {t.bulkActions}
-          </button>
+          {data.permissions.canCreate ? (
+            <button
+              type="button"
+              onClick={() => {
+                setImportFile(null);
+                setImportResult(null);
+                setImportModalOpen(true);
+              }}
+              title={isId ? "Impor produk massal dari file CSV" : "Import products from CSV"}
+            >
+              <Upload size={16} />
+              {t.import}
+            </button>
+          ) : null}
+          <div style={{ position: "relative" }}>
+            <button
+              type="button"
+              disabled={!selected.length || productsQuery.isBulkSubmitting}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (selected.length) setBulkMenuOpen((prev) => !prev);
+              }}
+              title={selected.length ? (isId ? "Pilih aksi massal" : "Choose bulk action") : t.bulkDisabled}
+            >
+              <Archive size={16} />
+              {productsQuery.isBulkSubmitting
+                ? (isId ? "Memproses..." : "Processing...")
+                : `${t.bulkActions}${selected.length ? ` (${selected.length})` : ""}`}
+              <ChevronDown size={14} />
+            </button>
+            {bulkMenuOpen && selected.length > 0 ? (
+              <div
+                className="seller2026-product-dropdown-menu"
+                style={{ right: 0, top: "calc(100% + 6px)", minWidth: "220px", zIndex: 40 }}
+                onClick={(event) => event.stopPropagation()}
+              >
+                {data.permissions.canSubmit ? (
+                  <>
+                    <button type="button" onClick={() => handleBulkSubmit("submit_review")}>
+                      <Send size={14} />
+                      {isId ? "Ajukan Review Massal" : "Submit Drafts for Review"}
+                    </button>
+                    <button type="button" onClick={() => handleBulkSubmit("resubmit_review")}>
+                      <RefreshCw size={14} />
+                      {isId ? "Ajukan Ulang Revisi" : "Resubmit Revisions"}
+                    </button>
+                  </>
+                ) : null}
+                {data.permissions.canDelete ? (
+                  <button
+                    type="button"
+                    className="is-delete"
+                    onClick={() => {
+                      setBulkMenuOpen(false);
+                      setDeleteTarget({ ids: selected, count: selected.length });
+                    }}
+                  >
+                    <Trash2 size={14} />
+                    {isId ? `Hapus (${selected.length}) Terpilih` : `Delete (${selected.length}) Selected`}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
           <button
             className="is-danger"
             disabled={!selected.length || !data.permissions.canDelete || isDeleting}
@@ -635,7 +826,7 @@ export default function Seller2026LiveProductsPage() {
           </div>
           {isStoreInactive ? (
             <Link
-              to={workspaceRoutes.storeProfile ? workspaceRoutes.storeProfile() : `/seller/stores/${sellerContext?.storeSlug || "sweet-flower"}/store-profile`}
+              to={workspaceRoutes.storeProfile ? workspaceRoutes.storeProfile() : `/seller/stores/${sellerContext?.store?.slug || ""}/store-profile`}
               style={{
                 background: "#034c85",
                 color: "#ffffff",
@@ -650,21 +841,23 @@ export default function Seller2026LiveProductsPage() {
               {t.viewStoreProfile}
             </Link>
           ) : (
-            <Link
-              to={workspaceRoutes.catalog ? workspaceRoutes.catalog() : `/seller/stores/${sellerContext?.storeSlug || "sweet-flower"}/catalog/products`}
+            <button
+              type="button"
+              onClick={() => updateQuery({ status: "review_queue", page: 1 })}
               style={{
                 background: "#034c85",
                 color: "#ffffff",
                 padding: "6px 14px",
                 borderRadius: "8px",
                 fontWeight: 650,
-                textDecoration: "none",
+                border: "none",
+                cursor: "pointer",
                 fontSize: "12.5px",
                 whiteSpace: "nowrap",
               }}
             >
-              {t.catalogStatus}
-            </Link>
+              {isId ? "Lihat Antrean Tinjauan" : "View Review Queue"}
+            </button>
           )}
         </div>
       ) : null}
@@ -752,6 +945,34 @@ export default function Seller2026LiveProductsPage() {
                 return (
                   <article className="seller2026-product-card" key={product.id}>
                     <div className="seller2026-product-card__thumb-wrap">
+                      <label
+                        style={{
+                          position: "absolute",
+                          top: "10px",
+                          left: "10px",
+                          zIndex: 3,
+                          background: "rgba(15, 23, 42, 0.72)",
+                          borderRadius: "6px",
+                          padding: "4px",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          cursor: "pointer",
+                        }}
+                        title={isId ? "Pilih produk" : "Select product"}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selected.includes(product.id)}
+                          aria-label={isId ? `Pilih ${product.name}` : `Select ${product.name}`}
+                          onChange={(event) =>
+                            setSelected((prev) =>
+                              event.target.checked
+                                ? [...new Set([...prev, product.id])]
+                                : prev.filter((id) => id !== product.id)
+                            )
+                          }
+                        />
+                      </label>
                       <SellerProductThumbnail product={product} />
                       <div className="seller2026-product-card__badges">
                         <Pill>{lifecycleLabel(product.status, isId)}</Pill>
@@ -847,6 +1068,30 @@ export default function Seller2026LiveProductsPage() {
                           >
                             <Pencil size={14} />
                           </Link>
+                        ) : null}
+                        {data.permissions.canCreate ? (
+                          <button
+                            type="button"
+                            className="seller2026-icon-button"
+                            disabled={productsQuery.isDuplicating}
+                            onClick={() => handleDuplicate(product)}
+                            title={isId ? "Duplikasi Produk" : "Duplicate Product"}
+                            aria-label={isId ? `Duplikasi ${product.name}` : `Duplicate ${product.name}`}
+                          >
+                            <Copy size={14} />
+                          </button>
+                        ) : null}
+                        {data.permissions.canDelete ? (
+                          <button
+                            type="button"
+                            className="seller2026-icon-button"
+                            style={{ color: "#ef4444" }}
+                            onClick={() => setDeleteTarget({ id: product.id, name: product.name })}
+                            title={t.deleteProduct}
+                            aria-label={isId ? `Hapus ${product.name}` : `Delete ${product.name}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
                         ) : null}
                       </div>
                     </footer>
@@ -1049,6 +1294,34 @@ export default function Seller2026LiveProductsPage() {
                                   {t.editProduct}
                                 </Link>
                               ) : null}
+                              {data.permissions.canSubmit &&
+                              product.status === "draft" &&
+                              product.submissionStatus !== "submitted" ? (
+                                <button
+                                  type="button"
+                                  disabled={productsQuery.isSubmittingReview}
+                                  onClick={() => handleQuickSubmitReview(product)}
+                                >
+                                  <Send size={14} />
+                                  {product.submissionStatus === "needs_revision"
+                                    ? isId
+                                      ? "Ajukan Ulang Revisi"
+                                      : "Resubmit Review"
+                                    : isId
+                                      ? "Ajukan Tinjauan"
+                                      : "Submit for Review"}
+                                </button>
+                              ) : null}
+                              {data.permissions.canCreate ? (
+                                <button
+                                  type="button"
+                                  disabled={productsQuery.isDuplicating}
+                                  onClick={() => handleDuplicate(product)}
+                                >
+                                  <Copy size={14} />
+                                  {isId ? "Duplikasi Produk" : "Duplicate Product"}
+                                </button>
+                              ) : null}
                               {data.permissions.canDelete ? (
                                 <button
                                   type="button"
@@ -1123,6 +1396,129 @@ export default function Seller2026LiveProductsPage() {
           </footer>
         ) : null}
       </section>
+
+      {/* Import CSV Modal */}
+      {importModalOpen ? (
+        <div
+          className="seller2026-confirm-overlay"
+          onClick={() => !productsQuery.isImporting && setImportModalOpen(false)}
+        >
+          <div
+            className="seller2026-confirm-dialog"
+            style={{ maxWidth: "520px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="seller2026-confirm-dialog__header"
+              style={{ justifyContent: "space-between" }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <Upload size={20} />
+                <h3>{isId ? "Impor Produk Massal (CSV)" : "Bulk Import Products (CSV)"}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                disabled={productsQuery.isImporting}
+                style={{ background: "transparent", border: "none", color: "inherit", cursor: "pointer" }}
+                aria-label={t.cancel}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="seller2026-confirm-dialog__body" style={{ display: "grid", gap: "12px" }}>
+              <p style={{ margin: 0 }}>
+                {isId
+                  ? "Unggah file CSV berisi daftar produk. Semua produk yang diimpor akan disimpan sebagai Draf agar dapat dilengkapi dan diajukan untuk tinjauan."
+                  : "Upload a CSV file containing products. Imported rows are saved as Drafts so you can review and submit them."}
+              </p>
+              <button
+                type="button"
+                onClick={handleDownloadCsvTemplate}
+                style={{
+                  justifySelf: "start",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  padding: "6px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid var(--prod-border)",
+                  background: "transparent",
+                  color: "var(--prod-text)",
+                  fontSize: "12.5px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                <Download size={14} />
+                {isId ? "Unduh Contoh Template CSV" : "Download Sample CSV Template"}
+              </button>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(event) => {
+                  setImportFile(event.target.files?.[0] || null);
+                  setImportResult(null);
+                }}
+              />
+              {importResult ? (
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: "8px",
+                    background: "rgba(3, 76, 133, 0.08)",
+                    fontSize: "12.5px",
+                  }}
+                >
+                  <div>
+                    <strong>
+                      {isId
+                        ? `Total: ${importResult.totalRows} • Berhasil: ${importResult.created} • Gagal: ${importResult.failed}`
+                        : `Total: ${importResult.totalRows} • Created: ${importResult.created} • Failed: ${importResult.failed}`}
+                    </strong>
+                  </div>
+                  {Array.isArray(importResult.errors) && importResult.errors.length > 0 ? (
+                    <ul style={{ margin: "6px 0 0 16px", padding: 0 }}>
+                      {importResult.errors.slice(0, 5).map((err, idx) => (
+                        <li key={idx}>
+                          {isId ? `Baris ${err.row}:` : `Row ${err.row}:`} {err.message}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            <div className="seller2026-confirm-dialog__footer">
+              <button
+                type="button"
+                disabled={productsQuery.isImporting}
+                onClick={() => setImportModalOpen(false)}
+              >
+                {isId ? "Tutup" : "Close"}
+              </button>
+              <button
+                type="button"
+                disabled={!importFile || productsQuery.isImporting}
+                onClick={handleRunImport}
+                style={{
+                  background: "#034c85",
+                  color: "#ffffff",
+                  borderColor: "#034c85",
+                }}
+              >
+                {productsQuery.isImporting
+                  ? isId
+                    ? "Mengimpor..."
+                    : "Importing..."
+                  : isId
+                    ? "Mulai Impor"
+                    : "Start Import"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Delete Confirmation Modal */}
       {deleteTarget ? (

@@ -321,7 +321,7 @@ export default function StoreShopPage2026() {
 
   const buyCardNow = async (card) => {
     const added = await addCardToCart(card);
-    if (added) navigate("/cart");
+    if (added) navigate("/checkout");
   };
 
   const toggleWishlist = (card) => {

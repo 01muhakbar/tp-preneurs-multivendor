@@ -12,6 +12,7 @@ import {
   OrderItem,
   Payment,
   Product,
+  ProductCategory,
   ProductReview,
   Shipment,
   Store,
@@ -1257,6 +1258,14 @@ const toProductListItem = (product: any) => {
     weight: toNumber(plain?.weight),
     condition: plain?.condition ?? null,
     variations: plain?.variations ?? null,
+    hasVariants: Boolean(
+      plain?.variations &&
+        ((Array.isArray(plain.variations) && plain.variations.length > 0) ||
+          (typeof plain.variations === "object" &&
+            (Boolean(plain.variations.hasVariants) ||
+              (Array.isArray(plain.variations.variants) &&
+                plain.variations.variants.length > 0))))
+    ),
     tags: plain?.tags ?? null,
     purchaseState,
     status: plain?.status,
@@ -1679,12 +1688,38 @@ router.get(
           attributes: ["id"],
         });
         const categoryIds = [
-          Number(category.id),
-          ...childCategories
-            .map((child: any) => Number(child.id))
-            .filter((id) => Number.isFinite(id) && id > 0),
+          ...new Set([
+            Number(category.id),
+            ...childCategories
+              .map((child: any) => Number(child.id))
+              .filter((id) => Number.isFinite(id) && id > 0),
+          ]),
         ];
-        where.categoryId = { [Op.in]: [...new Set(categoryIds)] };
+        const pivotRows = await ProductCategory.findAll({
+          where: {
+            categoryId: { [Op.in]: categoryIds },
+          } as any,
+          attributes: ["productId"],
+          raw: true,
+        });
+        const pivotProductIds = Array.from(
+          new Set(
+            pivotRows
+              .map((row: any) => Number(row?.productId))
+              .filter((id) => Number.isFinite(id) && id > 0)
+          )
+        );
+        const categoryOrConditions: any[] = [
+          { categoryId: { [Op.in]: categoryIds } },
+          { defaultCategoryId: { [Op.in]: categoryIds } },
+        ];
+        if (pivotProductIds.length > 0) {
+          categoryOrConditions.push({ id: { [Op.in]: pivotProductIds } });
+        }
+        where[Op.and] = [
+          ...(Array.isArray(where[Op.and]) ? where[Op.and] : []),
+          { [Op.or]: categoryOrConditions },
+        ];
       }
 
       if (storeSlug) {

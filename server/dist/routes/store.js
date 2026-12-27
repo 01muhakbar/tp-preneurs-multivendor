@@ -2,7 +2,7 @@ import { Router } from "express";
 import { Op, QueryTypes } from "sequelize";
 import { createOrderSchema, reviewCreateSchema, reviewUpdateSchema, } from "@ecommerce/schemas";
 import { z } from "zod";
-import { Category, Order, OrderItem, Payment, Product, ProductReview, Shipment, Store, Suborder, SuborderItem, TrackingEvent, User, NewsletterSubscriber, OrderPaymentAttempt, StoreShowcase, sequelize, } from "../models/index.js";
+import { Category, Order, OrderItem, Payment, Product, ProductCategory, ProductReview, Shipment, Store, Suborder, SuborderItem, TrackingEvent, User, NewsletterSubscriber, OrderPaymentAttempt, StoreShowcase, sequelize, } from "../models/index.js";
 import { cancelOrderAndRestoreStock, expireOrderIfOverdue, resolveOrderExpiryMinutes, } from "../services/orderCancellation.service.js";
 import { resolveDuitkuConfig, buildDuitkuCreateInvoiceUrl, } from "../services/duitku/duitkuConfig.service.js";
 import { resolveIpaymuConfig } from "../services/ipaymu/ipaymuConfig.service.js";
@@ -1070,6 +1070,12 @@ const toProductListItem = (product) => {
         weight: toNumber(plain?.weight),
         condition: plain?.condition ?? null,
         variations: plain?.variations ?? null,
+        hasVariants: Boolean(plain?.variations &&
+            ((Array.isArray(plain.variations) && plain.variations.length > 0) ||
+                (typeof plain.variations === "object" &&
+                    (Boolean(plain.variations.hasVariants) ||
+                        (Array.isArray(plain.variations.variants) &&
+                            plain.variations.variants.length > 0))))),
         tags: plain?.tags ?? null,
         purchaseState,
         status: plain?.status,
@@ -1429,12 +1435,34 @@ router.get("/products", async (req, res, next) => {
                 attributes: ["id"],
             });
             const categoryIds = [
-                Number(category.id),
-                ...childCategories
-                    .map((child) => Number(child.id))
-                    .filter((id) => Number.isFinite(id) && id > 0),
+                ...new Set([
+                    Number(category.id),
+                    ...childCategories
+                        .map((child) => Number(child.id))
+                        .filter((id) => Number.isFinite(id) && id > 0),
+                ]),
             ];
-            where.categoryId = { [Op.in]: [...new Set(categoryIds)] };
+            const pivotRows = await ProductCategory.findAll({
+                where: {
+                    categoryId: { [Op.in]: categoryIds },
+                },
+                attributes: ["productId"],
+                raw: true,
+            });
+            const pivotProductIds = Array.from(new Set(pivotRows
+                .map((row) => Number(row?.productId))
+                .filter((id) => Number.isFinite(id) && id > 0)));
+            const categoryOrConditions = [
+                { categoryId: { [Op.in]: categoryIds } },
+                { defaultCategoryId: { [Op.in]: categoryIds } },
+            ];
+            if (pivotProductIds.length > 0) {
+                categoryOrConditions.push({ id: { [Op.in]: pivotProductIds } });
+            }
+            where[Op.and] = [
+                ...(Array.isArray(where[Op.and]) ? where[Op.and] : []),
+                { [Op.or]: categoryOrConditions },
+            ];
         }
         if (storeSlug) {
             const store = await Store.findOne({

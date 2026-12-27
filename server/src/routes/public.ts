@@ -10,6 +10,7 @@ import { QueryTypes } from "sequelize";
 import { ensureLanguagesTableAndDefaults } from "./admin.languages.js";
 import { ensureCurrenciesTableAndDefaults } from "./admin.currencies.js";
 import { protect } from "../middleware/authMiddleware.js";
+import { saveMediaAssetToDb } from "../services/mediaAsset.service.js";
 import { buildPublicOperationalStoreInclude } from "../services/sharedContracts/publicStoreIdentity.js";
 import { hasStorefrontSellableInventory } from "../services/productVisibility.js";
 import {
@@ -503,9 +504,9 @@ const upload = multer({
   },
 });
 
-// POST /api/upload (multipart)
-router.post("/upload", (req: Request, res: Response) => {
-  upload.single("file")(req, res, (error: any) => {
+// POST /api/upload (multipart, authenticated & persisted to DB + disk cache)
+router.post("/upload", protect, (req: Request, res: Response) => {
+  upload.single("file")(req, res, async (error: any) => {
     if (error) {
       if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
         return res.status(400).json({
@@ -523,7 +524,25 @@ router.post("/upload", (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: "File is required" });
     }
 
-    // Mirror to candidate folders to guarantee persistence across deployment setups
+    const url = `/uploads/products/${req.file.filename}`;
+    const uploadedByUserId = Number((req as any)?.user?.id || 0) || null;
+
+    try {
+      await saveMediaAssetToDb({
+        storageKey: url,
+        filePath: req.file.path,
+        mimeType: req.file.mimetype,
+        uploadedByUserId,
+      });
+    } catch (dbError) {
+      console.error("[upload] failed to persist media asset to database", dbError);
+      return res.status(500).json({
+        success: false,
+        message: "Failed to persist uploaded file to database.",
+      });
+    }
+
+    // Mirror to candidate folders as best-effort local disk cache
     const mirrorDirs = [
       path.resolve(process.cwd(), "server/public/uploads/products"),
       path.resolve(process.cwd(), "public/uploads/products"),
@@ -541,8 +560,7 @@ router.post("/upload", (req: Request, res: Response) => {
       }
     }
 
-    const url = `/uploads/products/${req.file.filename}`;
-    return res.status(201).json({ success: true, data: { url } });
+    return res.status(201).json({ success: true, data: { url, persisted: true } });
   });
 });
 

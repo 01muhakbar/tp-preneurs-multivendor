@@ -10,6 +10,7 @@ import { QueryTypes } from "sequelize";
 import { ensureLanguagesTableAndDefaults } from "./admin.languages.js";
 import { ensureCurrenciesTableAndDefaults } from "./admin.currencies.js";
 import { protect } from "../middleware/authMiddleware.js";
+import { saveMediaAssetToDb } from "../services/mediaAsset.service.js";
 import { buildPublicOperationalStoreInclude } from "../services/sharedContracts/publicStoreIdentity.js";
 import { clearUserNotifications, getUserNotifications, streamUserNotifications, getUserUnreadNotificationCount, readAllUserNotifications, removeUserNotification, readUserNotification, } from "../controllers/user/userNotificationsController.js";
 import { getUserMe, updateUserMe } from "../controllers/user/userMeController.js";
@@ -417,9 +418,9 @@ const upload = multer({
         cb(null, true);
     },
 });
-// POST /api/upload (multipart)
-router.post("/upload", (req, res) => {
-    upload.single("file")(req, res, (error) => {
+// POST /api/upload (multipart, authenticated & persisted to DB + disk cache)
+router.post("/upload", protect, (req, res) => {
+    upload.single("file")(req, res, async (error) => {
         if (error) {
             if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
                 return res.status(400).json({
@@ -435,7 +436,24 @@ router.post("/upload", (req, res) => {
         if (!req.file) {
             return res.status(400).json({ success: false, message: "File is required" });
         }
-        // Mirror to candidate folders to guarantee persistence across deployment setups
+        const url = `/uploads/products/${req.file.filename}`;
+        const uploadedByUserId = Number(req?.user?.id || 0) || null;
+        try {
+            await saveMediaAssetToDb({
+                storageKey: url,
+                filePath: req.file.path,
+                mimeType: req.file.mimetype,
+                uploadedByUserId,
+            });
+        }
+        catch (dbError) {
+            console.error("[upload] failed to persist media asset to database", dbError);
+            return res.status(500).json({
+                success: false,
+                message: "Failed to persist uploaded file to database.",
+            });
+        }
+        // Mirror to candidate folders as best-effort local disk cache
         const mirrorDirs = [
             path.resolve(process.cwd(), "server/public/uploads/products"),
             path.resolve(process.cwd(), "public/uploads/products"),
@@ -454,8 +472,7 @@ router.post("/upload", (req, res) => {
                 // Ignore mirror error
             }
         }
-        const url = `/uploads/products/${req.file.filename}`;
-        return res.status(201).json({ success: true, data: { url } });
+        return res.status(201).json({ success: true, data: { url, persisted: true } });
     });
 });
 router.post("/newsletter/subscribe", async (req, res) => {

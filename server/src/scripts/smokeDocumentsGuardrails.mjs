@@ -164,8 +164,8 @@ const labelVm = buildShippingLabelViewModel(
   false
 );
 assert.equal(validateShippingLabelForRender(labelVm), true);
-assert.equal(labelVm.courierHeaderLine, "TP LOGISTICS • STANDARD");
-assert.equal(labelVm.routeDistrictLine, "SOMBA OPU • 92114");
+assert.equal(labelVm.courierHeaderLine, "TP LOGISTICS - STANDARD");
+assert.equal(labelVm.routeDistrictLine, "SOMBA OPU - 92114");
 assert.equal(labelVm.showVariantCol, false);
 assert.throws(
   () =>

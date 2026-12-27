@@ -778,8 +778,16 @@ function MediaStep({
   );
 }
 
-function PricingStep({ form, meta, onFormChange, onMetaChange }) {
-  const { t } = useTranslation("admin");
+function PricingStep({ form, meta, workflow = "admin", onFormChange, onMetaChange }) {
+  const { t, i18n } = useTranslation("admin");
+  const isId = String(i18n.language || "").toLowerCase().startsWith("id");
+  const currentStatus = String(form.status || "draft").toLowerCase();
+  const statusDisplayLabel =
+    currentStatus === "active"
+      ? t("productForm.Active")
+      : currentStatus === "inactive"
+        ? t("productForm.Inactive")
+        : t("productForm.Draft");
   return (
     <div className="apf26-grid">
       <section className="apf26-card">
@@ -879,27 +887,48 @@ function PricingStep({ form, meta, onFormChange, onMetaChange }) {
           />
         </div>
         <div className="mt-5">
-          <label className="mb-2 block text-sm font-extrabold">{t("productForm.Status")} <RequiredMark /></label>
-          <div className="apf26-radio-row">
-            {[
-              { value: "active", label: t("productForm.Active") },
-              { value: "draft", label: t("productForm.Draft") },
-              { value: "inactive", label: t("productForm.Inactive") },
-            ].map((option) => (
-              <label key={option.value} className={form.status === option.value ? "is-active" : ""}>
-                <input
-                  type="radio"
-                  name="product-status"
-                  value={option.value}
-                  checked={form.status === option.value}
-                  onChange={() => onFormChange({ status: option.value })}
-                />
-                <span>
-                  <strong>{option.label}</strong>
+          <label className="mb-2 block text-sm font-extrabold">
+            {t("productForm.Status")} {workflow !== "seller" ? <RequiredMark /> : null}
+          </label>
+          {workflow === "seller" ? (
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50 px-4 py-3 text-sm dark:border-slate-700/70 dark:bg-slate-800/60">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-full bg-[#034c85]/10 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wide text-[#034c85] dark:bg-sky-500/20 dark:text-sky-300">
+                  {statusDisplayLabel}
                 </span>
-              </label>
-            ))}
-          </div>
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {currentStatus === "active"
+                    ? isId
+                      ? "Produk aktif di katalog. Perubahan langsung tersimpan tanpa menunggu review ulang."
+                      : "Active catalog product. Saved edits apply immediately."
+                    : isId
+                      ? "Produk baru disimpan sebagai Draft lalu diajukan untuk tinjauan Admin sebelum tayang di etalase."
+                      : "New products start as Draft and go live after Admin review approval."}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="apf26-radio-row">
+              {[
+                { value: "active", label: t("productForm.Active") },
+                { value: "draft", label: t("productForm.Draft") },
+                { value: "inactive", label: t("productForm.Inactive") },
+              ].map((option) => (
+                <label key={option.value} className={form.status === option.value ? "is-active" : ""}>
+                  <input
+                    type="radio"
+                    name="product-status"
+                    value={option.value}
+                    checked={form.status === option.value}
+                    onChange={() => onFormChange({ status: option.value })}
+                  />
+                  <span>
+                    <strong>{option.label}</strong>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>
@@ -1474,9 +1503,10 @@ function DetailsStep({
                   name="weightUnit"
                   className="apf26-select"
                   value={meta.weightUnit || "kg"}
-                  onChange={() => onMetaChange({ weightUnit: "kg" })}
+                  onChange={(event) => onMetaChange({ weightUnit: event.target.value })}
                 >
                   <option value="kg">kg</option>
+                  <option value="g">g (gram)</option>
                 </select>
               </TextField>
             </div>
@@ -1944,7 +1974,7 @@ export default function AdminProductForm2026View({
   successSecondaryLabel,
   successBackLabel,
 }) {
-  const { t } = useTranslation("admin");
+  const { t, i18n } = useTranslation("admin");
   const subtitle = isEdit
     ? t("productForm.Update product information, media, pricing, inventory, and settings.")
     : t("productForm.Create a new product and add it to your catalog.");
@@ -2039,6 +2069,7 @@ export default function AdminProductForm2026View({
               <PricingStep
                 form={form}
                 meta={meta}
+                workflow={workflow}
                 onFormChange={onFormChange}
                 onMetaChange={onMetaChange}
               />
@@ -2118,7 +2149,11 @@ export default function AdminProductForm2026View({
                 onClick={onNext}
                 disabled={isSubmitting}
               >
-                {t("productForm.Save & Continue")}
+                {workflow === "seller"
+                  ? String(i18n.language || "").toLowerCase().startsWith("id")
+                    ? "Lanjut"
+                    : "Continue"
+                  : t("productForm.Save & Continue")}
                 <ChevronRight size={18} />
               </button>
             ) : isEdit ? (

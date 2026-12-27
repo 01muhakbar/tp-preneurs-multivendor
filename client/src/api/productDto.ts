@@ -65,6 +65,7 @@ export type ProductWriteDTO = {
   description?: string | null;
   sku?: string | null;
   barcode?: string | null;
+  brand?: string | null;
   slug?: string | null;
   categoryIds?: number[];
   defaultCategoryId?: number | null;
@@ -73,6 +74,7 @@ export type ProductWriteDTO = {
   stock?: number;
   lowStockThreshold?: number | null;
   weight?: number | null;
+  weightUnit?: string | null;
   notes?: string | null;
   length?: number | null;
   width?: number | null;
@@ -84,6 +86,7 @@ export type ProductWriteDTO = {
     unit?: string | null;
   } | null;
   imageUrls?: string[];
+  mediaDetails?: Record<string, { alt?: string; caption?: string }> | null;
   tags?: string[];
   status?: string | null;
   published?: boolean | null;
@@ -91,6 +94,11 @@ export type ProductWriteDTO = {
   seo?: unknown | null;
   productType?: string | null;
   digitalAssetUrl?: string | null;
+  digitalInstructions?: string | null;
+  serviceDeliveryType?: string | null;
+  serviceDuration?: string | null;
+  serviceInstructions?: string | null;
+  serviceContactWhatsapp?: string | null;
   variations?: unknown | null;
 };
 
@@ -1048,6 +1056,8 @@ export const toSellerProductWritePayload = (value: ProductWriteDTO = {} as Produ
     description: normalizeNullableText(value.description),
     sku: normalizeNullableText(value.sku),
     barcode: normalizeNullableText(value.barcode),
+    brand:
+      typeof value.brand !== "undefined" ? normalizeNullableText(value.brand) : undefined,
     slug: normalizeNullableText(value.slug),
     categoryIds: normalizePositiveIds(value.categoryIds),
     defaultCategoryId: asNumber(value.defaultCategoryId, 0) || null,
@@ -1064,6 +1074,10 @@ export const toSellerProductWritePayload = (value: ProductWriteDTO = {} as Produ
     weight:
       typeof value.weight === "number" || value.weight === null
         ? value.weight
+        : undefined,
+    weightUnit:
+      typeof value.weightUnit !== "undefined"
+        ? normalizeNullableText(value.weightUnit)
         : undefined,
     notes:
       typeof value.notes === "string" || value.notes === null
@@ -1087,6 +1101,7 @@ export const toSellerProductWritePayload = (value: ProductWriteDTO = {} as Produ
         : typeof value.dimensions?.height === "number"
           ? value.dimensions.height
           : undefined,
+    dimensions: typeof value.dimensions !== "undefined" ? value.dimensions : undefined,
     tags: normalizeTagArray(value.tags),
     seo: typeof value.seo === "undefined" ? undefined : value.seo,
     hasVariants:
@@ -1100,6 +1115,30 @@ export const toSellerProductWritePayload = (value: ProductWriteDTO = {} as Produ
 
   if (typeof value.digitalAssetUrl !== "undefined") {
     payload.digitalAssetUrl = normalizeNullableText(value.digitalAssetUrl);
+  }
+
+  if (typeof value.digitalInstructions !== "undefined") {
+    payload.digitalInstructions = normalizeNullableText(value.digitalInstructions);
+  }
+
+  if (typeof value.serviceDeliveryType !== "undefined") {
+    payload.serviceDeliveryType = normalizeNullableText(value.serviceDeliveryType);
+  }
+
+  if (typeof value.serviceDuration !== "undefined") {
+    payload.serviceDuration = normalizeNullableText(value.serviceDuration);
+  }
+
+  if (typeof value.serviceInstructions !== "undefined") {
+    payload.serviceInstructions = normalizeNullableText(value.serviceInstructions);
+  }
+
+  if (typeof value.serviceContactWhatsapp !== "undefined") {
+    payload.serviceContactWhatsapp = normalizeNullableText(value.serviceContactWhatsapp);
+  }
+
+  if (typeof value.mediaDetails !== "undefined") {
+    payload.mediaDetails = value.mediaDetails;
   }
 
   if (typeof value.imageUrls !== "undefined") {

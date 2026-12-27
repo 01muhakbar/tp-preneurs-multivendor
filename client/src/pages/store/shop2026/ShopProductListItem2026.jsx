@@ -72,6 +72,11 @@ export default function ShopProductListItem2026({
   const [imageFailed, setImageFailed] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
 
+  useEffect(() => {
+    setImageIndex(0);
+    setImageFailed(false);
+  }, [card.id, card.image]);
+
   const imageCandidates = useMemo(() => {
     const list = [
       ...(Array.isArray(card.images) ? card.images : []),
@@ -137,9 +142,11 @@ export default function ShopProductListItem2026({
     ? (isIndo ? "Tidak Tersedia" : card.purchaseLabel || "Unavailable")
     : card.isDigital
       ? (isIndo ? "Produk Digital" : "Digital")
-      : card.preOrder
-        ? (card.preorderDays ? `Pre-Order ${card.preorderDays}h` : "Pre-Order")
-        : null;
+      : card.isService
+        ? (isIndo ? "Layanan / Jasa" : "Service")
+        : card.preOrder
+          ? (card.preorderDays ? `Pre-Order ${card.preorderDays}h` : "Pre-Order")
+          : null;
 
   return (
     <article className="tp-shopee-list-item">
@@ -218,7 +225,7 @@ export default function ShopProductListItem2026({
             <span className="tp-shopee-card__dot">•</span>
             <span className="tp-shopee-card__city">
               <MapPin className="w-3 h-3 opacity-60" />
-              <small>{card.storeCity || "Makassar"}</small>
+              <small>{card.storeCity || "Indonesia"}</small>
             </span>
           </div>
         </div>
@@ -235,7 +242,15 @@ export default function ShopProductListItem2026({
               ) : (
                 <>
                   <ShoppingCartPlus className="w-3.5 h-3.5" />
-                  <span>{isIndo ? "Keranjang" : "Cart"}</span>
+                  <span>
+                    {card.hasVariants
+                      ? isIndo
+                        ? "Pilih Varian"
+                        : "Options"
+                      : isIndo
+                        ? "Keranjang"
+                        : "Cart"}
+                  </span>
                 </>
               )}
             </button>

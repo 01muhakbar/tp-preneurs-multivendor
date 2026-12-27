@@ -22,6 +22,8 @@ type SellerProductsQuery = {
     | "review_queue"
     | "ready_to_submit";
   visibilityState?: "" | "internal_only" | "storefront_visible" | "published_blocked";
+  stock?: "" | "in_stock" | "low_stock" | "out_of_stock";
+  productType?: "" | "physical" | "digital" | "service";
   sort?: "" | "price_asc" | "price_desc" | "date_added" | "date_updated";
 };
 
@@ -231,6 +233,8 @@ export const getSellerProducts = async (
       published: query.published || undefined,
       submissionStatus: query.submissionStatus || undefined,
       visibilityState: query.visibilityState || undefined,
+      stock: query.stock || undefined,
+      productType: query.productType || undefined,
       sort: query.sort || undefined,
     },
   });

@@ -28,6 +28,8 @@ const fetchProducts = async ({
   page,
   limit,
   discounted,
+  readyStock,
+  preOrder,
 }) => {
   const keyword = search ?? q;
   return fetchStoreProducts({
@@ -40,6 +42,8 @@ const fetchProducts = async ({
     page,
     limit,
     discounted,
+    readyStock,
+    preOrder,
   });
 };
 

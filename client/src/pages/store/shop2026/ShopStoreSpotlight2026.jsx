@@ -13,6 +13,14 @@ export default function ShopStoreSpotlight2026({ store, products = [] }) {
   const storeHref = store.slug ? `/store/${encodeURIComponent(store.slug)}` : "#";
   const storeLogo = store.logoUrl ? resolveAssetUrl(store.logoUrl) : null;
   const previewProducts = products.slice(0, 3);
+  const ratedProducts = products.filter((item) => Number(item?.rating || 0) > 0);
+  const avgStoreRating =
+    ratedProducts.length > 0
+      ? (
+          ratedProducts.reduce((sum, item) => sum + Number(item.rating || 0), 0) /
+          ratedProducts.length
+        ).toFixed(1)
+      : null;
 
   return (
     <div className="tp-shopee-store-spotlight">
@@ -27,13 +35,19 @@ export default function ShopStoreSpotlight2026({ store, products = [] }) {
           </div>
           <div className="tp-shopee-store-spotlight__info">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="tp-shopee-inline-pill tp-shopee-inline-pill--store">Star+</span>
+              <span className="tp-shopee-inline-pill tp-shopee-inline-pill--store">
+                {isIndo ? "Toko Kampus" : "Verified"}
+              </span>
               <h4 className="tp-shopee-store-spotlight__name">{store.name}</h4>
             </div>
             <div className="tp-shopee-store-spotlight__meta">
-              <Star className="w-3 h-3 text-[#fe6f05] fill-[#fe6f05]" />
-              <span>5.0</span>
-              <span className="opacity-60">•</span>
+              {avgStoreRating ? (
+                <>
+                  <Star className="w-3 h-3 text-[#fe6f05] fill-[#fe6f05]" />
+                  <span>{avgStoreRating}</span>
+                  <span className="opacity-60">•</span>
+                </>
+              ) : null}
               <span>{isIndo ? "Toko Terverifikasi" : "Verified Store"}</span>
             </div>
           </div>

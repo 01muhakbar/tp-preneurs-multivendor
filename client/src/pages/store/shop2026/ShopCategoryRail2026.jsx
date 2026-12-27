@@ -47,6 +47,7 @@ const iconForCategory = (name) => {
 
 export default function ShopCategoryRail2026({ categories = [], activeCategory, onChange }) {
   const { i18n } = useTranslation();
+  const [showAllCategories, setShowAllCategories] = useState(false);
 
   // Reactive language detection
   const [activeLang, setActiveLang] = useState(() => {
@@ -98,7 +99,8 @@ export default function ShopCategoryRail2026({ categories = [], activeCategory, 
   }, [activeLang]);
 
   const items = useMemo(() => {
-    return categories.slice(0, 10).map((category) => {
+    const visibleCategories = showAllCategories ? categories : categories.slice(0, 10);
+    return visibleCategories.map((category) => {
       const rawName = readShopText(category?.name, category?.title, "Category");
       const normalizedKey = rawName.toLowerCase().trim();
       const label = !isIndo && CATEGORY_TRANSLATIONS[normalizedKey]
@@ -111,7 +113,7 @@ export default function ShopCategoryRail2026({ categories = [], activeCategory, 
         value: getShopCategoryValue(category),
       };
     });
-  }, [categories, isIndo]);
+  }, [categories, isIndo, showAllCategories]);
 
   return (
     <nav className="tp-shopee-cat-rail tp-shop-scrollbar-hidden" aria-label="Product categories">
@@ -145,11 +147,20 @@ export default function ShopCategoryRail2026({ categories = [], activeCategory, 
       {categories.length > 10 && (
         <button
           type="button"
-          className="tp-shopee-cat-btn"
-          onClick={() => onChange("")}
+          className={`tp-shopee-cat-btn ${showAllCategories ? "is-active" : ""}`}
+          onClick={() => setShowAllCategories((prev) => !prev)}
+          aria-expanded={showAllCategories}
         >
           <MoreHorizontal className="w-4 h-4" />
-          <span>{isIndo ? "Lainnya" : "More"}</span>
+          <span>
+            {showAllCategories
+              ? isIndo
+                ? "Ringkas"
+                : "Less"
+              : isIndo
+                ? `Lainnya (+${categories.length - 10})`
+                : `More (+${categories.length - 10})`}
+          </span>
         </button>
       )}
     </nav>

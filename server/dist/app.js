@@ -11,6 +11,7 @@ import { requestIdMiddleware } from "./middleware/requestId.js";
 import requireAuth from "./middleware/requireAuth.js";
 import { requireAdmin, requireStaffOrAdmin, requireSuperAdmin, } from "./middleware/requireRole.js";
 import { seoRenderer } from "./utils/seoRenderer.js";
+import { findMediaAssetByStorageKey, writeThroughDiskCache, } from "./services/mediaAsset.service.js";
 import authRouter from "./routes/auth.js";
 import cartRouter from "./routes/cartRoutes.js";
 import checkoutRouter from "./routes/checkout.js";
@@ -450,8 +451,30 @@ uploadsCandidates.forEach((uploadsDir, index) => {
 // 1. If an .svg was requested, serve the fallback SVG.
 // 2. For raster images (.png, .jpg, .jpeg, .webp, .gif, .avif, .ico), return HTTP 404 with strict no-cache headers
 //    so client-side <img onError="..."> triggers gracefully and CDN does not choke or cache 422.
-app.use("/uploads", (req, res, next) => {
+app.use("/uploads", async (req, res, next) => {
     if (["GET", "HEAD"].includes(req.method)) {
+        // 1. Database-backed persistent media fallback (survives ephemeral deploy disk wipes)
+        try {
+            const storageKey = `/uploads${req.path}`;
+            const asset = await findMediaAssetByStorageKey(storageKey);
+            if (asset) {
+                writeThroughDiskCache(asset.storageKey, asset.buffer);
+                res.setHeader("Content-Type", asset.mimeType);
+                res.setHeader("Content-Length", String(asset.byteSize));
+                res.setHeader("ETag", asset.etag);
+                res.setHeader("Cache-Control", "public, max-age=86400");
+                if (req.headers["if-none-match"] === asset.etag) {
+                    return res.status(304).end();
+                }
+                if (req.method === "HEAD") {
+                    return res.status(200).end();
+                }
+                return res.status(200).send(asset.buffer);
+            }
+        }
+        catch (mediaErr) {
+            console.error("[uploads] DB fallback error", mediaErr);
+        }
         const ext = path.extname(req.path).toLowerCase();
         const imageExtensions = [".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".avif", ".ico"];
         if (imageExtensions.includes(ext)) {

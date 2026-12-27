@@ -74,7 +74,7 @@ export const buildShippingLabelViewModel = (label, isIndo = true) => {
       ? "TP LOGISTICS"
       : courierUpper;
   const courierHeaderLine =
-    courierName === serviceLabel ? serviceLabel : `${courierName} • ${serviceLabel}`;
+    courierName === serviceLabel ? serviceLabel : `${courierName} - ${serviceLabel}`;
   const isCod = Boolean(label.order?.cod);
   const cashBadge = isCod ? "COD" : "CASHLESS";
   const cashNote = isCod
@@ -82,13 +82,13 @@ export const buildShippingLabelViewModel = (label, isIndo = true) => {
       ? "Tagih pembayaran tunai sesuai nominal COD kepada penerima"
       : "Collect Cash on Delivery payment from recipient"
     : isIndo
-      ? "Non-tunai • Penjual tidak perlu bayar ongkir ke kurir"
-      : "Cashless • Seller does not pay shipping fee to courier";
+      ? "Non-tunai | Penjual tidak perlu bayar ongkir ke kurir"
+      : "Cashless | Seller does not pay shipping fee to courier";
 
   const city = text(label.recipient?.city, isIndo ? "KOTA TUJUAN" : "DESTINATION CITY").toUpperCase();
   const district = text(label.recipient?.district, isIndo ? "KECAMATAN" : "DISTRICT").toUpperCase();
   const postalCode = text(label.recipient?.postalCode, "");
-  const routeDistrictLine = postalCode ? `${district} • ${postalCode}` : district;
+  const routeDistrictLine = postalCode ? `${district} - ${postalCode}` : district;
 
   const deadlineRaw = label.shipment?.shipByDeadline || label.shipment?.estimatedDelivery || null;
   const deadlineFormatted = formatShippingLabelDate(deadlineRaw, isIndo);

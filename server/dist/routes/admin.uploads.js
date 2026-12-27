@@ -4,6 +4,7 @@ import path from "path";
 import multer from "multer";
 import { requireStaffOrAdmin } from "../middleware/requireRole.js";
 import { getAdminMe, updateAdminMe } from "../controllers/admin/adminProfileController.js";
+import { saveMediaAssetToDb } from "../services/mediaAsset.service.js";
 const router = Router();
 const uploadDir = path.resolve(process.cwd(), process.env.UPLOAD_DIR || "uploads");
 fs.mkdirSync(uploadDir, { recursive: true });
@@ -40,7 +41,7 @@ const upload = multer({
 router.get("/me", getAdminMe);
 router.put("/me", updateAdminMe);
 router.post("/uploads", requireStaffOrAdmin, (req, res) => {
-    upload.single("file")(req, res, (error) => {
+    upload.single("file")(req, res, async (error) => {
         if (error) {
             if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
                 return res.status(400).json({ message: "Image too large (max 5MB)." });
@@ -51,6 +52,20 @@ router.post("/uploads", requireStaffOrAdmin, (req, res) => {
         }
         if (!req.file) {
             return res.status(400).json({ message: "No file uploaded" });
+        }
+        const url = `/uploads/${req.file.filename}`;
+        const uploadedByUserId = Number(req?.user?.id || 0) || null;
+        try {
+            await saveMediaAssetToDb({
+                storageKey: url,
+                filePath: req.file.path,
+                mimeType: req.file.mimetype,
+                uploadedByUserId,
+            });
+        }
+        catch (dbError) {
+            console.error("[admin/uploads] failed to persist media asset to database", dbError);
+            return res.status(500).json({ message: "Failed to persist uploaded file to database." });
         }
         const mirrorDirs = [
             path.resolve(process.cwd(), "server/public/uploads"),
@@ -70,8 +85,7 @@ router.post("/uploads", requireStaffOrAdmin, (req, res) => {
                 // Ignore mirror error
             }
         }
-        const url = `/uploads/${req.file.filename}`;
-        return res.json({ url });
+        return res.json({ url, persisted: true });
     });
 });
 export default router;

@@ -17,6 +17,7 @@ import {
   uploadSellerProductImage,
 } from "../../../api/sellerProducts.ts";
 import { resolveAssetUrl } from "../../../lib/assetUrl.js";
+import { compressProductImageFile } from "../../../utils/imageCompress.js";
 import AdminProductForm2026View from "../../admin/productForm2026/AdminProductForm2026View.jsx";
 import {
   createInitialProductForm2026Meta,
@@ -296,7 +297,7 @@ const clearStoredProductDraft = (key) => {
 };
 
 export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
-  const { t } = useTranslation(["admin", "seller"]);
+  const { t, i18n } = useTranslation(["admin", "seller"]);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { productId } = useParams();
@@ -395,7 +396,25 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       ? initialDraft.skuTouched
       : false
   );
-  const [localImages, setLocalImages] = useState([]);
+  const [localImages, setLocalImages] = useState(() => {
+    if (mode === "create" && Array.isArray(initialDraft?.uploadedImages)) {
+      return initialDraft.uploadedImages
+        .filter((img) => Boolean(img?.storedUrl))
+        .slice(0, MAX_PRODUCT_IMAGES)
+        .map((img, index) => ({
+          id: img.id || `draft-remote-${index + 1}`,
+          name: img.name || `Draft image ${index + 1}`,
+          url: resolveAssetUrl(img.storedUrl),
+          file: null,
+          remote: true,
+          storedUrl: img.storedUrl,
+          width: Number(img.width || 0),
+          height: Number(img.height || 0),
+          size: Number(img.size || 0),
+        }));
+    }
+    return [];
+  });
   const [seo, setSeo] = useState(() => {
     if (mode === "create" && initialDraft?.seo) {
       return { ...defaultSeoState, ...initialDraft.seo };
@@ -559,6 +578,16 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       selectedAttributes,
       selectedAttributeValues,
       variants,
+      uploadedImages: localImages
+        .filter((img) => Boolean(img.storedUrl))
+        .map((img) => ({
+          id: img.id,
+          name: img.name,
+          storedUrl: img.storedUrl,
+          width: img.width || 0,
+          height: img.height || 0,
+          size: img.size || 0,
+        })),
       wizardStep,
       maxVisitedWizardStep,
       slugTouched,
@@ -599,6 +628,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
     selectedAttributes,
     selectedAttributeValues,
     variants,
+    localImages,
     wizardStep,
     maxVisitedWizardStep,
     slugTouched,
@@ -641,7 +671,32 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
     const lengthVal = dimensions.length ?? product.length;
     const widthVal = dimensions.width ?? product.width;
     const heightVal = dimensions.height ?? product.height;
-    const lowStockVal = product.inventory?.lowStockThreshold ?? product.lowStockThreshold;
+    const lowStockVal =
+      product.inventory?.lowStockThreshold ??
+      product.lowStockThreshold ??
+      product.seo?.lowStockThreshold;
+    const weightUnitVal =
+      product.attributes?.weightUnit === "g" || product.attributes?.weightUnit === "kg"
+        ? product.attributes.weightUnit
+        : "kg";
+    const remoteMediaDetails =
+      product.media?.mediaDetails && typeof product.media.mediaDetails === "object"
+        ? product.media.mediaDetails
+        : {};
+    const hydratedImages = initialImages.slice(0, MAX_PRODUCT_IMAGES).map((imagePath, index) => ({
+      id: `remote-${productId}-${index + 1}`,
+      name: `Current image ${index + 1}`,
+      url: resolveAssetUrl(imagePath),
+      file: null,
+      remote: true,
+      storedUrl: imagePath,
+    }));
+    const hydratedMediaDetails = {};
+    hydratedImages.forEach((img) => {
+      if (remoteMediaDetails[img.storedUrl]) {
+        hydratedMediaDetails[img.id] = remoteMediaDetails[img.storedUrl];
+      }
+    });
 
     setForm({
       name: product.name || "",
@@ -696,25 +751,18 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
         product.pricing?.salePrice !== null &&
         typeof product.pricing?.salePrice !== "undefined" &&
         Number(product.pricing?.salePrice) > 0,
-      brand: product.productInfo?.brand || product.brand || "",
+      brand: product.brand || product.productInfo?.brand || initialSeoData.brand || "",
       lowStockThreshold: lowStockVal == null ? "" : String(lowStockVal),
       weight: weightVal == null ? "" : String(weightVal),
-      weightUnit: "kg",
+      weightUnit: weightUnitVal,
       length: lengthVal == null ? "" : String(lengthVal),
       width: widthVal == null ? "" : String(widthVal),
       height: heightVal == null ? "" : String(heightVal),
       additionalNotes: String(product.descriptions?.notes || product.notes || ""),
+      coverImageId: hydratedImages[0]?.id || null,
+      mediaDetails: hydratedMediaDetails,
     }));
-    setLocalImages(
-      initialImages.slice(0, MAX_PRODUCT_IMAGES).map((imagePath, index) => ({
-        id: `remote-${productId}-${index + 1}`,
-        name: `Current image ${index + 1}`,
-        url: resolveAssetUrl(imagePath),
-        file: null,
-        remote: true,
-        storedUrl: imagePath,
-      }))
-    );
+    setLocalImages(hydratedImages);
     setSlugTouched(Boolean(product.slug));
   }, [detailQuery.data, isEdit, productId, storeId]);
 
@@ -949,16 +997,28 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
           rejectedUnreadableCount += 1;
           continue;
         }
+        let optimizedFile = file;
+        try {
+          optimizedFile = await compressProductImageFile(file);
+        } catch {
+          optimizedFile = file;
+        }
+        let uploadedUrl = null;
+        try {
+          uploadedUrl = await uploadSellerProductImage(optimizedFile);
+        } catch {
+          uploadedUrl = null;
+        }
         nextImages.push({
           id: idValue,
-          name: file.name,
-          url: URL.createObjectURL(file),
-          file,
-          remote: false,
-          storedUrl: null,
+          name: optimizedFile.name || file.name,
+          url: uploadedUrl ? resolveAssetUrl(uploadedUrl) : URL.createObjectURL(optimizedFile),
+          file: uploadedUrl ? null : optimizedFile,
+          remote: Boolean(uploadedUrl),
+          storedUrl: uploadedUrl || null,
           width,
           height,
-          size: Number(file.size || 0),
+          size: Number(optimizedFile.size || file.size || 0),
         });
       }
 
@@ -1053,13 +1113,18 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   const uploadSelectedImages = async () => {
     const uploadedUrlsById = new Map();
     for (const item of localImages.filter((entry) => !entry.remote && entry.file)) {
-      const url = await uploadSellerProductImage(item.file);
+      const optimized = await compressProductImageFile(item.file);
+      const url = await uploadSellerProductImage(optimized);
       if (url) uploadedUrlsById.set(item.id, url);
     }
-    return localImages
-      .map((item) => (item.remote ? item.storedUrl || null : uploadedUrlsById.get(item.id) || null))
+    const orderedEntries = localImages
+      .map((item) => {
+        const storedUrl = item.remote ? item.storedUrl || null : uploadedUrlsById.get(item.id) || null;
+        return storedUrl ? { id: item.id, storedUrl } : null;
+      })
       .filter(Boolean)
       .slice(0, MAX_PRODUCT_IMAGES);
+    return orderedEntries;
   };
 
   const onToggleCategory = (categoryId) => {
@@ -1225,7 +1290,8 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
     }
     try {
       setVariantImageUploadingId(variantId);
-      const url = await uploadSellerProductImage(file);
+      const optimized = await compressProductImageFile(file);
+      const url = await uploadSellerProductImage(optimized);
       updateVariantField(variantId, "image", url);
     } catch (error) {
       setNotice({ type: "error", message: error?.response?.data?.message || "Failed to upload variant image." });
@@ -1234,37 +1300,120 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
     }
   };
 
+  const isIdLocale = String(i18n.language || "").toLowerCase().startsWith("id");
+
   const validateWizardStep = (step) => {
     const name = String(form.name || "").trim();
     const sku = String(form.sku || "").trim();
     const price = Number(form.price);
     const stock = Number(form.stock || 0);
-    const salePrice = resolveSalePriceValue(form.salePrice);
+    const salePrice = form2026Meta.enablePromoPrice
+      ? resolveSalePriceValue(form.salePrice)
+      : null;
 
     if (step === 1) {
-      if (!name) return setNotice({ type: "error", message: "Product title is required." }), false;
-      if (!sku) return setNotice({ type: "error", message: "Product SKU is required." }), false;
+      if (!name) {
+        setNotice({
+          type: "error",
+          message: isIdLocale ? "Nama produk wajib diisi." : "Product title is required.",
+        });
+        return false;
+      }
+      if (!sku) {
+        setNotice({
+          type: "error",
+          message: isIdLocale ? "SKU produk wajib diisi." : "Product SKU is required.",
+        });
+        return false;
+      }
     }
     if (step === 3) {
-      if (!Number.isFinite(price) || price <= 0) return setNotice({ type: "error", message: "Product price must be a valid number." }), false;
-      if (!Number.isFinite(stock) || stock < 0) return setNotice({ type: "error", message: "Product quantity must be a valid number." }), false;
-      if (salePrice != null && (!Number.isFinite(salePrice) || salePrice < 0 || salePrice >= price)) {
-        return setNotice({ type: "error", message: "Sale price must be lower than product price." }), false;
+      if (!Number.isFinite(price) || price <= 0) {
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? "Harga produk harus berupa angka lebih dari 0."
+            : "Product price must be a valid number greater than 0.",
+        });
+        return false;
+      }
+      if (!Number.isFinite(stock) || stock < 0) {
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? "Jumlah stok harus berupa angka 0 atau lebih."
+            : "Product quantity must be a valid number.",
+        });
+        return false;
+      }
+      if (
+        form2026Meta.enablePromoPrice &&
+        salePrice != null &&
+        (!Number.isFinite(salePrice) || salePrice <= 0 || salePrice >= price)
+      ) {
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? "Harga promo harus lebih rendah dari harga normal dan lebih dari 0."
+            : "Sale price must be lower than product price.",
+        });
+        return false;
       }
     }
     if (step === 4 && hasVariants) {
-      if (!selectedAttributes.length || !variants.length) return setNotice({ type: "error", message: "Generate at least one variant combination." }), false;
-      if (variants.some((variant) => variant.salePrice != null && variant.price != null && Number(variant.salePrice) > Number(variant.price))) {
-        return setNotice({ type: "error", message: "Variant sale price cannot be greater than variant price." }), false;
+      if (!selectedAttributes.length || !variants.length) {
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? "Generate minimal satu kombinasi varian terlebih dahulu."
+            : "Generate at least one variant combination.",
+        });
+        return false;
+      }
+      if (
+        variants.some(
+          (variant) =>
+            variant.salePrice != null &&
+            variant.price != null &&
+            Number(variant.salePrice) > Number(variant.price)
+        )
+      ) {
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? "Harga promo varian tidak boleh lebih besar dari harga normal varian."
+            : "Variant sale price cannot be greater than variant price.",
+        });
+        return false;
       }
     }
     if (step === 5) {
-      if (!form.categoryIds.length) return setNotice({ type: "error", message: "Select at least one category before saving this product." }), false;
+      if (!form.categoryIds.length) {
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? "Pilih minimal satu kategori sebelum menyimpan produk."
+            : "Select at least one category before saving this product.",
+        });
+        return false;
+      }
       if (!form.defaultCategoryId || !form.categoryIds.includes(Number(form.defaultCategoryId))) {
-        return setNotice({ type: "error", message: "Choose one default category from the selected categories." }), false;
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? "Pilih satu kategori utama dari daftar kategori yang dipilih."
+            : "Choose one default category from the selected categories.",
+        });
+        return false;
       }
       if (form2026Meta.productType === "digital" && !String(form2026Meta.digitalAssetUrl || "").trim()) {
-        return setNotice({ type: "error", message: "Digital products require a download link or access instructions." }), false;
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? "Produk digital wajib memiliki tautan unduhan atau petunjuk akses."
+            : "Digital products require a download link or access instructions.",
+        });
+        return false;
       }
     }
 
@@ -1273,7 +1422,18 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   };
 
   const buildPayload = async () => {
-    const uploadedUrls = await uploadSelectedImages();
+    const uploadedEntries = await uploadSelectedImages();
+    const uploadedUrls = uploadedEntries.map((entry) => entry.storedUrl);
+    const mediaDetailsByUrl = {};
+    uploadedEntries.forEach((entry) => {
+      const detail = form2026Meta.mediaDetails?.[entry.id];
+      if (detail && (String(detail.alt || "").trim() || String(detail.caption || "").trim())) {
+        mediaDetailsByUrl[entry.storedUrl] = {
+          alt: String(detail.alt || "").trim(),
+          caption: String(detail.caption || "").trim(),
+        };
+      }
+    });
     const variationPayload = hasVariants
       ? {
           hasVariants: true,
@@ -1315,6 +1475,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       lowStockThreshold: toOptionalNumber(form2026Meta.lowStockThreshold) ?? null,
       tags: form.tags,
       imageUrls: uploadedUrls,
+      mediaDetails: mediaDetailsByUrl,
       hasVariants,
       variations: variationPayload,
       seo:
@@ -1334,6 +1495,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       serviceInstructions: form2026Meta.productType === "service" ? form2026Meta.serviceInstructions || null : null,
       serviceContactWhatsapp: form2026Meta.productType === "service" ? form2026Meta.serviceContactWhatsapp || null : null,
       weight: form2026Meta.productType === "physical" ? toOptionalNumber(form2026Meta.weight) ?? null : null,
+      weightUnit: form2026Meta.productType === "physical" ? form2026Meta.weightUnit || "kg" : null,
       notes: form2026Meta.additionalNotes || null,
       length: form2026Meta.productType === "physical" ? toOptionalNumber(form2026Meta.length) ?? null : null,
       width: form2026Meta.productType === "physical" ? toOptionalNumber(form2026Meta.width) ?? null : null,
@@ -1406,7 +1568,9 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   };
 
   const createdProductId = getCreatedAdminProductId(createdProduct);
-  const productStatus = normalizeStatusMeta(form.status);
+  const persistedProductStatus = normalizeStatusMeta(
+    isEdit ? detailQuery.data?.status ?? form.status : "draft"
+  );
   const productSubmissionStatus = normalizeStatusMeta(
     detailQuery.data?.submission?.status ||
       detailQuery.data?.submissionStatus ||
@@ -1414,7 +1578,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       "none",
     "none"
   );
-  const isDraftProduct = productStatus === "draft";
+  const isDraftProduct = persistedProductStatus === "draft";
   const usesUpdateFlow = isEdit && !isDraftProduct;
   const isSubmittedDraft = isEdit && isDraftProduct && productSubmissionStatus === "submitted";
   const finalEditLabel = usesUpdateFlow

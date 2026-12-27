@@ -101,7 +101,16 @@ export default function ShopFilters2026({
   }, [minPrice, maxPrice]);
 
   const handleApplyPrice = () => {
-    onPriceChange(toNumberOrEmpty(minimum), toNumberOrEmpty(maximum));
+    let minVal = toNumberOrEmpty(minimum);
+    let maxVal = toNumberOrEmpty(maximum);
+    if (minVal !== "" && maxVal !== "" && Number(minVal) > Number(maxVal)) {
+      const swappedMin = maxVal;
+      maxVal = minVal;
+      minVal = swappedMin;
+      setMinimum(minVal);
+      setMaximum(maxVal);
+    }
+    onPriceChange(minVal, maxVal);
     if (onApply) onApply();
   };
 

@@ -69,6 +69,86 @@ const normalizeOptionalInteger = (value) => {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? Math.round(parsed) : Number.NaN;
 };
+const normalizeOptionalDecimal = (value) => {
+    if (value === null || typeof value === "undefined" || value === "")
+        return undefined;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : Number.NaN;
+};
+const sanitizeMediaDetailsInput = (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+        return undefined;
+    const sanitized = {};
+    for (const [key, entry] of Object.entries(value)) {
+        const cleanKey = normalizeString(key).slice(0, 255);
+        if (!cleanKey || !entry || typeof entry !== "object" || Array.isArray(entry))
+            continue;
+        const raw = entry;
+        const alt = normalizeString(raw.alt).slice(0, 200);
+        const caption = normalizeString(raw.caption).slice(0, 300);
+        if (alt || caption) {
+            sanitized[cleanKey] = {
+                ...(alt ? { alt } : {}),
+                ...(caption ? { caption } : {}),
+            };
+        }
+    }
+    return sanitized;
+};
+const mergeExtendedCatalogMetadataIntoSeo = (baseSeo, extras) => {
+    const next = baseSeo && typeof baseSeo === "object" && !Array.isArray(baseSeo)
+        ? { ...baseSeo }
+        : {};
+    if (typeof extras.brand !== "undefined") {
+        if (extras.brand)
+            next.brand = extras.brand.slice(0, 120);
+        else
+            delete next.brand;
+    }
+    if (typeof extras.lowStockThreshold !== "undefined") {
+        if (extras.lowStockThreshold !== null && Number.isFinite(extras.lowStockThreshold)) {
+            next.lowStockThreshold = Math.max(0, Math.round(extras.lowStockThreshold));
+        }
+        else {
+            delete next.lowStockThreshold;
+        }
+    }
+    if (typeof extras.weightDisplay !== "undefined") {
+        if (extras.weightDisplay !== null && Number.isFinite(extras.weightDisplay)) {
+            next.weightDisplay = extras.weightDisplay;
+            next.weightUnit = extras.weightUnit === "g" ? "g" : "kg";
+        }
+        else {
+            delete next.weightDisplay;
+            delete next.weightUnit;
+        }
+    }
+    if (typeof extras.dimensionsDisplay !== "undefined") {
+        if (extras.dimensionsDisplay &&
+            (extras.dimensionsDisplay.length != null ||
+                extras.dimensionsDisplay.width != null ||
+                extras.dimensionsDisplay.height != null)) {
+            next.dimensionsDisplay = {
+                length: extras.dimensionsDisplay.length ?? null,
+                width: extras.dimensionsDisplay.width ?? null,
+                height: extras.dimensionsDisplay.height ?? null,
+                unit: extras.dimensionsDisplay.unit || "cm",
+            };
+        }
+        else {
+            delete next.dimensionsDisplay;
+        }
+    }
+    if (typeof extras.mediaDetails !== "undefined") {
+        if (extras.mediaDetails && Object.keys(extras.mediaDetails).length > 0) {
+            next.mediaDetails = extras.mediaDetails;
+        }
+        else {
+            delete next.mediaDetails;
+        }
+    }
+    return Object.keys(next).length > 0 ? next : null;
+};
 const parseOptionalBooleanInput = (value) => {
     if (value === null || typeof value === "undefined" || value === "")
         return undefined;
@@ -1008,14 +1088,56 @@ const parseSellerProductDraftPayload = async (body = {}, storeId) => {
     const stock = normalizeOptionalInteger(body?.stock);
     const parsedProductType = String(body?.productType || "").trim().toLowerCase();
     const isWeightlessProduct = parsedProductType === "digital" || parsedProductType === "service";
-    const weight = isWeightlessProduct ? 0 : normalizeOptionalInteger(body?.weight);
+    const weightUnit = String(body?.weightUnit || "").trim().toLowerCase() === "g" ? "g" : "kg";
+    const rawWeightDecimal = isWeightlessProduct
+        ? 0
+        : normalizeOptionalDecimal(body?.weight);
+    const weight = isWeightlessProduct
+        ? 0
+        : typeof rawWeightDecimal === "number"
+            ? Number.isFinite(rawWeightDecimal)
+                ? weightUnit === "g"
+                    ? Math.round(rawWeightDecimal)
+                    : Math.round(rawWeightDecimal * 1000)
+                : Number.NaN
+            : undefined;
     const notes = nullableString(body?.notes ?? body?.additionalNotes);
+    const brand = typeof body?.brand !== "undefined" ? nullableString(body?.brand) : undefined;
+    const lowStockThreshold = typeof body?.lowStockThreshold !== "undefined"
+        ? body.lowStockThreshold === null || body.lowStockThreshold === ""
+            ? null
+            : normalizeOptionalInteger(body?.lowStockThreshold)
+        : undefined;
+    const mediaDetails = typeof body?.mediaDetails !== "undefined"
+        ? sanitizeMediaDetailsInput(body?.mediaDetails) ?? {}
+        : undefined;
     const dimensionInput = body?.dimensions && typeof body.dimensions === "object" && !Array.isArray(body.dimensions)
         ? body.dimensions
         : {};
-    const length = isWeightlessProduct ? 0 : normalizeOptionalInteger(body?.length ?? dimensionInput?.length);
-    const width = isWeightlessProduct ? 0 : normalizeOptionalInteger(body?.width ?? dimensionInput?.width);
-    const height = isWeightlessProduct ? 0 : normalizeOptionalInteger(body?.height ?? dimensionInput?.height);
+    const rawLengthDecimal = isWeightlessProduct
+        ? 0
+        : normalizeOptionalDecimal(body?.length ?? dimensionInput?.length);
+    const rawWidthDecimal = isWeightlessProduct
+        ? 0
+        : normalizeOptionalDecimal(body?.width ?? dimensionInput?.width);
+    const rawHeightDecimal = isWeightlessProduct
+        ? 0
+        : normalizeOptionalDecimal(body?.height ?? dimensionInput?.height);
+    const length = typeof rawLengthDecimal === "number"
+        ? Number.isFinite(rawLengthDecimal)
+            ? Math.round(rawLengthDecimal)
+            : Number.NaN
+        : undefined;
+    const width = typeof rawWidthDecimal === "number"
+        ? Number.isFinite(rawWidthDecimal)
+            ? Math.round(rawWidthDecimal)
+            : Number.NaN
+        : undefined;
+    const height = typeof rawHeightDecimal === "number"
+        ? Number.isFinite(rawHeightDecimal)
+            ? Math.round(rawHeightDecimal)
+            : Number.NaN
+        : undefined;
     const parsedHasVariants = parseOptionalBooleanInput(body?.hasVariants);
     const hasImageUrls = Array.isArray(body?.imageUrls);
     const tags = normalizeTagListInput(body?.tags);
@@ -1028,7 +1150,15 @@ const parseSellerProductDraftPayload = async (body = {}, storeId) => {
                 ogImageUrl: body?.ogImageUrl,
             }
             : undefined);
+    const hasExtendedMetadata = typeof brand !== "undefined" ||
+        typeof lowStockThreshold !== "undefined" ||
+        typeof mediaDetails !== "undefined" ||
+        typeof rawWeightDecimal === "number" ||
+        typeof rawLengthDecimal === "number" ||
+        typeof rawWidthDecimal === "number" ||
+        typeof rawHeightDecimal === "number";
     const hasSeoPayload = typeof rawSeo !== "undefined" ||
+        hasExtendedMetadata ||
         typeof body?.productType !== "undefined" ||
         typeof body?.digitalAssetUrl !== "undefined" ||
         typeof body?.digitalInstructions !== "undefined" ||
@@ -1037,7 +1167,7 @@ const parseSellerProductDraftPayload = async (body = {}, storeId) => {
         typeof body?.serviceInstructions !== "undefined" ||
         typeof body?.serviceContactWhatsapp !== "undefined";
     const sanitizedSeo = hasSeoPayload ? sanitizeSellerProductSeo(rawSeo) : undefined;
-    const seo = hasSeoPayload
+    const seoWithProductType = hasSeoPayload
         ? typeof body?.productType !== "undefined" ||
             typeof body?.digitalAssetUrl !== "undefined" ||
             typeof body?.digitalInstructions !== "undefined" ||
@@ -1055,6 +1185,41 @@ const parseSellerProductDraftPayload = async (body = {}, storeId) => {
                 serviceContactWhatsapp: body?.serviceContactWhatsapp,
             })
             : sanitizedSeo
+        : undefined;
+    const seo = hasSeoPayload
+        ? mergeExtendedCatalogMetadataIntoSeo(seoWithProductType, {
+            brand,
+            lowStockThreshold: typeof lowStockThreshold === "number" && Number.isFinite(lowStockThreshold)
+                ? lowStockThreshold
+                : lowStockThreshold === null
+                    ? null
+                    : undefined,
+            weightDisplay: isWeightlessProduct
+                ? null
+                : typeof rawWeightDecimal === "number" && Number.isFinite(rawWeightDecimal)
+                    ? rawWeightDecimal
+                    : undefined,
+            weightUnit,
+            dimensionsDisplay: isWeightlessProduct
+                ? null
+                : typeof rawLengthDecimal === "number" ||
+                    typeof rawWidthDecimal === "number" ||
+                    typeof rawHeightDecimal === "number"
+                    ? {
+                        length: typeof rawLengthDecimal === "number" && Number.isFinite(rawLengthDecimal)
+                            ? rawLengthDecimal
+                            : null,
+                        width: typeof rawWidthDecimal === "number" && Number.isFinite(rawWidthDecimal)
+                            ? rawWidthDecimal
+                            : null,
+                        height: typeof rawHeightDecimal === "number" && Number.isFinite(rawHeightDecimal)
+                            ? rawHeightDecimal
+                            : null,
+                        unit: String(dimensionInput?.unit || "cm").trim() || "cm",
+                    }
+                    : undefined,
+            mediaDetails,
+        })
         : undefined;
     const variationState = normalizeSellerVariationPayload(body?.variations, parsedHasVariants === null ? undefined : parsedHasVariants);
     if (variationState.hasVariants && variationState.variations) {
@@ -1774,13 +1939,33 @@ const serializeProductDetail = (product, sellerAccess = null, storeContext = nul
         preOrder: Boolean(getAttr(product, "preOrder")),
         preorderDays: toNumber(getAttr(product, "preorderDays"), 0) || null,
     });
-    const productTypeMetadata = getProductTypeMetadata({ seo: getAttr(product, "seo") });
+    const rawSeoMeta = normalizeJsonValue(getAttr(product, "seo"));
+    const seoMetaObj = rawSeoMeta && typeof rawSeoMeta === "object" && !Array.isArray(rawSeoMeta)
+        ? rawSeoMeta
+        : {};
+    const productTypeMetadata = getProductTypeMetadata({ seo: rawSeoMeta });
+    const storedWeightGrams = toNumber(getAttr(product, "weight"), 0) || null;
+    const storedWeightUnit = seoMetaObj.weightUnit === "g" || seoMetaObj.weightUnit === "kg"
+        ? seoMetaObj.weightUnit
+        : storedWeightGrams && storedWeightGrams >= 50
+            ? "g"
+            : "kg";
+    const storedWeightDisplay = typeof seoMetaObj.weightDisplay === "number" && Number.isFinite(seoMetaObj.weightDisplay)
+        ? seoMetaObj.weightDisplay
+        : storedWeightGrams;
+    const storedDimsDisplay = seoMetaObj.dimensionsDisplay && typeof seoMetaObj.dimensionsDisplay === "object"
+        ? seoMetaObj.dimensionsDisplay
+        : null;
     return {
         id: toNumber(getAttr(product, "id")),
         storeId: toNumber(getAttr(product, "storeId")),
         name: String(getAttr(product, "name") || ""),
         slug: String(getAttr(product, "slug") || ""),
         sku: getAttr(product, "sku") ? String(getAttr(product, "sku")) : null,
+        brand: typeof seoMetaObj.brand === "string" && seoMetaObj.brand.trim() ? seoMetaObj.brand.trim() : null,
+        lowStockThreshold: typeof seoMetaObj.lowStockThreshold === "number" && Number.isFinite(seoMetaObj.lowStockThreshold)
+            ? seoMetaObj.lowStockThreshold
+            : null,
         status,
         statusMeta: serializeProductStatus(status),
         published: isPublished,
@@ -1813,6 +1998,9 @@ const serializeProductDetail = (product, sellerAccess = null, storeContext = nul
         hasVariants,
         inventory: {
             ...availability,
+            lowStockThreshold: typeof seoMetaObj.lowStockThreshold === "number" && Number.isFinite(seoMetaObj.lowStockThreshold)
+                ? seoMetaObj.lowStockThreshold
+                : null,
         },
         submission,
         ownership: serializeProductOwnership(product),
@@ -1824,16 +2012,22 @@ const serializeProductDetail = (product, sellerAccess = null, storeContext = nul
         media: {
             promoImageUrl,
             imageUrls,
+            mediaDetails: seoMetaObj.mediaDetails && typeof seoMetaObj.mediaDetails === "object"
+                ? seoMetaObj.mediaDetails
+                : {},
             videoUrl: getAttr(product, "videoPath") ? String(getAttr(product, "videoPath")) : null,
             totalImages: imageUrls.length,
         },
         seo: buildProductSeoFallback(product),
         attributes: {
-            weight: toNumber(getAttr(product, "weight"), 0) || null,
+            weight: storedWeightDisplay,
+            weightGrams: storedWeightGrams,
+            weightUnit: storedWeightUnit,
             dimensions: {
-                length: toNumber(getAttr(product, "length"), 0) || null,
-                width: toNumber(getAttr(product, "width"), 0) || null,
-                height: toNumber(getAttr(product, "height"), 0) || null,
+                length: storedDimsDisplay?.length ?? (toNumber(getAttr(product, "length"), 0) || null),
+                width: storedDimsDisplay?.width ?? (toNumber(getAttr(product, "width"), 0) || null),
+                height: storedDimsDisplay?.height ?? (toNumber(getAttr(product, "height"), 0) || null),
+                unit: storedDimsDisplay?.unit || "cm",
             },
             condition: getAttr(product, "condition") ? String(getAttr(product, "condition")) : null,
             dangerousProduct: Boolean(getAttr(product, "dangerousProduct")),
@@ -2051,6 +2245,24 @@ const buildSellerProductsWhere = async (options = {}) => {
         andConditions.push({
             [Op.or]: categoryScopes,
         });
+    }
+    if (options?.stock === "out_of_stock") {
+        andConditions.push({ stock: { [Op.lte]: 0 } });
+    }
+    else if (options?.stock === "low_stock") {
+        andConditions.push({ stock: { [Op.gt]: 0, [Op.lte]: 5 } });
+    }
+    else if (options?.stock === "in_stock") {
+        andConditions.push({ stock: { [Op.gt]: 0 } });
+    }
+    if (options?.productType === "digital") {
+        andConditions.push(sequelize.literal("LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(Product.seo, '$.productType')), '')) = 'digital'"));
+    }
+    else if (options?.productType === "service") {
+        andConditions.push(sequelize.literal("LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(Product.seo, '$.productType')), '')) = 'service'"));
+    }
+    else if (options?.productType === "physical") {
+        andConditions.push(sequelize.literal("LOWER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(Product.seo, '$.productType')), 'physical')) NOT IN ('digital', 'service')"));
     }
     if (ids.length > 0) {
         andConditions.push({
@@ -3615,6 +3827,14 @@ router.get("/stores/:storeId/products", requireSellerStoreAccess(["PRODUCT_VIEW"
         const published = parseBooleanFilter(req.query.published);
         const submissionStatus = normalizeSellerSubmissionFilter(req.query.submissionStatus);
         const visibilityState = normalizeVisibilityStateFilter(req.query.visibilityState);
+        const stockFilterRaw = normalizeString(req.query.stock).toLowerCase();
+        const stockFilter = ["in_stock", "low_stock", "out_of_stock"].includes(stockFilterRaw)
+            ? stockFilterRaw
+            : "";
+        const productTypeRaw = normalizeString(req.query.productType).toLowerCase();
+        const productTypeFilter = ["physical", "digital", "service"].includes(productTypeRaw)
+            ? productTypeRaw
+            : "";
         const sort = normalizeSellerSort(req.query.sort);
         const where = await buildSellerProductsWhere({
             storeId,
@@ -3626,6 +3846,8 @@ router.get("/stores/:storeId/products", requireSellerStoreAccess(["PRODUCT_VIEW"
             published,
             submissionStatus,
             visibilityState,
+            stock: stockFilter,
+            productType: productTypeFilter,
         });
         const [result, summary] = await Promise.all([
             Product.findAndCountAll({

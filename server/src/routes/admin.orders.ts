@@ -6,6 +6,7 @@ import { User } from "../models/User.js";
 import { OrderItem } from "../models/OrderItem.js";
 import { Product } from "../models/Product.js";
 import { Payment } from "../models/Payment.js";
+import { DirectPaymentSession } from "../models/DirectPaymentSession.js";
 import { Shipment } from "../models/Shipment.js";
 import { Store } from "../models/Store.js";
 import { Suborder } from "../models/Suborder.js";
@@ -1288,7 +1289,8 @@ const orderDetailInclude: any[] = [
 
 const toOrderDetailPayload = (
   orderItem: any,
-  paymentDisplayMeta: AdminOrderPaymentDisplayMeta | null = null
+  paymentDisplayMeta: AdminOrderPaymentDisplayMeta | null = null,
+  directSession: any = null
 ) => {
   const paymentCode = paymentDisplayMeta?.paymentCode ?? null;
   const legacyItems = ((orderItem as any).items ?? []).map((item: any) => ({
@@ -1585,22 +1587,37 @@ const toOrderDetailPayload = (
   const gatewayTransactionRef =
     String(
       (collection as any)?.ipaymuDirectInstruction?.transactionId ||
+        getAttr(directSession, "referenceCode") ||
         getAttr(latestAttempt, "providerReference") ||
         ""
     ).trim() || null;
 
-  // Authoritative paidAt timestamp across attempt, claim, and suborder payments
+  // Authoritative paidAt timestamp across DirectPaymentSession, attempt, claim, and suborder payments
+  const orderPaymentStatusUpper = String(getAttr(orderItem, "paymentStatus") || "")
+    .toUpperCase()
+    .trim();
+  const isOrderSettled =
+    orderPaymentStatusUpper === "PAID" || orderPaymentStatusUpper === "SETTLED";
   const paidAt =
+    getAttr(directSession, "paidAt") ||
     getAttr(latestAttempt, "paidAt") ||
     getAttr((orderItem as any)?.collectionClaim, "paidAt") ||
     groups.map((g: any) => g.payment?.paidAt).find(Boolean) ||
+    (isOrderSettled
+      ? getAttr(directSession, "updatedAt") ||
+        getAttr(latestAttempt, "updatedAt") ||
+        getAttr(orderItem, "updatedAt")
+      : null) ||
     null;
 
   // Unique transfer code reconciliation for Platform Direct Pay (e.g. Rp 147 -> Rp 28.147)
   const isPlatformDirectRail =
+    Boolean(directSession) ||
     String(collection.collectionRail || collection.provider || paymentMethod || "")
       .toUpperCase()
       .includes("DIRECT");
+  const directSessionUniqueCode = Number(getAttr(directSession, "uniqueCode") || 0);
+  const directSessionPayable = Number(getAttr(directSession, "payableAmount") || 0);
   const attemptAmount = Number(getAttr(latestAttempt, "amount") || 0);
   const rawBridgeNote = String(getAttr(latestAttempt, "providerLastMessage") || "");
   const bridgeAmountMatch = rawBridgeNote.match(/Rp\s*([\d.,]+)/i);
@@ -1608,15 +1625,19 @@ const toOrderDetailPayload = (
     ? Number(bridgeAmountMatch[1].replace(/[.,]/g, ""))
     : 0;
   const candidatePaidAmount =
-    attemptAmount > totalAmount
-      ? attemptAmount
-      : parsedBridgeAmount > totalAmount
-        ? parsedBridgeAmount
-        : 0;
+    directSessionPayable > totalAmount
+      ? directSessionPayable
+      : attemptAmount > totalAmount
+        ? attemptAmount
+        : parsedBridgeAmount > totalAmount
+          ? parsedBridgeAmount
+          : 0;
   const rawUniqueDelta =
-    isPlatformDirectRail && candidatePaidAmount > totalAmount
-      ? Math.round(candidatePaidAmount - totalAmount)
-      : 0;
+    directSessionUniqueCode >= 1 && directSessionUniqueCode <= 999
+      ? Math.round(directSessionUniqueCode)
+      : isPlatformDirectRail && candidatePaidAmount > totalAmount
+        ? Math.round(candidatePaidAmount - totalAmount)
+        : 0;
   const uniqueCodeAmount =
     rawUniqueDelta >= 1 && rawUniqueDelta <= 999 ? rawUniqueDelta : 0;
   const paidAmount = uniqueCodeAmount > 0 ? totalAmount + uniqueCodeAmount : totalAmount;
@@ -2048,8 +2069,43 @@ const sendOrderDetail = async (res: any, lookup: string, preferInvoiceLookup = f
     return res.status(404).json({ message: "Not found" });
   }
   const orderId = Number(getAttr(orderItem, "id") || 0);
-  const paymentMetaByOrderId = await loadLatestOrderPaymentDisplayMeta([orderId]);
-  const payload = toOrderDetailPayload(orderItem, paymentMetaByOrderId.get(orderId) ?? null);
+  const [paymentMetaByOrderId, directSessions] = await Promise.all([
+    loadLatestOrderPaymentDisplayMeta([orderId]),
+    orderId > 0
+      ? DirectPaymentSession.findAll({
+          where: { orderId },
+          attributes: [
+            "id",
+            "orderId",
+            "referenceCode",
+            "channelLabel",
+            "baseAmount",
+            "uniqueCode",
+            "payableAmount",
+            "status",
+            "settledBy",
+            "paidAt",
+            "updatedAt",
+          ],
+          order: [
+            ["updatedAt", "DESC"],
+            ["id", "DESC"],
+          ],
+          limit: 5,
+        }).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+  const directSession =
+    directSessions.find(
+      (s: any) => String(getAttr(s, "status") || "").toUpperCase() === "PAID"
+    ) ||
+    directSessions[0] ||
+    null;
+  const payload = toOrderDetailPayload(
+    orderItem,
+    paymentMetaByOrderId.get(orderId) ?? null,
+    directSession
+  );
   const contract = await buildAdminContractForOrder({
     orderId: Number(payload.id || 0),
     orderStatus: payload.rawStatus || payload.status || "pending",

@@ -47,6 +47,7 @@ import { StoreShowcaseProduct } from "./StoreShowcaseProduct.js";
 import { HelpCategory } from "./HelpCategory.js";
 import { HelpArticle } from "./HelpArticle.js";
 import { HelpFeedback } from "./HelpFeedback.js";
+import { MediaAsset } from "./MediaAsset.js";
 import { ensureSystemStoreRoles } from "../services/seller/storeRoles.js";
 function normalizeTableName(input) {
     if (typeof input === "string")
@@ -144,6 +145,7 @@ function initModels() {
     BugReport.initModel(sequelize);
     StoreShowcase.initModel(sequelize);
     StoreShowcaseProduct.initModel(sequelize);
+    MediaAsset.initModel(sequelize);
     HelpCategory.initModel(sequelize);
     HelpArticle.initModel(sequelize);
     HelpFeedback.initModel(sequelize);
@@ -492,4 +494,4 @@ export async function resetDbDev() {
         await sequelize.query("SET FOREIGN_KEY_CHECKS = 1;");
     }
 }
-export { sequelize, User, Store, StoreRole, StoreMember, StoreAuditLog, StorePaymentProfile, StorePaymentProfileRequest, StoreApplication, Product, Category, ProductCategory, Cart, CartItem, Order, OrderItem, Suborder, SuborderItem, Payment, PaymentProof, PaymentStatusLog, OrderCollectionClaim, OrderPaymentAttempt, DuitkuCallbackInbox, IpaymuCallbackInbox, DirectPaymentSession, DirectBridgeEvent, OrderPaymentAttemptEvent, OrderPaymentSecurityEvent, Shipment, TrackingEvent, Coupon, ProductReview, Attribute, Language, Currency, Notification, UserAddress, UserRegistrationVerification, StoreWithdrawal, NewsletterSubscriber, BugReport, StoreShowcase, StoreShowcaseProduct, HelpCategory, HelpArticle, HelpFeedback, };
+export { sequelize, User, Store, StoreRole, StoreMember, StoreAuditLog, StorePaymentProfile, StorePaymentProfileRequest, StoreApplication, Product, Category, ProductCategory, Cart, CartItem, Order, OrderItem, Suborder, SuborderItem, Payment, PaymentProof, PaymentStatusLog, OrderCollectionClaim, OrderPaymentAttempt, DuitkuCallbackInbox, IpaymuCallbackInbox, DirectPaymentSession, DirectBridgeEvent, OrderPaymentAttemptEvent, OrderPaymentSecurityEvent, Shipment, TrackingEvent, Coupon, ProductReview, Attribute, Language, Currency, Notification, UserAddress, UserRegistrationVerification, StoreWithdrawal, NewsletterSubscriber, BugReport, StoreShowcase, StoreShowcaseProduct, HelpCategory, HelpArticle, HelpFeedback, MediaAsset, };

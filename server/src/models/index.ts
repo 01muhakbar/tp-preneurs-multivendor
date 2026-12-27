@@ -47,6 +47,7 @@ import { StoreShowcaseProduct } from "./StoreShowcaseProduct.js";
 import { HelpCategory } from "./HelpCategory.js";
 import { HelpArticle } from "./HelpArticle.js";
 import { HelpFeedback } from "./HelpFeedback.js";
+import { MediaAsset } from "./MediaAsset.js";
 import { ensureSystemStoreRoles } from "../services/seller/storeRoles.js";
 
 type ProductUserIdFkRow = {
@@ -158,6 +159,7 @@ function initModels() {
   BugReport.initModel(sequelize);
   StoreShowcase.initModel(sequelize);
   StoreShowcaseProduct.initModel(sequelize);
+  MediaAsset.initModel(sequelize);
   HelpCategory.initModel(sequelize);
   HelpArticle.initModel(sequelize);
   HelpFeedback.initModel(sequelize);
@@ -603,4 +605,5 @@ export {
   HelpCategory,
   HelpArticle,
   HelpFeedback,
+  MediaAsset,
 };

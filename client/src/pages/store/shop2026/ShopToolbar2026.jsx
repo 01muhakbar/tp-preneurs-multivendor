@@ -128,6 +128,14 @@ export default function ShopToolbar2026({
             {isIndo ? "Terlaris" : "Top Sales"}
           </button>
 
+          <button
+            type="button"
+            className={`tp-shop-sort-tab ${sort === "highest_rated" ? "is-active" : ""}`}
+            onClick={() => onSortChange("highest_rated")}
+          >
+            {isIndo ? "Rating Tertinggi" : "Top Rated"}
+          </button>
+
           {/* Toggleable Price Tab */}
           <button
             type="button"

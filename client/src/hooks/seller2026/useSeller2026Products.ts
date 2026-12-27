@@ -1,10 +1,14 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  bulkSubmitSellerProductsForReview,
   deleteSellerProduct,
+  duplicateSellerProduct,
   getSellerProductAuthoringMeta,
   getSellerProducts,
+  importSellerProducts,
   setSellerProductPublished,
+  submitSellerProductDraftForReview,
 } from "../../api/sellerProducts.ts";
 import {
   adaptSeller2026Products,
@@ -16,6 +20,7 @@ export type Seller2026ProductsQuery = {
   status?: string;
   category?: string;
   stock?: string;
+  productType?: string;
   page?: number;
   limit?: number;
 };
@@ -38,11 +43,15 @@ type SellerProductsApiQuery = {
   categoryIds?: number[];
   status?: string;
   submissionStatus?: "" | "none" | "submitted" | "needs_revision" | "review_queue" | "ready_to_submit";
+  stock?: "" | "in_stock" | "low_stock" | "out_of_stock";
+  productType?: "" | "physical" | "digital" | "service";
 };
 
 const toApiQuery = (query: Seller2026ProductsQuery): SellerProductsApiQuery => {
   const status = String(query.status || "all");
   const category = String(query.category || "all");
+  const stock = String(query.stock || "all");
+  const productType = String(query.productType || "all");
   const apiQuery: SellerProductsApiQuery = {
     page: Number(query.page || 1),
     limit: Number(query.limit || 10),
@@ -67,7 +76,15 @@ const toApiQuery = (query: Seller2026ProductsQuery): SellerProductsApiQuery => {
   } else if (status === "needs_revision") {
     apiQuery.submissionStatus = "needs_revision";
   } else if (status === "draft") {
-    apiQuery.submissionStatus = "none";
+    apiQuery.status = "draft";
+  }
+
+  if (stock === "in_stock" || stock === "low_stock" || stock === "out_of_stock") {
+    apiQuery.stock = stock;
+  }
+
+  if (productType === "physical" || productType === "digital" || productType === "service") {
+    apiQuery.productType = productType;
   }
 
   return apiQuery;
@@ -123,6 +140,49 @@ export function useSeller2026Products(
     },
   });
 
+  const duplicateMutation = useMutation({
+    mutationFn: (productId: string | number) =>
+      duplicateSellerProduct(storeId as number | string, productId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["seller2026", "products", storeId] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-products"] }),
+      ]);
+    },
+  });
+
+  const submitReviewMutation = useMutation({
+    mutationFn: (productId: string | number) =>
+      submitSellerProductDraftForReview(storeId as number | string, productId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["seller2026", "products", storeId] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-products"] }),
+      ]);
+    },
+  });
+
+  const bulkSubmitMutation = useMutation({
+    mutationFn: ({ action, ids }: { action: "submit_review" | "resubmit_review"; ids: number[] }) =>
+      bulkSubmitSellerProductsForReview(storeId as number | string, action, ids),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["seller2026", "products", storeId] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-products"] }),
+      ]);
+    },
+  });
+
+  const importMutation = useMutation({
+    mutationFn: (file: File) => importSellerProducts(storeId as number | string, file),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["seller2026", "products", storeId] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-products"] }),
+      ]);
+    },
+  });
+
   const data = useMemo(() => {
     if (!enabled && !productsQuery.data) {
       return {
@@ -160,5 +220,13 @@ export function useSeller2026Products(
     deleteProduct: deleteMutation.mutateAsync,
     isDeleting: deleteMutation.isPending,
     deletingProductId: deleteMutation.variables ?? null,
+    duplicateProduct: duplicateMutation.mutateAsync,
+    isDuplicating: duplicateMutation.isPending,
+    submitProductForReview: submitReviewMutation.mutateAsync,
+    isSubmittingReview: submitReviewMutation.isPending,
+    bulkSubmitForReview: bulkSubmitMutation.mutateAsync,
+    isBulkSubmitting: bulkSubmitMutation.isPending,
+    importProducts: importMutation.mutateAsync,
+    isImporting: importMutation.isPending,
   };
 }

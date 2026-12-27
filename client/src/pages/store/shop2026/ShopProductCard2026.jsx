@@ -74,6 +74,11 @@ export default function ShopProductCard2026({
   const [imageFailed, setImageFailed] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
 
+  useEffect(() => {
+    setImageIndex(0);
+    setImageFailed(false);
+  }, [card.id, card.image]);
+
   const imageCandidates = useMemo(() => {
     const list = [
       ...(Array.isArray(card.images) ? card.images : []),
@@ -142,9 +147,11 @@ export default function ShopProductCard2026({
     ? (isIndo ? "Tidak Tersedia" : card.purchaseLabel || "Unavailable")
     : card.isDigital
       ? (isIndo ? "Produk Digital" : "Digital")
-      : card.preOrder
-        ? (card.preorderDays ? `Pre-Order ${card.preorderDays}h` : "Pre-Order")
-        : null;
+      : card.isService
+        ? (isIndo ? "Layanan / Jasa" : "Service")
+        : card.preOrder
+          ? (card.preorderDays ? `Pre-Order ${card.preorderDays}h` : "Pre-Order")
+          : null;
 
   return (
     <article className="tp-shopee-card">
@@ -244,7 +251,7 @@ export default function ShopProductCard2026({
             <div className="tp-shopee-card__meta">
               <span className="tp-shopee-card__city">
                 <MapPin className="w-3 h-3 shrink-0" />
-                <small>{card.storeCity || "Makassar"}</small>
+                <small>{card.storeCity || "Indonesia"}</small>
               </span>
             </div>
 
@@ -254,8 +261,24 @@ export default function ShopProductCard2026({
                 type="button"
                 className="tp-shopee-card__quick-cart"
                 onClick={handleQuickAdd}
-                title={isIndo ? "Tambah ke Keranjang" : "Add to Cart"}
-                aria-label={isIndo ? "Tambah ke Keranjang" : "Add to Cart"}
+                title={
+                  card.hasVariants
+                    ? isIndo
+                      ? "Pilih Varian Produk"
+                      : "Select Product Options"
+                    : isIndo
+                      ? "Tambah ke Keranjang"
+                      : "Add to Cart"
+                }
+                aria-label={
+                  card.hasVariants
+                    ? isIndo
+                      ? "Pilih Varian Produk"
+                      : "Select Product Options"
+                    : isIndo
+                      ? "Tambah ke Keranjang"
+                      : "Add to Cart"
+                }
               >
                 {isAdding ? (
                   <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />

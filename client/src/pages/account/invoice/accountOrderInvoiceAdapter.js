@@ -872,7 +872,7 @@ export const buildAccountOrderInvoiceModel = ({
       isMultiStore,
       adminCopyStamp:
         String(generatedContext || "").toLowerCase() === "admin"
-          ? `${isIndo ? "Dicetak via Admin Panel" : "Generated via Admin Panel"} • ${formatDateTime(new Date(), isIndo)}`
+          ? `${isIndo ? "Dicetak via Admin Panel" : "Generated via Admin Panel"} | ${formatDateTime(new Date(), isIndo)}`
           : "",
     },
     customer: {

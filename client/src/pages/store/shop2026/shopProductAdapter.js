@@ -153,13 +153,23 @@ export function mapProductToShopCard(product) {
     stock: Number.isFinite(stockValue) ? stockValue : null,
     preOrder: Boolean(product?.preOrder),
     preorderDays: Number(product?.preorderDays || 0) || null,
-    isDigital: Boolean(product?.isDigital),
+    isDigital: Boolean(product?.isDigital) || readShopText(product?.productType, "").toLowerCase() === "digital",
+    isService: readShopText(product?.productType, "").toLowerCase() === "service",
     productType: readShopText(product?.productType, ""),
+    hasVariants: Boolean(
+      product?.hasVariants ||
+        (Array.isArray(product?.variations) && product.variations.length > 0) ||
+        (product?.variations &&
+          typeof product.variations === "object" &&
+          (Boolean(product.variations.hasVariants) ||
+            (Array.isArray(product.variations.variants) &&
+              product.variations.variants.length > 0)))
+    ),
     isPurchasable,
     purchaseLabel: purchaseState?.label || (stockValue <= 0 ? "Out of stock" : "Unavailable"),
     storeName: readShopText(product?.store?.name, product?.seller?.name, "Local store"),
     storeSlug: readShopText(product?.storeSlug, product?.store?.slug),
-    storeCity: readShopText(product?.store?.city, product?.seller?.city, product?.raw?.store?.city, "Makassar"),
+    storeCity: readShopText(product?.store?.city, product?.seller?.city, product?.raw?.store?.city, ""),
     storeLogo: readShopText(product?.store?.logoUrl, product?.store?.logo, product?.seller?.logoUrl),
     storeBanner: readShopText(product?.store?.bannerUrl, product?.store?.banner),
     soldCount: Number(product?.soldCount ?? product?.sold_count ?? product?.raw?.soldCount ?? 0),
