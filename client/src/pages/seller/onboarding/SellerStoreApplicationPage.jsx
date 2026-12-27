@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -12,11 +12,11 @@ import {
   FileCheck2,
   FileText,
   Headphones,
-  ImagePlus,
   Loader2,
   LogOut,
   MapPin,
   Moon,
+  PlusCircle,
   Save,
   Send,
   ShieldCheck,
@@ -31,12 +31,12 @@ import { api } from "../../../api/axios.ts";
 import {
   cancelUserStoreApplication,
   createUserStoreApplicationDraft,
-  getCurrentUserStoreApplication,
+  enterApprovedStoreWorkspace,
+  getCurrentUserStoreApplicationContext,
   resubmitUserStoreApplication,
   submitUserStoreApplication,
   updateUserStoreApplicationDraft,
 } from "../../../api/userStoreApplications.ts";
-import { listSellerWorkspaceStores } from "../../../api/sellerWorkspace.ts";
 import { useSellerAuth } from "../../../auth/authDomainHooks.js";
 import { useTheme } from "../../../theme/ThemeProvider.jsx";
 import {
@@ -49,7 +49,7 @@ import { getWorkspaceLogoUrl, hasCustomBrandingLogo } from "../../../lib/brandin
 import "./seller-store-application-2026.css";
 
 const APPLICATION_QUERY_KEY = ["seller-store-application", "current"];
-const LOGIN_PATH = "/auth/login?next=/seller/store-application?from=seller-verify-email";
+const LOGIN_PATH = "/seller/login?next=/seller/store-application";
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_FILE_TYPES = new Set([
   "image/jpeg",
@@ -57,6 +57,33 @@ const ALLOWED_FILE_TYPES = new Set([
   "image/webp",
   "application/pdf",
 ]);
+
+const FALLBACK_STORE_CATEGORIES = {
+  en: [
+    "Learning Products & Modules",
+    "Digital Products & Templates",
+    "Books & Educational Publications",
+    "Handmade & Crafts",
+    "Food & Beverage",
+    "Fashion & Apparel",
+    "Electronics & Gadgets",
+    "Services & Consulting",
+    "Beauty & Care",
+    "Home & Living",
+  ],
+  id: [
+    "Produk Pembelajaran & Modul",
+    "Produk Digital & Template",
+    "Buku & Publikasi Edukasi",
+    "Kerajinan & Handmade",
+    "Makanan & Minuman",
+    "Fashion & Pakaian",
+    "Elektronik & Gadget",
+    "Jasa & Layanan",
+    "Kecantikan & Perawatan",
+    "Rumah & Gaya Hidup",
+  ],
+};
 
 const STEPS = [
   { key: "identity", titleKey: "step1Title", icon: Store },
@@ -273,7 +300,15 @@ const TRANSLATIONS = {
     progressCompleted: "Completed",
     progressReady: "Ready",
     allCompletedMsg: "Perfect! Your application is ready for review.",
+    zeroProgressMsg: "Start with Step 1 of 4 to submit your store application.",
     remainingStepsMsg: "Great progress! {count} step{plural} remaining.",
+    startNewApplication: "Start New Application",
+    startingNewApplication: "Starting new draft…",
+    newDraftCreated: "New store application draft is ready.",
+    draftSaveFailed: "Failed to save draft. Please try again.",
+    documentRemovedSaved: "Document removed and draft updated.",
+    openingWorkspace: "Opening Seller Workspace…",
+    storeProfileSection: "1. Basic Store Details",
     verificationStatus: "Verification Status",
     emailVerifiedBadge: "Email Verified",
     verifiedAccount: "Verified account",
@@ -421,7 +456,15 @@ const TRANSLATIONS = {
     progressCompleted: "Selesai",
     progressReady: "Siap",
     allCompletedMsg: "Sempurna! Aplikasi Anda siap untuk ditinjau.",
+    zeroProgressMsg: "Mulai dari Langkah 1 dari 4 untuk mengajukan toko Anda.",
     remainingStepsMsg: "Progres bagus! {count} langkah tersisa.",
+    startNewApplication: "Mulai Aplikasi Toko Baru",
+    startingNewApplication: "Menyiapkan draf baru…",
+    newDraftCreated: "Draf aplikasi toko baru siap diisi.",
+    draftSaveFailed: "Gagal menyimpan draf. Silakan coba lagi.",
+    documentRemovedSaved: "Dokumen dihapus dan draf diperbarui.",
+    openingWorkspace: "Membuka Ruang Kerja Penjual…",
+    storeProfileSection: "1. Detail Dasar Toko",
     verificationStatus: "Status Verifikasi",
     emailVerifiedBadge: "Email Terverifikasi",
     verifiedAccount: "Akun terverifikasi",
@@ -479,13 +522,29 @@ const text = (value) => String(value ?? "").trim();
 const errorMessage = (error, fallback) =>
   error?.response?.data?.message || error?.message || fallback;
 
+const sanitizePhoneInput = (value) => {
+  let cleaned = String(value ?? "").replace(/\s+/g, "");
+  if (cleaned.startsWith("+62")) cleaned = cleaned.slice(3);
+  else if (cleaned.startsWith("62") && cleaned.length > 3) cleaned = cleaned.slice(2);
+  return cleaned;
+};
+
+const normalizeStoredPhone = (value) => {
+  const digits = String(value ?? "").replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.startsWith("62")) return `+${digits}`;
+  if (digits.startsWith("0")) return `+62${digits.slice(1)}`;
+  return `+62${digits}`;
+};
+
 function applicationToForm(application, user) {
+  const initialOwnerPhone = sanitizePhoneInput(user?.phoneNumber || "");
   if (!application) {
     return {
       ...INITIAL_FORM,
       ownerName: user?.name || "",
       ownerEmail: user?.email || "",
-      ownerPhone: user?.phoneNumber || "",
+      ownerPhone: initialOwnerPhone,
     };
   }
   const owner = application.ownerIdentitySnapshot || {};
@@ -505,7 +564,7 @@ function applicationToForm(application, user) {
     category: store.storeCategory || metadata.category || "",
     ownerName: owner.fullName || metadata.ownerName || user?.name || "",
     ownerEmail: owner.email || metadata.ownerEmail || application.applicant?.email || user?.email || "",
-    ownerPhone: owner.phoneNumber || metadata.ownerPhone || user?.phoneNumber || "",
+    ownerPhone: sanitizePhoneInput(owner.phoneNumber || metadata.ownerPhone || user?.phoneNumber || ""),
     birthDate: owner.birthDate || metadata.birthDate || "",
     identityType: owner.identityType || metadata.identityType || "KTP",
     identityNumber: compliance.identityNumber || metadata.identityNumber || "",
@@ -533,8 +592,8 @@ function applicationToForm(application, user) {
       )
     ),
     email: metadata.email || compliance.supportEmail || "",
-    phone: metadata.phone || metadata.whatsapp || address.phoneNumber || owner.phoneNumber || "",
-    whatsapp: metadata.whatsapp || metadata.phone || address.phoneNumber || owner.phoneNumber || "",
+    phone: sanitizePhoneInput(metadata.phone || metadata.whatsapp || address.phoneNumber || owner.phoneNumber || ""),
+    whatsapp: sanitizePhoneInput(metadata.whatsapp || metadata.phone || address.phoneNumber || owner.phoneNumber || ""),
     addressLine1: metadata.addressLine1 || "",
     addressLine2: metadata.addressLine2 || "",
     province: metadata.province || "",
@@ -587,13 +646,16 @@ function metadataFromForm(form) {
 }
 
 function formToPayload(form, visualStep) {
+  const normalizedPhone = normalizeStoredPhone(form.phone);
+  const normalizedWhatsapp = normalizeStoredPhone(form.whatsapp || form.phone);
+  const normalizedOwnerPhone = normalizeStoredPhone(form.ownerPhone);
   return {
     currentStep: SERVER_STEPS[visualStep] || "store_information",
     ownerIdentitySnapshot: {
       fullName: text(form.ownerName) || null,
       operationalContactName: text(form.ownerName) || null,
       email: text(form.ownerEmail) || null,
-      phoneNumber: text(form.ownerPhone) || null,
+      phoneNumber: normalizedOwnerPhone,
       birthDate: text(form.birthDate) || null,
       identityType: text(form.identityType) || null,
       identityLegalName: text(form.ownerName) || null,
@@ -609,7 +671,7 @@ function formToPayload(form, visualStep) {
     },
     operationalAddressSnapshot: {
       contactName: text(form.ownerName) || null,
-      phoneNumber: text(form.phone) || text(form.ownerPhone) || null,
+      phoneNumber: normalizedPhone || normalizedOwnerPhone,
       addressLine1: text(form.businessAddress) || text(form.addressLine1) || null,
       addressLine2: text(form.addressLine2) || null,
       city: text(form.businessCity) || text(form.city) || null,
@@ -621,7 +683,7 @@ function formToPayload(form, visualStep) {
     },
     complianceSnapshot: {
       supportEmail: text(form.email) || text(form.ownerEmail) || null,
-      supportPhone: text(form.phone) || text(form.whatsapp) || text(form.ownerPhone) || null,
+      supportPhone: normalizedPhone || normalizedWhatsapp || normalizedOwnerPhone,
       taxId: text(form.taxNumber) || null,
       identityNumber: text(form.identityNumber) || null,
       productTypes: text(form.category) || null,
@@ -661,6 +723,7 @@ function validateStep(form, step, lang = "en") {
   if (step === 0) {
     required("storeName", isId ? "Nama Toko" : "Store Name");
     required("storeSlug", isId ? "Slug Toko" : "Store Slug");
+    required("category", isId ? "Kategori Toko" : "Store Category");
     required("email", isId ? "Email Toko" : "Store Email");
     required("phone", isId ? "Nomor WhatsApp / Telepon" : "WhatsApp / Phone number");
     required("addressLine1", isId ? "Alamat Baris 1" : "Address Line 1");
@@ -675,7 +738,7 @@ function validateStep(form, step, lang = "en") {
       errors.email = tStr("emailInvalid");
     }
     const cleanPhone = text(form.phone).replace(/[\s-]/g, "");
-    if (cleanPhone && !/^(?:\+?62|0)?8[0-9]{8,13}$/.test(cleanPhone)) {
+    if (cleanPhone && !/^(?:\+?62|0)?8[1-9][0-9]{6,11}$/.test(cleanPhone)) {
       errors.phone = tStr("phoneInvalid");
     }
   }
@@ -698,7 +761,7 @@ function validateStep(form, step, lang = "en") {
       errors.ownerEmail = tStr("emailInvalid");
     }
     const cleanOwnerPhone = text(form.ownerPhone).replace(/[\s-]/g, "");
-    if (cleanOwnerPhone && !/^(?:\+?62|0)?8[0-9]{8,13}$/.test(cleanOwnerPhone)) {
+    if (cleanOwnerPhone && !/^(?:\+?62|0)?8[1-9][0-9]{6,11}$/.test(cleanOwnerPhone)) {
       errors.ownerPhone = tStr("phoneInvalid");
     }
     if (form.birthDate) {
@@ -811,25 +874,24 @@ function Field({
 function SellerIllustration() {
   return (
     <div className="ssa-store-art" aria-hidden="true">
-      <div className="ssa-store-roof">
-        <span />
-        <span />
-        <span />
-        <span />
-        <span />
-      </div>
-      <div className="ssa-store-frame">
-        <div className="ssa-store-window">
-          <span>TP</span>
+      <div className="ssa-art-cloud ssa-art-cloud--one" />
+      <div className="ssa-art-cloud ssa-art-cloud--two" />
+      <div className="ssa-art-arrow ssa-art-arrow--one" />
+      <div className="ssa-art-arrow ssa-art-arrow--two" />
+      <div className="ssa-art-shop">
+        <div className="ssa-art-awning">
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
         </div>
-        <div className="ssa-store-door" />
+        <div className="ssa-art-door">TP</div>
+        <div className="ssa-art-window" />
       </div>
-      <div className="ssa-store-box ssa-store-box--one" />
-      <div className="ssa-store-box ssa-store-box--two" />
-      <div className="ssa-store-bag">
-        <span />
-        <small>TP</small>
-      </div>
+      <div className="ssa-art-box ssa-art-box--one" />
+      <div className="ssa-art-box ssa-art-box--two" />
+      <div className="ssa-art-bag">TP</div>
     </div>
   );
 }
@@ -837,7 +899,7 @@ function SellerIllustration() {
 export default function SellerStoreApplicationPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user } = useSellerAuth();
+  const { user, logout, refreshSession } = useSellerAuth();
   const { resolvedTheme, setTheme } = useTheme();
   const [lang, setLang] = useState(getInitialLang);
   const [step, setStep] = useState(0);
@@ -847,8 +909,12 @@ export default function SellerStoreApplicationPage() {
   const [actionError, setActionError] = useState("");
   const [uploading, setUploading] = useState({});
   const [uploadErrors, setUploadErrors] = useState({});
-  const [workspaceSlug, setWorkspaceSlug] = useState("");
+  const [isOpeningWorkspace, setIsOpeningWorkspace] = useState(false);
+  const [isStartingNewDraft, setIsStartingNewDraft] = useState(false);
+  const hydratedSignatureRef = useRef("");
+  const slugManuallyEditedRef = useRef(false);
   const { branding } = useStoreBranding();
+  const brandDisplayName = String(branding?.workspaceBrandName || "TP Preneurs").trim();
 
   const t = useCallback((key) => {
     return TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.en?.[key] ?? key;
@@ -879,12 +945,101 @@ export default function SellerStoreApplicationPage() {
     } catch {}
   };
 
+  const applicationQuery = useQuery({
+    queryKey: APPLICATION_QUERY_KEY,
+    queryFn: getCurrentUserStoreApplicationContext,
+    retry: false,
+  });
+
+  const categoriesQuery = useQuery({
+    queryKey: ["public-categories", "store-application"],
+    queryFn: async () => {
+      try {
+        const res = await api.get("/categories");
+        const list = res?.data?.data || res?.data?.items || res?.data || [];
+        return Array.isArray(list)
+          ? list.map((item) => text(item?.name)).filter(Boolean)
+          : [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const application = applicationQuery.data?.application || null;
+  const activeAuthScope = applicationQuery.data?.authScope || (user ? "seller" : "account");
+  const effectiveUser = useMemo(
+    () => applicationQuery.data?.applicant || user || null,
+    [applicationQuery.data?.applicant, user]
+  );
+
+  const storeCategoryOptions = useMemo(() => {
+    const dbNames = Array.isArray(categoriesQuery.data) ? categoriesQuery.data : [];
+    const fallbackNames = FALLBACK_STORE_CATEGORIES[lang] || FALLBACK_STORE_CATEGORIES.en;
+    const merged = Array.from(
+      new Set([
+        ...(form.category ? [form.category] : []),
+        ...dbNames,
+        ...fallbackNames,
+      ])
+    ).filter(Boolean);
+    return merged;
+  }, [categoriesQuery.data, lang, form.category]);
+
   const handleLogout = async () => {
     try {
-      await api.post("/auth/logout");
-      navigate("/seller/login", { replace: true });
-    } catch {
-      navigate("/seller/login", { replace: true });
+      await logout(activeAuthScope);
+    } finally {
+      navigate(activeAuthScope === "account" ? "/auth/login" : "/seller/login", { replace: true });
+    }
+  };
+
+  const handleOpenApprovedWorkspace = async () => {
+    if (!application?.id) return;
+    setIsOpeningWorkspace(true);
+    setActionError("");
+    try {
+      const handoff = await enterApprovedStoreWorkspace(application.id);
+      await refreshSession({}, "seller");
+      navigate(handoff.redirectTo || "/seller/login", { replace: true });
+    } catch (error) {
+      setActionError(
+        errorMessage(
+          error,
+          lang === "id"
+            ? "Gagal membuka Ruang Kerja Penjual. Silakan masuk melalui Login Seller."
+            : "Failed to open Seller Workspace. Please sign in via Seller Login."
+        )
+      );
+    } finally {
+      setIsOpeningWorkspace(false);
+    }
+  };
+
+  const handleStartNewApplication = async () => {
+    setIsStartingNewDraft(true);
+    setActionError("");
+    setNotice("");
+    try {
+      const freshDraft = await createUserStoreApplicationDraft({
+        currentStep: "store_information",
+      });
+      hydratedSignatureRef.current = "";
+      slugManuallyEditedRef.current = false;
+      queryClient.setQueryData(APPLICATION_QUERY_KEY, (prev) => ({
+        ...(prev || {}),
+        application: freshDraft,
+      }));
+      setForm(applicationToForm(freshDraft, effectiveUser));
+      setStep(0);
+      setErrors({});
+      setNotice(t("newDraftCreated"));
+    } catch (error) {
+      setActionError(errorMessage(error, t("draftSaveFailed")));
+    } finally {
+      setIsStartingNewDraft(false);
     }
   };
 
@@ -955,61 +1110,47 @@ export default function SellerStoreApplicationPage() {
     }
   }, []);
 
-  const applicationQuery = useQuery({
-    queryKey: APPLICATION_QUERY_KEY,
-    queryFn: getCurrentUserStoreApplication,
-    retry: false,
-  });
-  const application = applicationQuery.data;
-
   useEffect(() => {
     if (applicationQuery.isError && applicationQuery.error?.response?.status === 401) {
       navigate(LOGIN_PATH, { replace: true });
     }
   }, [applicationQuery.error, applicationQuery.isError, navigate]);
 
+  // Hydrate ONLY when server application identity/timestamp changes — NEVER reset user edits on language change!
   useEffect(() => {
     if (!applicationQuery.isSuccess) return;
-    const nextForm = applicationToForm(application, user);
+    const signature = `${application?.id || "none"}:${application?.updatedAt || ""}:${effectiveUser?.id || ""}`;
+    if (hydratedSignatureRef.current === signature) return;
+    hydratedSignatureRef.current = signature;
+
+    const nextForm = applicationToForm(application, effectiveUser);
     setForm(nextForm);
+    slugManuallyEditedRef.current = Boolean(nextForm.storeSlug);
     if (application?.currentStep) {
       let serverStep = SERVER_STEPS.indexOf(application.currentStep);
       if (application.currentStep === "payout_payment") {
         serverStep = 3;
       }
-      const step0Errors = validateStep(nextForm, 0, lang);
-      if (Object.keys(step0Errors).length > 0) {
-        serverStep = 0;
-      }
       if (serverStep >= 0) setStep(serverStep);
     }
-  }, [application, applicationQuery.isSuccess, user, lang]);
+  }, [application, applicationQuery.isSuccess, effectiveUser]);
 
-  useEffect(() => {
-    if (application?.status !== "approved") return;
-    let active = true;
-    listSellerWorkspaceStores()
-      .then((stores) => {
-        if (!active) return;
-        const match = stores.find((store) =>
-          application.activation?.storeId
-            ? Number(store.id) === Number(application.activation.storeId)
-            : true
-        );
-        setWorkspaceSlug(match?.slug || match?.storeSlug || application.activation?.storeSlug || "");
-      })
-      .catch(() => setWorkspaceSlug(application.activation?.storeSlug || ""));
-    return () => { active = false; };
-  }, [application]);
+  const workspaceSlug = application?.activation?.storeSlug || "";
 
   const saveMutation = useMutation({
     mutationFn: async ({ draft, visualStep }) => {
       const payload = formToPayload(draft, visualStep);
-      return application?.id
+      return application?.id && ["draft", "revision_requested"].includes(application.status)
         ? updateUserStoreApplicationDraft(application.id, payload)
         : createUserStoreApplicationDraft(payload);
     },
-    onSuccess: (saved) => queryClient.setQueryData(APPLICATION_QUERY_KEY, saved),
+    onSuccess: (saved) => {
+      hydratedSignatureRef.current = `${saved?.id || "none"}:${saved?.updatedAt || ""}:${effectiveUser?.id || ""}`;
+      queryClient.setQueryData(APPLICATION_QUERY_KEY, (prev) => ({
+        ...(prev || {}),
+        application: saved,
+      }));
+    },
   });
 
   const actionMutation = useMutation({
@@ -1018,17 +1159,29 @@ export default function SellerStoreApplicationPage() {
       if (action === "resubmit") return resubmitUserStoreApplication(id);
       return cancelUserStoreApplication(id);
     },
-    onSuccess: (saved) => queryClient.setQueryData(APPLICATION_QUERY_KEY, saved),
+    onSuccess: (saved) => {
+      hydratedSignatureRef.current = `${saved?.id || "none"}:${saved?.updatedAt || ""}:${effectiveUser?.id || ""}`;
+      queryClient.setQueryData(APPLICATION_QUERY_KEY, (prev) => ({
+        ...(prev || {}),
+        application: saved,
+      }));
+    },
   });
 
   const isEditable = !application || Boolean(application.workflow?.canEdit);
-  const isBusy = saveMutation.isPending || actionMutation.isPending;
+  const isBusy = saveMutation.isPending || actionMutation.isPending || isStartingNewDraft;
 
   const updateField = useCallback((name, value) => {
+    const cleanValue =
+      name === "phone" || name === "ownerPhone" ? sanitizePhoneInput(value) : value;
+    if (name === "storeSlug") {
+      slugManuallyEditedRef.current = Boolean(text(cleanValue));
+    }
+
     setForm((current) => {
       const next = {
         ...current,
-        [name]: value,
+        [name]: cleanValue,
         ...(name === "ownerProvince"
           ? { ownerCity: "", ownerSubdistrict: "" }
           : {}),
@@ -1038,40 +1191,41 @@ export default function SellerStoreApplicationPage() {
           : {}),
         ...(name === "businessCity" ? { businessSubdistrict: "" } : {}),
       };
-      
-      if (name === "storeName") {
-        next.storeSlug = (value || "")
+
+      if (name === "storeName" && !slugManuallyEditedRef.current) {
+        next.storeSlug = (cleanValue || "")
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, "-")
           .replace(/(^-|-$)+/g, "");
       }
 
       if (name === "phone") {
-        next.whatsapp = value;
+        next.whatsapp = cleanValue;
       }
 
       if (current.sameAsOwnerAddress) {
-        if (name === "residentialAddress") next.businessAddress = value;
-        if (name === "ownerCountry") next.businessCountry = value;
+        if (name === "residentialAddress") next.businessAddress = cleanValue;
+        if (name === "ownerCountry") next.businessCountry = cleanValue;
         if (name === "ownerProvince") {
-          next.businessProvince = value;
+          next.businessProvince = cleanValue;
           next.businessCity = "";
           next.businessSubdistrict = "";
         }
         if (name === "ownerCity") {
-          next.businessCity = value;
+          next.businessCity = cleanValue;
           next.businessSubdistrict = "";
         }
-        if (name === "ownerSubdistrict") next.businessSubdistrict = value;
-        if (name === "ownerPostalCode") next.businessPostalCode = value;
+        if (name === "ownerSubdistrict") next.businessSubdistrict = cleanValue;
+        if (name === "ownerPostalCode") next.businessPostalCode = cleanValue;
       }
-      
+
       return next;
     });
     setErrors((current) => {
       const next = { ...current };
       delete next[name];
       if (name === "phone") delete next.whatsapp;
+      if (name === "storeName" && !slugManuallyEditedRef.current) delete next.storeSlug;
       if (name === "ownerProvince") {
         delete next.ownerCity;
         delete next.ownerSubdistrict;
@@ -1096,16 +1250,27 @@ export default function SellerStoreApplicationPage() {
       setNotice(message || t("draftSavedSecurely"));
       return saved;
     } catch (error) {
-      setActionError(errorMessage(error, t("draftSavedSecurely")));
+      setActionError(errorMessage(error, t("draftSaveFailed")));
       throw error;
     }
   }, [form, saveMutation, step, t]);
+
+  const focusFirstFieldError = (stepErrors) => {
+    const firstKey = Object.keys(stepErrors || {})[0];
+    if (!firstKey) return;
+    window.requestAnimationFrame(() => {
+      const node = document.getElementById(`ssa-${firstKey}`);
+      node?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      node?.focus?.();
+    });
+  };
 
   const continueStep = async () => {
     const stepErrors = validateStep(form, step, lang);
     if (Object.keys(stepErrors).length) {
       setErrors(stepErrors);
       setActionError(t("completeFieldsBeforeCont"));
+      focusFirstFieldError(stepErrors);
       return;
     }
     try {
@@ -1147,9 +1312,22 @@ export default function SellerStoreApplicationPage() {
     try {
       const body = new FormData();
       body.append("file", file);
-      const response = await api.post("/upload", body, { headers: { "Content-Type": "multipart/form-data" } });
+      const response = await api.post("/upload", body, {
+        headers: {
+          "Content-Type": "multipart/form-data",
+          "X-Auth-Onboarding": "store-application",
+        },
+      });
+      const uploadedUrl = text(response?.data?.data?.url);
+      if (!uploadedUrl) {
+        throw new Error(
+          lang === "id"
+            ? "Unggahan tidak mengembalikan URL berkas. Silakan coba lagi."
+            : "Upload succeeded without returning a file URL. Please try again."
+        );
+      }
       const metadata = {
-        url: response?.data?.data?.url,
+        url: uploadedUrl,
         fileName: file.name,
         size: file.size,
         mimeType: file.type,
@@ -1172,10 +1350,18 @@ export default function SellerStoreApplicationPage() {
     }
   };
 
-  const removeDocument = (key) => {
+  const removeDocument = async (key) => {
     const documents = { ...form.documents };
     delete documents[key];
-    setForm((current) => ({ ...current, documents }));
+    const next = { ...form, documents };
+    setForm(next);
+    if (isEditable && application?.id) {
+      try {
+        await saveDraft({ draft: next, message: t("documentRemovedSaved") });
+      } catch {
+        // saveDraft sets actionError
+      }
+    }
   };
 
   const submitApplication = async () => {
@@ -1185,13 +1371,14 @@ export default function SellerStoreApplicationPage() {
       const firstInvalidStep = STEPS.findIndex((_entry, index) => Object.keys(validateStep(form, index, lang)).length > 0);
       if (firstInvalidStep >= 0) setStep(firstInvalidStep);
       setActionError(t("completeRequiredBeforeSubmit"));
+      window.setTimeout(() => focusFirstFieldError(allErrors), 60);
       return;
     }
     setActionError("");
     setNotice("");
     try {
       const saved = await saveDraft({ visualStep: 3, message: "" });
-      const wantsResubmit = ["revision_requested", "rejected"].includes(saved.status);
+      const wantsResubmit = saved.status === "revision_requested";
       const allowed = wantsResubmit ? saved.workflow?.canResubmit : saved.workflow?.canSubmit;
       if (!allowed) {
         const missing = Array.isArray(saved.completeness?.missingFields)
@@ -1214,7 +1401,7 @@ export default function SellerStoreApplicationPage() {
         id: saved.id,
       });
       setNotice(wantsResubmit ? t("appResubmittedNotice") : t("appSubmittedNotice"));
-      setForm(applicationToForm(submitted));
+      setForm(applicationToForm(submitted, effectiveUser));
     } catch (error) {
       setActionError(errorMessage(error, "Unable to submit your application."));
     }
@@ -1273,13 +1460,13 @@ export default function SellerStoreApplicationPage() {
       return (
         <div className="ssa-section-stack">
           <section className="ssa-form-section">
-            <h3><Store size={18} /> <span>{t("storeIdentitySection")}</span></h3>
+            <h3><Store size={18} /> <span>{t("storeProfileSection")}</span></h3>
             <div className="ssa-form-grid ssa-form-grid--two">
               <Field label={t("storeName")} name="storeName" value={form.storeName} error={errors.storeName} required placeholder={lang === "id" ? "contoh: Studio Kerajinan Acme" : "e.g. Acme Craft Studio"} {...common} />
               <Field label={t("storeSlug")} name="storeSlug" value={form.storeSlug} error={errors.storeSlug} required hint={t("storeSlugHint")} {...common} />
             </div>
             <div className="ssa-form-grid" style={{ marginTop: 18 }}>
-              <Field label={t("storeCategory")} name="category" value={form.category} error={errors.category} required as="select" options={["Fashion & Apparel", "Handmade & Crafts", "Food & Beverage", "Electronics & Gadgets", "Beauty & Care", "Home & Living"]} placeholder={t("selectCategory")} {...common} />
+              <Field label={t("storeCategory")} name="category" value={form.category} error={errors.category} required as="select" options={storeCategoryOptions} placeholder={t("selectCategory")} {...common} />
             </div>
           </section>
 
@@ -1306,7 +1493,7 @@ export default function SellerStoreApplicationPage() {
             
             <Field label={t("subdistrict")} name="district" value={form.district} error={errors.district} required as="select" options={getDistrictOptions(form.province, form.city, form.district)} placeholder={form.city ? t("selectSubdistrict") : t("selectCityFirst")} {...common} disabled={!isEditable || !form.city} />
             <Field label={t("postalCode")} name="postalCode" value={form.postalCode} error={errors.postalCode} required inputMode="numeric" {...common} />
-            <Field label={t("country")} name="country" value={form.country} error={errors.country} required {...common} />
+            <Field label={t("country")} name="country" value={form.country} error={errors.country} required {...common} disabled />
           </div>
         </div>
       );
@@ -1403,8 +1590,8 @@ export default function SellerStoreApplicationPage() {
                 required
                 className="ssa-span-three"
                 autoComplete="street-address"
-                disabled={!isEditable || Boolean(form.sameAsOwnerAddress)}
                 {...common}
+                disabled={!isEditable || Boolean(form.sameAsOwnerAddress)}
               />
               <Field
                 label={t("provinceState")}
@@ -1415,8 +1602,8 @@ export default function SellerStoreApplicationPage() {
                 as="select"
                 options={businessProvinceOptions}
                 placeholder={t("selectProvince")}
-                disabled={!isEditable || Boolean(form.sameAsOwnerAddress)}
                 {...common}
+                disabled={!isEditable || Boolean(form.sameAsOwnerAddress)}
               />
               <Field
                 label={t("cityRegency")}
@@ -1427,8 +1614,8 @@ export default function SellerStoreApplicationPage() {
                 as="select"
                 options={businessCityOptions}
                 placeholder={form.businessProvince ? t("selectCity") : t("selectProvinceFirst")}
-                disabled={!isEditable || !form.businessProvince || Boolean(form.sameAsOwnerAddress)}
                 {...common}
+                disabled={!isEditable || !form.businessProvince || Boolean(form.sameAsOwnerAddress)}
               />
               <Field
                 label={t("subdistrict")}
@@ -1439,8 +1626,8 @@ export default function SellerStoreApplicationPage() {
                 as="select"
                 options={businessSubdistrictOptions}
                 placeholder={form.businessCity ? t("selectSubdistrict") : t("selectCityFirst")}
-                disabled={!isEditable || !form.businessCity || Boolean(form.sameAsOwnerAddress)}
                 {...common}
+                disabled={!isEditable || !form.businessCity || Boolean(form.sameAsOwnerAddress)}
               />
               <Field
                 label={t("postalCode")}
@@ -1449,8 +1636,8 @@ export default function SellerStoreApplicationPage() {
                 error={errors.businessPostalCode}
                 required
                 inputMode="numeric"
-                disabled={!isEditable || Boolean(form.sameAsOwnerAddress)}
                 {...common}
+                disabled={!isEditable || Boolean(form.sameAsOwnerAddress)}
               />
             </div>
           </section>
@@ -1514,22 +1701,27 @@ export default function SellerStoreApplicationPage() {
   return (
     <main className="ssa-page notranslate" translate="no">
       <aside className="ssa-sidebar">
-        <Link to="/seller/login" className="ssa-brand" aria-label="TP Preneurs Seller Workspace">
-          <span 
-            className="ssa-brand-mark"
-            style={hasCustomBrandingLogo(branding?.sellerLogoUrl) ? { background: "transparent", boxShadow: "none" } : undefined}
-          >
-            {hasCustomBrandingLogo(branding?.sellerLogoUrl) ? (
-              <img 
-                src={getWorkspaceLogoUrl("seller", branding?.sellerLogoUrl)} 
-                alt="Seller Logo" 
-                style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: "inherit" }} 
-              />
-            ) : (
-              "TP"
-            )}
-          </span>
-          <span><strong>TP <b>Preneurs</b></strong><small>SELLER WORKSPACE</small></span>
+        <Link
+          to={activeAuthScope === "account" ? "/user/overview" : "/seller/login"}
+          className={`ssa-brand ${hasCustomBrandingLogo(branding?.sellerLogoUrl) ? "ssa-brand--custom" : ""}`}
+          aria-label={`${brandDisplayName} Seller Workspace`}
+        >
+          {hasCustomBrandingLogo(branding?.sellerLogoUrl) ? (
+            <>
+              <span className="ssa-brand-logo-wrap">
+                <img
+                  src={getWorkspaceLogoUrl("seller", branding?.sellerLogoUrl)}
+                  alt={brandDisplayName}
+                />
+              </span>
+              <small>SELLER WORKSPACE</small>
+            </>
+          ) : (
+            <>
+              <span className="ssa-brand-mark">TP</span>
+              <span><strong>{brandDisplayName}</strong><small>SELLER WORKSPACE</small></span>
+            </>
+          )}
         </Link>
         <div className="ssa-sidebar-copy">
           <i />
@@ -1546,7 +1738,7 @@ export default function SellerStoreApplicationPage() {
             <strong>{t("needHelp")}</strong>
             <span>{t("supportTeamDesc")}</span>
           </div>
-          <a href="mailto:support@tpreneurs.com"><span>{t("contactSupport")}</span> <ArrowRight size={16} /></a>
+          <Link to="/contact-us"><span>{t("contactSupport")}</span> <ArrowRight size={16} /></Link>
         </div>
       </aside>
 
@@ -1638,30 +1830,52 @@ export default function SellerStoreApplicationPage() {
               </div>
             )}
             {!isEditable && status !== "approved" && (
-              <div className="ssa-workflow-message" style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <div className="ssa-workflow-message" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
                 <Clock3 size={22} className="shrink-0" style={{ color: "#38bdf8" }} />
-                <div>
-                  <strong>{application?.statusMeta?.label || t("appUnderReview")}</strong>
+                <div style={{ flex: 1, minWidth: 200 }}>
+                  <strong>{formatStatus(status)}</strong>
                   <span style={{ display: "block", marginTop: 2 }}>
-                    {application?.statusMeta?.description || t("appUnderReviewDesc")}
+                    {["rejected", "cancelled"].includes(status)
+                      ? lang === "id"
+                        ? "Aplikasi sebelumnya telah ditutup. Anda dapat memulai pengajuan aplikasi toko baru kapan saja."
+                        : "Your previous application is closed. You can start a new store application anytime."
+                      : t("appUnderReviewDesc")}
                   </span>
                 </div>
+                {["rejected", "cancelled"].includes(status) ? (
+                  <button
+                    type="button"
+                    className="ssa-button ssa-button--primary"
+                    style={{ minHeight: 36, padding: "0 14px" }}
+                    onClick={handleStartNewApplication}
+                    disabled={isStartingNewDraft}
+                  >
+                    {isStartingNewDraft ? <Loader2 className="ssa-spin" size={16} /> : <PlusCircle size={16} />}
+                    <span>{isStartingNewDraft ? t("startingNewApplication") : t("startNewApplication")}</span>
+                  </button>
+                ) : null}
               </div>
             )}
             {status === "approved" && (
               <div className="ssa-workflow-message ssa-workflow-message--success" role="status">
                 <strong>{t("appApprovedTitle")}</strong>
                 <span>{workspaceSlug ? t("appApprovedReady") : t("appApprovedFinishing")}</span>
-                {workspaceSlug && (
-                  <Link to={`/seller/stores/${encodeURIComponent(workspaceSlug)}`}>
-                    <span>{t("openSellerWorkspace")}</span> <ArrowRight size={16} />
-                  </Link>
-                )}
+                <button
+                  type="button"
+                  onClick={handleOpenApprovedWorkspace}
+                  disabled={isOpeningWorkspace}
+                  className="ssa-button ssa-button--primary"
+                  style={{ marginLeft: "auto", minHeight: 36, padding: "0 14px" }}
+                >
+                  {isOpeningWorkspace ? <Loader2 className="ssa-spin" size={15} /> : null}
+                  <span>{isOpeningWorkspace ? t("openingWorkspace") : t("openSellerWorkspace")}</span>
+                  <ArrowRight size={16} />
+                </button>
               </div>
             )}
 
             <form className="ssa-form-card" onSubmit={(event) => event.preventDefault()}>
-              <div className="ssa-card-title"><ActiveStepIcon size={20} /><strong>{t(STEPS[step].titleKey)}</strong>{application?.statusMeta ? <span>{application.statusMeta.label}</span> : null}</div>
+              <div className="ssa-card-title"><ActiveStepIcon size={20} /><strong>{t(STEPS[step].titleKey)}</strong><span>{formatStatus(status)}</span></div>
               {renderStep()}
 
               {(actionError || notice) && <div className={`ssa-action-message ${actionError ? "is-error" : "is-success"}`} role={actionError ? "alert" : "status"}>{actionError || notice}</div>}
@@ -1713,9 +1927,11 @@ export default function SellerStoreApplicationPage() {
                 <p>
                   {progress === 100
                     ? t("allCompletedMsg")
-                    : t("remainingStepsMsg")
-                        .replace("{count}", String(STEPS.length - completedCount))
-                        .replace("{plural}", STEPS.length - completedCount === 1 ? "" : (lang === "id" ? "" : "s"))}
+                    : completedCount === 0
+                      ? t("zeroProgressMsg")
+                      : t("remainingStepsMsg")
+                          .replace("{count}", String(STEPS.length - completedCount))
+                          .replace("{plural}", STEPS.length - completedCount === 1 ? "" : (lang === "id" ? "" : "s"))}
                   <b>{formatStatus(status)}</b>
                 </p>
               </div>
@@ -1726,7 +1942,7 @@ export default function SellerStoreApplicationPage() {
                 <CheckCircle2 size={43} />
                 <div>
                   <strong>{t("emailVerifiedBadge")}</strong>
-                  <span>{form.ownerEmail || application?.applicant?.email || t("verifiedAccount")}</span>
+                  <span>{form.ownerEmail || effectiveUser?.email || application?.applicant?.email || t("verifiedAccount")}</span>
                   <small>{t("identityLinked")}</small>
                 </div>
               </div>
@@ -1736,8 +1952,8 @@ export default function SellerStoreApplicationPage() {
               <div className="ssa-requirements">
                 {STEPS.map((entry, index) => (
                   <button type="button" className={step === index ? "is-active" : ""} key={entry.key} onClick={() => setStep(index)}>
-                    {stepValidity[index] ? <CheckCircle2 size={16} /> : <span />}
-                    <span>{t(entry.titleKey)}</span>
+                    {stepValidity[index] ? <CheckCircle2 size={16} /> : <span className="ssa-req-dot" aria-hidden="true" />}
+                    <span className="ssa-req-label">{t(entry.titleKey)}</span>
                   </button>
                 ))}
               </div>
@@ -1778,15 +1994,15 @@ export default function SellerStoreApplicationPage() {
                 <h2>{t("needHelpSide")}</h2>
                 <p>{t("supportTeamReady")}</p>
               </div>
-              <a href="mailto:support@tpreneurs.com"><span>{t("contactSupport")}</span> <ArrowRight size={16} /></a>
+              <Link to="/contact-us"><span>{t("contactSupport")}</span> <ArrowRight size={16} /></Link>
             </section>
           </aside>
         </div>
         <footer className="ssa-footer">
-          <span>{t("copyright")}</span>
+          <span>© 2026 {brandDisplayName}. {lang === "id" ? "Hak cipta dilindungi." : "All rights reserved."}</span>
           <nav>
-            <a href="/terms">{t("termsOfService")}</a>
-            <a href="/privacy">{t("privacyPolicy")}</a>
+            <a href="/terms-and-conditions" target="_blank" rel="noopener noreferrer">{t("termsOfService")}</a>
+            <a href="/privacy-policy" target="_blank" rel="noopener noreferrer">{t("privacyPolicy")}</a>
           </nav>
         </footer>
       </section>

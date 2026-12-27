@@ -1,7 +1,9 @@
 import { Router } from "express";
 import { Op } from "sequelize";
+import jwt, { type SignOptions } from "jsonwebtoken";
 import requireAuth from "../middleware/requireAuth.js";
 import { Store, StoreApplication, User } from "../models/index.js";
+import { buildAuthSessionClaims } from "../services/authSession.service.js";
 import {
   STORE_APPLICATION_OPEN_STATUSES,
   buildStoreApplicationCompleteness,
@@ -14,6 +16,24 @@ import {
 } from "../services/storeApplication.js";
 
 const router = Router();
+
+const getStorefrontCookieName = () => process.env.AUTH_COOKIE_NAME || "token";
+const getSellerCookieName = () =>
+  process.env.SELLER_AUTH_COOKIE_NAME || `${getStorefrontCookieName()}_seller`;
+
+const resolveSellerCookieOptions = (req: any) => {
+  const isProduction = process.env.NODE_ENV === "production";
+  const secure =
+    process.env.COOKIE_SECURE === "true" ||
+    (isProduction && process.env.COOKIE_SECURE !== "false") ||
+    (isProduction && req.secure);
+  return {
+    httpOnly: true,
+    secure,
+    sameSite: secure ? ("none" as const) : ("lax" as const),
+    path: "/",
+  };
+};
 
 const getAuthUserId = (req: any) => {
   const userId = Number(req?.user?.id);
@@ -92,10 +112,28 @@ router.get("/store-applications/current", async (req, res) => {
   }
 
   try {
-    const application = await loadCurrentUserStoreApplication(userId);
+    const [application, applicantUser] = await Promise.all([
+      loadCurrentUserStoreApplication(userId),
+      User.findByPk(userId, {
+        attributes: ["id", "name", "email", "phoneNumber", "role", "status"],
+      }),
+    ]);
+    const hasSellerCookie = Boolean((req as any).cookies?.[getSellerCookieName()]);
     return res.json({
       success: true,
       data: serializeStoreApplication(application),
+      meta: {
+        authScope: hasSellerCookie ? "seller" : "account",
+        applicant: applicantUser
+          ? {
+              id: Number((applicantUser as any).id),
+              name: String((applicantUser as any).name || ""),
+              email: String((applicantUser as any).email || ""),
+              phoneNumber: (applicantUser as any).phoneNumber ?? null,
+              role: String((applicantUser as any).role || ""),
+            }
+          : null,
+      },
     });
   } catch (error) {
     console.error("[user/store-applications:current] error", error);
@@ -397,17 +435,6 @@ router.post("/store-applications/:applicationId/submit", async (req, res) => {
       } as any
     );
 
-    if (User && userId > 0) {
-      try {
-        const applicantUser = await User.findByPk(userId);
-        if (applicantUser && String(applicantUser.role).toLowerCase() === "customer") {
-          await applicantUser.update({ role: "seller" });
-        }
-      } catch (err) {
-        console.warn("[user/store-applications:submit] Failed to sync user role to seller:", err);
-      }
-    }
-
     const updated = await loadOwnedStoreApplicationById(applicationId, userId);
 
     return res.json({
@@ -481,17 +508,6 @@ router.post("/store-applications/:applicationId/resubmit", async (req, res) => {
       } as any
     );
 
-    if (User && userId > 0) {
-      try {
-        const applicantUser = await User.findByPk(userId);
-        if (applicantUser && String(applicantUser.role).toLowerCase() === "customer") {
-          await applicantUser.update({ role: "seller" });
-        }
-      } catch (err) {
-        console.warn("[user/store-applications:resubmit] Failed to sync user role to seller:", err);
-      }
-    }
-
     const updated = await loadOwnedStoreApplicationById(applicationId, userId);
 
     return res.json({
@@ -560,6 +576,82 @@ router.post("/store-applications/:applicationId/cancel", async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to cancel the store application.",
+    });
+  }
+});
+
+// Safe Buyer -> Approved Seller Workspace bridge: issues scoped token_seller cookie ONLY for an approved owner
+router.post("/store-applications/:applicationId/enter-workspace", async (req, res) => {
+  const userId = getAuthUserId(req);
+  const applicationId = Number(req.params.applicationId);
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Unauthorized" });
+  }
+  if (!Number.isInteger(applicationId) || applicationId <= 0) {
+    return res.status(400).json({
+      success: false,
+      code: "INVALID_STORE_APPLICATION_ID",
+      message: "Invalid store application id.",
+    });
+  }
+
+  try {
+    const application = await loadOwnedStoreApplicationById(applicationId, userId);
+    if (!application) return sendNotFound(res);
+
+    if (String((application as any).status || "") !== "approved") {
+      return res.status(409).json({
+        success: false,
+        code: "STORE_APPLICATION_NOT_APPROVED",
+        message: "Seller workspace is available only after your store application is approved.",
+      });
+    }
+
+    const [applicantUser, ownedStore] = await Promise.all([
+      User.findByPk(userId),
+      Store.findOne({
+        where: { ownerUserId: userId } as any,
+        attributes: ["id", "slug", "status"],
+      }),
+    ]);
+
+    if (
+      !applicantUser ||
+      String((applicantUser as any).status || "").trim().toLowerCase() !== "active"
+    ) {
+      return res.status(403).json({
+        success: false,
+        code: "ACCOUNT_NOT_ACTIVE",
+        message: "Your account is not active.",
+      });
+    }
+
+    const serialized = serializeStoreApplication(application);
+    const storeSlug = String(
+      (ownedStore as any)?.slug || serialized?.activation?.storeSlug || ""
+    ).trim();
+
+    const secret: string = process.env.JWT_SECRET ?? "dev-secret";
+    const expiresIn = (process.env.JWT_EXPIRES_IN ?? "1h") as any;
+    const options: SignOptions = { expiresIn };
+    const claims = await buildAuthSessionClaims(applicantUser);
+    const sellerToken = jwt.sign(claims, secret, options);
+    res.cookie(getSellerCookieName(), sellerToken, resolveSellerCookieOptions(req));
+
+    return res.json({
+      success: true,
+      data: {
+        storeSlug: storeSlug || null,
+        redirectTo: storeSlug
+          ? `/seller/stores/${encodeURIComponent(storeSlug)}`
+          : "/seller/login",
+      },
+    });
+  } catch (error) {
+    console.error("[user/store-applications:enter-workspace] error", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to open seller workspace.",
     });
   }
 });

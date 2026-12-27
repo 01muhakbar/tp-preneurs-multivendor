@@ -445,6 +445,23 @@ export const getCurrentUserStoreApplication = async () => {
   return unwrapStoreApplication(data);
 };
 
+export const getCurrentUserStoreApplicationContext = async () => {
+  const { data } = await api.get("/user/store-applications/current");
+  return {
+    application: unwrapStoreApplication(data),
+    authScope: (data?.meta?.authScope === "seller" ? "seller" : "account") as "seller" | "account",
+    applicant: data?.meta?.applicant || null,
+  };
+};
+
+export const enterApprovedStoreWorkspace = async (applicationId: number | string) => {
+  const { data } = await api.post(`/user/store-applications/${applicationId}/enter-workspace`);
+  return {
+    storeSlug: textOrNull(data?.data?.storeSlug),
+    redirectTo: textOrFallback(data?.data?.redirectTo, "/seller/login"),
+  };
+};
+
 export const getUserStoreApplicationById = async (applicationId: number | string) => {
   const { data } = await api.get(`/user/store-applications/${applicationId}`);
   return unwrapStoreApplication(data);

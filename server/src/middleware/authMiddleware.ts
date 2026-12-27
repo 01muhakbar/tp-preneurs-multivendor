@@ -26,6 +26,21 @@ const inferScopeFromRequest = (req: Request): "admin" | "seller" | "account" | n
   return null;
 };
 
+const isStoreApplicationOnboardingRequest = (req: Request): boolean => {
+  const onboardingHeader = String(req.headers["x-auth-onboarding"] || "").trim().toLowerCase();
+  if (onboardingHeader === "store-application") return true;
+  const referer = String(req.headers.referer || "");
+  if (referer) {
+    try {
+      const refPath = new URL(referer).pathname;
+      if (refPath.startsWith("/seller/store-application")) return true;
+    } catch {
+      // ignore malformed referer
+    }
+  }
+  return false;
+};
+
 const resolveCookieNamesForRequest = (req: Request): string[] => {
   const originalUrl = String(req.originalUrl || "");
   const baseUrl = String(req.baseUrl || "");
@@ -42,6 +57,9 @@ const resolveCookieNamesForRequest = (req: Request): string[] => {
     originalUrl.startsWith("/api/upload?") ||
     baseUrl === "/api/upload";
   if (isSharedUpload) {
+    if (isStoreApplicationOnboardingRequest(req)) {
+      return [getSellerCookieName(), getStorefrontCookieName()];
+    }
     const inferred = inferScopeFromRequest(req);
     if (inferred === "admin") return [getAdminCookieName()];
     if (inferred === "seller") return [getSellerCookieName()];

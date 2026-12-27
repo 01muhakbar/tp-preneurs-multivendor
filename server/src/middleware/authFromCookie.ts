@@ -72,6 +72,17 @@ const resolveAuthSourceForRequest = (req: Request) => {
     };
   }
   if (isSharedUploadRequest) {
+    const onboardingHeader = String(req.headers["x-auth-onboarding"] || "").trim().toLowerCase();
+    const referer = String(req.headers.referer || "");
+    const isOnboardingUpload =
+      onboardingHeader === "store-application" ||
+      referer.includes("/seller/store-application");
+    if (isOnboardingUpload) {
+      return {
+        cookieNames: [getSellerCookieName(), getStorefrontCookieName()],
+        allowBearerFallback: true,
+      };
+    }
     const inferred = inferHeaderOrRefererScope(req);
     if (inferred === "admin") {
       return { cookieNames: [getAdminCookieName()], allowBearerFallback: false };
