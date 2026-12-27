@@ -20,17 +20,103 @@ const text = (value, fallback = "") => {
   return normalized || fallback;
 };
 
+const getShortTimezoneLabel = (date) => {
+  const offsetMinutes = -date.getTimezoneOffset();
+  if (offsetMinutes === 420) return "WIB";
+  if (offsetMinutes === 480) return "WITA";
+  if (offsetMinutes === 540) return "WIT";
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const absHours = Math.floor(Math.abs(offsetMinutes) / 60);
+  return `UTC${sign}${absHours}`;
+};
+
 const formatDateTime = (value, isIndo = false) => {
   if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "—";
-  return new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-US", {
+  const datePart = new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
+  }).format(d);
+  const timePart = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
   }).format(d);
+  return `${datePart}, ${timePart} ${getShortTimezoneLabel(d)}`;
+};
+
+const isStagingTestEmail = (email) => {
+  const clean = text(email).toLowerCase();
+  if (!clean) return false;
+  return (
+    /@local\.dev$/i.test(clean) ||
+    /@example\.(com|org|net)$/i.test(clean) ||
+    /@test\.local$/i.test(clean) ||
+    /@localhost$/i.test(clean)
+  );
+};
+
+const formatReadableEnum = (rawValue, isIndo = false) => {
+  const code = text(rawValue).toUpperCase();
+  if (!code || code === "—") return "—";
+  const dict = {
+    PLATFORM_DIRECT: "Platform Direct",
+    IPAYMU: "iPaymu",
+    DUITKU_POP: "Duitku POP",
+    DUITKU: "Duitku POP",
+    STATIC_QRIS: "Static QRIS",
+    SINGLE_STORE: isIndo ? "Single Store (1 Toko)" : "Single Store",
+    MULTI_STORE: isIndo ? "Multi Store" : "Multi Store",
+    LEGACY: "Legacy",
+    UNFULFILLED: isIndo ? "Belum Dikemas" : "Unfulfilled (To Pack)",
+    PROCESSING: isIndo ? "Diproses" : "Processing",
+    PACKED: isIndo ? "Dikemas" : "Packed",
+    SHIPPED: isIndo ? "Dikirim" : "Shipped",
+    IN_DELIVERY: isIndo ? "Dalam Pengiriman" : "In Delivery",
+    DELIVERED: isIndo ? "Terkirim" : "Delivered",
+    CANCELLED: isIndo ? "Dibatalkan" : "Cancelled",
+    PAID: isIndo ? "Lunas" : "Paid",
+    UNPAID: isIndo ? "Belum Bayar" : "Unpaid",
+    SETTLED: isIndo ? "Lunas" : "Settled",
+    EXPIRED: isIndo ? "Kedaluwarsa" : "Expired",
+    FAILED: isIndo ? "Gagal" : "Failed",
+    CLAIMED: isIndo ? "Diklaim" : "Claimed",
+    BOUND: isIndo ? "Terkait" : "Bound",
+    QUARANTINED: isIndo ? "Dikarantina" : "Quarantined",
+    NONE: isIndo ? "Belum Ada" : "None",
+  };
+  if (dict[code]) return dict[code];
+  return code
+    .toLowerCase()
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+};
+
+const normalizeCourierDisplayName = (rawCode) => {
+  const code = text(rawCode).toUpperCase();
+  const known = {
+    SPX: "SPX EXPRESS",
+    SHOPEE: "SPX EXPRESS",
+    JNE: "JNE",
+    JNT: "J&T EXPRESS",
+    "J&T": "J&T EXPRESS",
+    SICEPAT: "SICEPAT",
+    ANTERAJA: "ANTERAJA",
+    POS: "POS INDONESIA",
+    TIKI: "TIKI",
+    GRAB: "GRABEXPRESS",
+    GRABEXPRESS: "GRABEXPRESS",
+    GOSEND: "GOSEND",
+    GOJEK: "GOSEND",
+    LION: "LION PARCEL",
+    WAHANA: "WAHANA",
+    NINJA: "NINJA XPRESS",
+    SAPX: "SAPX EXPRESS",
+    KURIR_TOKO: "KURIR TOKO",
+  };
+  return known[code] || code;
 };
 
 const cleanAddress = (raw) => {
@@ -56,37 +142,59 @@ const formatCompactOrderNumber = (invoiceNo, orderId, createdAt) => {
   return `TP-${dateStr}-${numPart}`;
 };
 
-const resolveMethodLabel = (order) => {
+const resolveMethodLabel = (order, isIndo = false) => {
   const direct = text(
     order?.paymentMethodLabel ||
     order?.methodLabel ||
     order?.collection?.paymentMethodLabel ||
     order?.groups?.[0]?.paymentMethodLabel
   );
+  const directLower = direct.toLowerCase();
+  if (
+    directLower.includes("self-hosted bridge") ||
+    directLower.includes("gmail-apps-script") ||
+    directLower.includes("pelunasan otomatis via") ||
+    directLower.startsWith("direct pay")
+  ) {
+    if (directLower.includes("otomatis") || directLower.includes("bridge") || directLower.includes("auto")) {
+      return isIndo ? "Direct Pay (Verifikasi Otomatis)" : "Direct Pay (Auto-Verified)";
+    }
+    if (directLower.includes("manual") || directLower.includes("admin")) {
+      return isIndo ? "Direct Pay (Verifikasi Admin)" : "Direct Pay (Admin Verified)";
+    }
+    return isIndo ? "Direct Pay (Transfer Bank)" : "Direct Pay (Bank Transfer)";
+  }
   if (direct) return direct;
   const raw = text(order?.paymentMethod || order?.method).toLowerCase();
   if (raw === "ipaymu") return "iPaymu";
-  if (raw === "platform_direct" || raw === "direct_pay") return "Platform Direct Pay";
+  if (raw === "platform_direct" || raw === "direct_pay") {
+    return isIndo ? "Direct Pay (Transfer Bank)" : "Direct Pay (Bank Transfer)";
+  }
   if (raw === "duitku") return "Duitku POP";
   if (raw === "qris") return "Static QRIS";
   if (raw === "cod" || raw === "cash") return "COD";
   return raw ? raw.toUpperCase() : "—";
 };
 
-const resolveCollectionRail = (order) => {
+const resolveCollectionRail = (order, isIndo = false) => {
   const explicit = text(order?.collectionRail || order?.collection?.collectionRail);
-  if (explicit) return explicit;
+  if (explicit) return formatReadableEnum(explicit, isIndo);
   const provider = text(order?.collection?.provider).toUpperCase();
-  if (provider) return provider;
+  if (provider) return formatReadableEnum(provider, isIndo);
   const raw = text(order?.paymentMethod || order?.method).toUpperCase();
-  if (raw.includes("IPAYMU")) return "IPAYMU";
-  if (raw.includes("PLATFORM_DIRECT") || raw.includes("DIRECT")) return "PLATFORM_DIRECT";
-  if (raw.includes("DUITKU")) return "DUITKU_POP";
-  if (raw.includes("QRIS")) return "STATIC_QRIS";
-  return raw || "—";
+  if (raw.includes("IPAYMU")) return "iPaymu";
+  if (raw.includes("PLATFORM_DIRECT") || raw.includes("DIRECT")) return "Platform Direct";
+  if (raw.includes("DUITKU")) return "Duitku POP";
+  if (raw.includes("QRIS")) return "Static QRIS";
+  return formatReadableEnum(raw, isIndo);
 };
 
-export function buildAdminOrderAuditReportModel({ order, isIndo = false, brandLogoUrl = "" }) {
+export function buildAdminOrderAuditReportModel({
+  order,
+  isIndo = false,
+  brandLogoUrl = "",
+  generatedBy = "",
+}) {
   if (!order) return null;
   const orderId = Number(order.id || order.orderId || 0);
   const rawInvoiceNo = text(order.invoiceNo || order.ref || "");
@@ -141,14 +249,49 @@ export function buildAdminOrderAuditReportModel({ order, isIndo = false, brandLo
   const discount = Number(order.discount ?? 0);
   const totalAmount = Number(order.totalAmount ?? order.total ?? 0);
 
+  // Reconciliation: extract unique transfer code & actual settled amount for Direct Pay
+  const explicitUnique = Number(order.uniqueCodeAmount ?? order.uniqueCode ?? 0);
+  const explicitPaidAmt = Number(order.paidAmount ?? 0);
+  const rawMethodStr = text(
+    order?.paymentMethodLabel || order?.methodLabel || order?.collection?.paymentMethodLabel
+  );
+  const bridgeAmtMatch = rawMethodStr.match(/Rp\s*([\d.,]+)/i);
+  const parsedBridgeAmt = bridgeAmtMatch
+    ? Number(bridgeAmtMatch[1].replace(/[.,]/g, ""))
+    : 0;
+  let uniqueCodeAmount = 0;
+  if (explicitUnique >= 1 && explicitUnique <= 999) {
+    uniqueCodeAmount = Math.round(explicitUnique);
+  } else if (explicitPaidAmt > totalAmount && explicitPaidAmt - totalAmount <= 999) {
+    uniqueCodeAmount = Math.round(explicitPaidAmt - totalAmount);
+  } else if (parsedBridgeAmt > totalAmount && parsedBridgeAmt - totalAmount <= 999) {
+    uniqueCodeAmount = Math.round(parsedBridgeAmt - totalAmount);
+  }
+  const actualSettledAmount = isPaid
+    ? uniqueCodeAmount > 0
+      ? totalAmount + uniqueCodeAmount
+      : totalAmount
+    : 0;
+
+  const paidAtRaw =
+    order.paidAt ||
+    groups.map((g) => g?.payment?.paidAt).find(Boolean) ||
+    null;
+
   const items = rawItems.map((it, idx) => {
     const qty = Math.max(1, Number(it.qty ?? it.quantity ?? 1));
     const unitPrice = Number(it.price ?? it.priceSnapshot ?? 0);
     const lineTotal = Number(it.lineTotal ?? it.totalPrice ?? unitPrice * qty);
+    const productName = text(it.productName || it.name || it.product?.name, "Product");
+    const storeNameRaw = text(it.storeName, "");
+    const storeNameDistinct =
+      storeNameRaw && storeNameRaw.toLowerCase() !== productName.toLowerCase()
+        ? storeNameRaw
+        : "";
     return {
       index: idx + 1,
-      name: text(it.productName || it.name || it.product?.name, "Product"),
-      storeName: text(it.storeName, ""),
+      name: productName,
+      storeName: storeNameDistinct,
       variant: text(it.variantLabel || it.variantKey, "Standard"),
       sku: text(it.sku, "—"),
       qty,
@@ -165,13 +308,15 @@ export function buildAdminOrderAuditReportModel({ order, isIndo = false, brandLo
       !rawSub || rawSub.includes("STORE-IDEMP") || !rawSub.startsWith("TP-")
         ? `${orderNo}-S${String(idx + 1).padStart(2, "0")}`
         : rawSub;
+    const subCourierName = normalizeCourierDisplayName(g.courierName || g.courierCode);
+    const subCourierService = text(g.courierService).toUpperCase();
     return {
       suborderId: g.suborderId || idx + 1,
       suborderNo: cleanSub,
       storeName: text(g.storeName, `Store #${g.storeId || idx + 1}`),
-      paymentStatus: text(g.paymentStatus, paymentStatus),
-      fulfillmentStatus: text(g.fulfillmentStatus, rawStatus.toUpperCase()),
-      courier: [text(g.courierName || g.courierCode), text(g.courierService)].filter(Boolean).join(" / ") || "—",
+      paymentStatus: formatReadableEnum(text(g.paymentStatus, paymentStatus), isIndo),
+      fulfillmentStatus: formatReadableEnum(text(g.fulfillmentStatus, rawStatus.toUpperCase()), isIndo),
+      courier: [subCourierName, subCourierService].filter(Boolean).join(" — ") || "—",
       trackingNumber: text(g.trackingNumber || g.trackingNo, ""),
       trackingEvents: Array.isArray(g.trackingEvents) ? g.trackingEvents : [],
       totalAmount: Number(g.totalAmount || 0),
@@ -198,22 +343,27 @@ export function buildAdminOrderAuditReportModel({ order, isIndo = false, brandLo
         ? `${Number(weightVal.toFixed(2))} kg`
         : "—";
 
-  const primaryCourier = [
-    text(order.shippingDetails?.courier || order.shippingDetails?.courierCode),
-    text(order.shippingDetails?.service || order.shippingDetails?.courierService),
-  ]
-    .filter(Boolean)
+  const primaryCourierName = normalizeCourierDisplayName(
+    order.shippingDetails?.courier || order.shippingDetails?.courierCode
+  );
+  const primaryCourierService = text(
+    order.shippingDetails?.service || order.shippingDetails?.courierService
+  ).toUpperCase();
+  const primaryCourier = [primaryCourierName, primaryCourierService]
+    .filter((part, idx, arr) => Boolean(part) && (idx === 0 || part !== arr[idx - 1]))
     .join(" — ");
   const primaryTracking = text(
     order.shippingDetails?.trackingNumber || order.shippingDetails?.trackingNo || ""
   );
 
   const verifyUrl = `https://tppreneurs.com/admin/orders/${encodeURIComponent(orderNo)}`;
+  const customerEmailRaw = text(order.customerEmail, "—");
 
   return {
     isIndo: Boolean(isIndo),
     brandLogoUrl: text(brandLogoUrl, ""),
     generatedAt: formatDateTime(new Date().toISOString(), isIndo),
+    generatedBy: text(generatedBy, isIndo ? "Admin TP PRENEURS" : "TP PRENEURS Admin"),
     docTitle: isIndo
       ? "LAPORAN AUDIT & REKONSILIASI PESANAN"
       : "ADMIN AUDIT & RECONCILIATION REPORT",
@@ -223,8 +373,9 @@ export function buildAdminOrderAuditReportModel({ order, isIndo = false, brandLo
     orderId,
     orderNo,
     rawInvoiceNo: rawInvoiceNo && rawInvoiceNo !== orderNo ? rawInvoiceNo : null,
-    checkoutMode: text(order.checkoutMode, "SINGLE_STORE"),
+    checkoutMode: formatReadableEnum(text(order.checkoutMode, "SINGLE_STORE"), isIndo),
     createdAt: formatDateTime(order.createdAt, isIndo),
+    paidAt: paidAtRaw ? formatDateTime(paidAtRaw, isIndo) : null,
     updatedAt: formatDateTime(order.updatedAt, isIndo),
     orderStatusLabel,
     statusTone,
@@ -232,19 +383,20 @@ export function buildAdminOrderAuditReportModel({ order, isIndo = false, brandLo
     isNonPhysicalOrder: Boolean(order.isNonPhysicalOrder),
     customer: {
       name: text(order.customerName, "Guest"),
-      email: text(order.customerEmail, "—"),
+      email: customerEmailRaw,
+      isTestEmail: isStagingTestEmail(customerEmailRaw),
       phone: text(order.customerPhone, "—"),
       address: cleanAddress(order.customerAddress),
       notes: text(order.customerNotes, ""),
     },
     paymentAudit: {
-      methodLabel: resolveMethodLabel(order),
-      collectionRail: resolveCollectionRail(order),
+      methodLabel: resolveMethodLabel(order, isIndo),
+      collectionRail: resolveCollectionRail(order, isIndo),
       paymentStatusLabel,
       paymentStatusCode: paymentStatus,
-      claimState: text(order.claimState || order.collection?.claimState, "—"),
-      attemptStatus: text(order.attemptStatus || order.collection?.attemptStatus, "—"),
-      callbackState: text(order.callbackState || order.collection?.callbackState, "NONE"),
+      claimState: formatReadableEnum(text(order.claimState || order.collection?.claimState, "—"), isIndo),
+      attemptStatus: formatReadableEnum(text(order.attemptStatus || order.collection?.attemptStatus, "—"), isIndo),
+      callbackState: formatReadableEnum(text(order.callbackState || order.collection?.callbackState, "NONE"), isIndo),
       gatewayRef,
       manualReviewReason: text(order.manualReviewReason || order.collection?.manualReviewReason, ""),
     },
@@ -252,15 +404,25 @@ export function buildAdminOrderAuditReportModel({ order, isIndo = false, brandLo
       subtotal: formatCurrency(subtotal),
       shipping: formatCurrency(shipping),
       serviceFee: formatCurrency(serviceFee),
+      uniqueCodeRaw: uniqueCodeAmount,
+      uniqueCode: uniqueCodeAmount > 0 ? formatCurrency(uniqueCodeAmount) : null,
       discount: discount > 0 ? `- ${formatCurrency(discount)}` : null,
-      total: formatCurrency(totalAmount),
+      orderTotalRaw: totalAmount,
+      orderTotal: formatCurrency(totalAmount),
+      actualSettledRaw: actualSettledAmount,
+      actualSettled: isPaid ? formatCurrency(actualSettledAmount) : null,
+      total: formatCurrency(uniqueCodeAmount > 0 ? totalAmount + uniqueCodeAmount : totalAmount),
       itemCount: items.reduce((s, it) => s + it.qty, 0) || items.length,
     },
     logistics: {
       courier: order.isNonPhysicalOrder
         ? isIndo ? "Tidak memerlukan kurir fisik" : "No physical shipping required"
         : primaryCourier || "—",
-      trackingNumber: primaryTracking || (isCancelled ? (isIndo ? "Pesanan dibatalkan" : "Order cancelled") : "—"),
+      trackingNumber:
+        primaryTracking ||
+        (isCancelled
+          ? isIndo ? "Pesanan dibatalkan" : "Order cancelled"
+          : isIndo ? "— (Belum tersedia)" : "— (Not assigned yet)"),
       packageWeightLabel,
     },
     suborders,
@@ -404,35 +566,42 @@ export async function downloadAdminOrderAuditReportPdf(reportModel) {
   const col2X = margin + colW + 6;
 
   const leftMeta = [
-    [isIndo ? "No. Pesanan Kanonis" : "Canonical Order No", reportModel.orderNo],
+    [isIndo ? "No. Pesanan Kanonis" : "Canonical Order No", reportModel.orderNo, false],
     ...(reportModel.rawInvoiceNo
-      ? [[isIndo ? "Ref Internal DB" : "Internal DB Ref", reportModel.rawInvoiceNo]]
+      ? [[isIndo ? "Ref Internal DB" : "Internal DB Ref", reportModel.rawInvoiceNo, true]]
       : []),
-    [isIndo ? "Mode Checkout" : "Checkout Mode", reportModel.checkoutMode],
-    [isIndo ? "Tanggal Dibuat" : "Created At", reportModel.createdAt],
-    [isIndo ? "Terakhir Diperbarui" : "Updated At", reportModel.updatedAt],
-    [isIndo ? "Dicetak Pada" : "Generated At", reportModel.generatedAt],
+    [isIndo ? "Mode Checkout" : "Checkout Mode", reportModel.checkoutMode, false],
+    [isIndo ? "Tanggal Dibuat" : "Created At", reportModel.createdAt, false],
+    ...(reportModel.paidAt
+      ? [[isIndo ? "Waktu Pelunasan" : "Paid At", reportModel.paidAt, false]]
+      : []),
+    [isIndo ? "Terakhir Diperbarui" : "Updated At", reportModel.updatedAt, false],
+    [isIndo ? "Dicetak Pada" : "Generated At", reportModel.generatedAt, false],
+    [isIndo ? "Dicetak Oleh" : "Generated By", reportModel.generatedBy, false],
   ];
 
+  const emailDisplay = reportModel.customer.isTestEmail
+    ? `${reportModel.customer.email} [Staging/Test]`
+    : reportModel.customer.email;
   const rightMeta = [
     [isIndo ? "Nama Pelanggan" : "Customer Name", reportModel.customer.name],
-    ["Email", reportModel.customer.email],
+    ["Email", emailDisplay],
     [isIndo ? "No. Telepon" : "Phone", reportModel.customer.phone],
     [isIndo ? "Alamat Pengiriman" : "Shipping Address", reportModel.customer.address],
   ];
 
   let ly = y;
-  for (const [k, v] of leftMeta) {
+  for (const [k, v, isCompactMono] of leftMeta) {
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.8);
+    doc.setFontSize(7.6);
     doc.setTextColor(...MUTED);
     doc.text(k, margin, ly + 3);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.2);
+    doc.setFont(isCompactMono ? "courier" : "helvetica", "normal");
+    doc.setFontSize(isCompactMono ? 6.8 : 8.1);
     doc.setTextColor(...INK);
-    const valLines = doc.splitTextToSize(String(v), colW - 34).slice(0, 2);
-    doc.text(valLines, margin + 34, ly + 3);
-    ly += Math.max(4.8, valLines.length * 3.8 + 1.2);
+    const valLines = doc.splitTextToSize(String(v), colW - 31).slice(0, 2);
+    doc.text(valLines, margin + 31, ly + 3);
+    ly += Math.max(4.6, valLines.length * 3.7 + 1.1);
   }
 
   let ry = y;
@@ -455,38 +624,38 @@ export async function downloadAdminOrderAuditReportPdf(reportModel) {
   drawSectionHeading(
     isIndo ? "2. Snapshot Rekonsiliasi Pembayaran (Single Source of Truth)" : "2. Payment Rail & Reconciliation Snapshot"
   );
-  ensureSpace(26);
+  ensureSpace(30);
   doc.setFillColor(...SOFT_BG);
   doc.setDrawColor(...BORDER);
   doc.setLineWidth(0.25);
-  doc.roundedRect(margin, y, contentW, 24, 2, 2, "FD");
+  doc.roundedRect(margin, y, contentW, 27, 2, 2, "FD");
 
   const payCells = [
-    [isIndo ? "Metode & Channel" : "Payment Method", reportModel.paymentAudit.methodLabel],
-    ["Collection Rail", reportModel.paymentAudit.collectionRail],
-    [isIndo ? "Status Bayar" : "Payment Status", reportModel.paymentAudit.paymentStatusLabel],
-    [isIndo ? "Referensi Gateway" : "Gateway Ref", reportModel.paymentAudit.gatewayRef],
-    ["Claim / Attempt", `${reportModel.paymentAudit.claimState} / ${reportModel.paymentAudit.attemptStatus}`],
-    ["Callback State", reportModel.paymentAudit.callbackState],
+    [isIndo ? "Metode & Channel" : "Payment Method", reportModel.paymentAudit.methodLabel, false],
+    ["Collection Rail", reportModel.paymentAudit.collectionRail, false],
+    [isIndo ? "Status Bayar" : "Payment Status", reportModel.paymentAudit.paymentStatusLabel, false],
+    [isIndo ? "Referensi Gateway" : "Gateway Ref", reportModel.paymentAudit.gatewayRef, true],
+    ["Claim / Attempt", `${reportModel.paymentAudit.claimState} / ${reportModel.paymentAudit.attemptStatus}`, false],
+    ["Callback State", reportModel.paymentAudit.callbackState, false],
   ];
 
   const cellW = contentW / 3;
-  payCells.forEach(([label, val], idx) => {
+  payCells.forEach(([label, val, isMono], idx) => {
     const col = idx % 3;
     const row = Math.floor(idx / 3);
     const cx = margin + 4 + col * cellW;
-    const cy = y + 4.5 + row * 10.5;
+    const cy = y + 4.5 + row * 12;
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
     doc.setTextColor(...MUTED);
     doc.text(label.toUpperCase(), cx, cy);
-    doc.setFont("courier", "bold");
-    doc.setFontSize(8.3);
+    doc.setFont(isMono ? "courier" : "helvetica", "bold");
+    doc.setFontSize(isMono ? 7.8 : 8.2);
     doc.setTextColor(...INK);
-    const clipped = doc.splitTextToSize(String(val), cellW - 8)[0] || "—";
-    doc.text(clipped, cx, cy + 4.2);
+    const wrapped = doc.splitTextToSize(String(val), cellW - 8).slice(0, 2);
+    doc.text(wrapped, cx, cy + 4.1);
   });
-  y += 28;
+  y += 31;
 
   if (reportModel.paymentAudit.manualReviewReason) {
     ensureSpace(8);
@@ -552,17 +721,23 @@ export async function downloadAdminOrderAuditReportPdf(reportModel) {
     doc.line(margin, y - 0.8, pageW - margin, y - 0.8);
   }
 
-  // Financial Totals Box (right-aligned, tabular)
-  ensureSpace(32);
+  // Financial Totals Box (right-aligned, tabular, with Unique Code & Actual Settled Reconciliation)
+  ensureSpace(40);
   y += 3;
-  const sumX = margin + contentW - 76;
-  const sumW = 76;
+  const sumX = margin + contentW - 84;
+  const sumW = 84;
   const finRows = [
     [`${isIndo ? "Subtotal" : "Subtotal"} (${reportModel.financials.itemCount})`, reportModel.financials.subtotal],
     [isIndo ? "Ongkos Kirim" : "Shipping Fee", reportModel.financials.shipping],
     [isIndo ? "Biaya Layanan" : "Service Fee", reportModel.financials.serviceFee],
     ...(reportModel.financials.discount
       ? [[isIndo ? "Diskon" : "Discount", reportModel.financials.discount]]
+      : []),
+    ...(reportModel.financials.uniqueCode
+      ? [
+          [isIndo ? "Total Pesanan" : "Order Total", reportModel.financials.orderTotal],
+          [isIndo ? "Kode Unik Transfer" : "Unique Transfer Code", reportModel.financials.uniqueCode],
+        ]
       : []),
   ];
 
@@ -582,9 +757,19 @@ export async function downloadAdminOrderAuditReportPdf(reportModel) {
   doc.setLineWidth(0.4);
   doc.rect(sumX - 2, y + 0.5, sumW + 4, 8, "FD");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
+  doc.setFontSize(8.6);
   doc.setTextColor(...NAVY);
-  doc.text(isIndo ? "TOTAL PEMBAYARAN" : "GRAND TOTAL", sumX, y + 5.7);
+  doc.text(
+    reportModel.financials.uniqueCode
+      ? isIndo
+        ? "NOMINAL MUTASI MASUK"
+        : "ACTUAL SETTLED AMOUNT"
+      : isIndo
+        ? "TOTAL PEMBAYARAN"
+        : "GRAND TOTAL",
+    sumX,
+    y + 5.7
+  );
   doc.setFont("courier", "bold");
   doc.setFontSize(10);
   doc.text(reportModel.financials.total, sumX + sumW, y + 5.7, { align: "right" });
@@ -621,7 +806,12 @@ export async function downloadAdminOrderAuditReportPdf(reportModel) {
       doc.setFont("courier", "bold");
       doc.setFontSize(8);
       doc.setTextColor(...NAVY);
-      doc.text(sub.totalFormatted, pageW - margin - 3, y + 4.2, { align: "right" });
+      doc.text(
+        `${isIndo ? "Total Suborder" : "Suborder Total"}: ${sub.totalFormatted}`,
+        pageW - margin - 3,
+        y + 4.2,
+        { align: "right" }
+      );
 
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7.4);
@@ -661,14 +851,14 @@ export async function downloadAdminOrderAuditReportPdf(reportModel) {
   doc.setTextColor(...MUTED);
   doc.text(
     isIndo
-      ? "Dokumen ini dihasilkan otomatis dari snapshot tervalidasi TP PRENEURS Admin Workspace (Read-Only)."
-      : "Generated automatically from a validated TP PRENEURS Admin Workspace snapshot (Read-Only).",
+      ? `Dicetak oleh: ${reportModel.generatedBy}  •  ${reportModel.generatedAt}`
+      : `Generated by: ${reportModel.generatedBy}  •  ${reportModel.generatedAt}`,
     margin + 19,
-    fy + 11.5
+    fy + 11.2
   );
   doc.setFont("courier", "normal");
-  doc.setFontSize(7);
-  doc.text(reportModel.verifyUrl, margin + 19, fy + 16);
+  doc.setFontSize(6.9);
+  doc.text(reportModel.verifyUrl, margin + 19, fy + 15.8);
 
   const safeOrderNo = reportModel.orderNo.replace(/[^A-Za-z0-9-_]/g, "");
   doc.save(`TP-PRENEURS-Audit-Report-${safeOrderNo}.pdf`);

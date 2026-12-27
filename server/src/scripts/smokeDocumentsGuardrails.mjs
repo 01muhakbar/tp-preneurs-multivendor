@@ -7,6 +7,7 @@ import {
   buildShippingLabelViewModel,
   validateShippingLabelForRender,
 } from "../../../client/src/features/sellerWorkspace2026/orders/print/sellerShippingLabelPdf.js";
+import { buildAdminOrderAuditReportModel } from "../../../client/src/components/admin/orders/adminOrderAuditReportPdf.js";
 
 console.log("=== [1] Testing Seller Paid Invoice #148 (Object status, Rp 0 guard, fixture email, recipient name) ===");
 const sellerPaidInvoice = buildAccountOrderInvoiceModel({
@@ -175,4 +176,137 @@ assert.throws(
   /idempotency key/i
 );
 console.log("PASS: Thermal Shipping Label #148 guardrail verified.");
+
+console.log("=== [5] Testing Direct Pay Admin Invoice #168 (Log sanitization, Rp 147 Unique Code, GRABEXPRESS, PaidAt, Admin Copy) ===");
+const directPayAdminInvoice = buildAccountOrderInvoiceModel({
+  order: {
+    id: 168,
+    invoiceNo: "TP-261210-0168",
+    storeName: "Kreasi Singkong",
+    status: "processing",
+    paymentStatus: "PAID",
+    paymentMethod: "PLATFORM_DIRECT",
+    // Simulate legacy un-sanitized bridge note to prove defense-in-depth sanitization
+    paymentMethodLabel:
+      "Direct Pay - Pelunasan otomatis via Self-Hosted Bridge (gmail-apps-script-24x7, Rp 28.147).",
+    gatewayTransactionRef: "DIR-TP-261210-0168-32EG",
+    createdAt: "2026-12-10T08:39:00.000Z",
+    paidAt: "2026-12-10T08:41:00.000Z",
+    customerName: "Muhammad Akbar Akhmad",
+    customerPhone: "081527605571",
+    customerAddress: "BTN Pao-Pao Permai Blok F7, 15, Somba Opu, Kabupaten Gowa, Sulawesi Selatan, 92114",
+    subtotalAmount: 10000,
+    shippingAmount: 18000,
+    totalAmount: 28000,
+    uniqueCodeAmount: 147,
+    paidAmount: 28147,
+    shipments: [{ courierCode: "GRAB", courierService: "SAMEDAY" }],
+    items: [
+      {
+        id: 1,
+        productName: "Kreasi Singkong",
+        sku: "RN-KREASI-SINGKONG",
+        qty: 1,
+        price: 10000,
+        lineTotal: 10000,
+      },
+    ],
+  },
+  isIndo: false,
+  generatedContext: "admin",
+});
+assert.equal(validateInvoiceModelForRender(directPayAdminInvoice), true);
+assert.equal(directPayAdminInvoice.payment.method, "Direct Pay (Auto-Verified)");
+assert.equal(directPayAdminInvoice.payment.hasUniqueCode, true);
+assert.equal(directPayAdminInvoice.payment.uniqueCodeRaw, 147);
+assert.equal(directPayAdminInvoice.payment.totalRaw, 28147);
+assert.equal(directPayAdminInvoice.shipment.courier, "GRABEXPRESS - SAMEDAY");
+assert.ok(directPayAdminInvoice.meta.paymentDate.length > 0);
+assert.ok(directPayAdminInvoice.meta.adminCopyStamp.startsWith("Generated via Admin Panel"));
+assert.throws(
+  () =>
+    validateInvoiceModelForRender({
+      ...directPayAdminInvoice,
+      payment: {
+        ...directPayAdminInvoice.payment,
+        method: "Direct Pay - Self-Hosted Bridge (gmail-apps-script-24x7)",
+      },
+    }),
+  /Internal bridge log leaked/i
+);
+console.log("PASS: Direct Pay Admin Invoice #168 sanitized, reconciled (Rp 28.147), and courier-synced!");
+
+console.log("=== [6] Testing Admin Audit & Reconciliation Report #168 ===");
+const auditReport168 = buildAdminOrderAuditReportModel({
+  order: {
+    id: 168,
+    invoiceNo: "STORE-IDEMP-CA61F6EC3351BF94DA769888",
+    checkoutMode: "SINGLE_STORE",
+    status: "processing",
+    paymentStatus: "PAID",
+    paymentMethod: "PLATFORM_DIRECT",
+    paymentMethodLabel:
+      "Direct Pay - Pelunasan otomatis via Self-Hosted Bridge (gmail-apps-script-24x7, Rp 28.147).",
+    collectionRail: "PLATFORM_DIRECT",
+    claimState: "PAID",
+    attemptStatus: "PAID",
+    callbackState: "NONE",
+    gatewayTransactionRef: "DIR-TP-261210-0168-32EG",
+    createdAt: "2026-12-10T08:39:00.000Z",
+    paidAt: "2026-12-10T08:41:00.000Z",
+    updatedAt: "2026-12-10T08:42:00.000Z",
+    customerName: "Muhammad Akbar Akhmad",
+    customerEmail: "superclient@local.dev",
+    customerPhone: "081527605571",
+    customerAddress: "BTN Pao-Pao Permai Blok F7, 15, Somba Opu, Kabupaten Gowa, Sulawesi Selatan, 92114",
+    subtotal: 10000,
+    shipping: 18000,
+    serviceFeeAmount: 0,
+    totalAmount: 28000,
+    uniqueCodeAmount: 147,
+    paidAmount: 28147,
+    packageWeight: 1,
+    shippingDetails: { courier: "GRAB", service: "SAMEDAY", trackingNumber: "" },
+    groups: [
+      {
+        suborderId: 168,
+        suborderNumber: "TP-261210-0168-S01",
+        storeName: "Kreasi Singkong",
+        paymentStatus: "PAID",
+        fulfillmentStatus: "UNFULFILLED",
+        courierCode: "GRAB",
+        courierService: "SAMEDAY",
+        trackingEvents: [],
+        totalAmount: 28000,
+        items: [
+          {
+            productName: "Kreasi Singkong",
+            storeName: "Kreasi Singkong",
+            sku: "RN-KREASI-SINGKONG",
+            qty: 1,
+            price: 10000,
+            lineTotal: 10000,
+          },
+        ],
+      },
+    ],
+  },
+  isIndo: false,
+  generatedBy: "Super Admin (Admin #1)",
+});
+assert.equal(auditReport168.paymentAudit.methodLabel, "Direct Pay (Auto-Verified)");
+assert.equal(auditReport168.paymentAudit.collectionRail, "Platform Direct");
+assert.equal(auditReport168.checkoutMode, "Single Store");
+assert.equal(auditReport168.suborders[0].fulfillmentStatus, "Unfulfilled (To Pack)");
+assert.equal(auditReport168.items[0].storeName, ""); // deduped when identical to product name
+assert.equal(auditReport168.financials.uniqueCodeRaw, 147);
+assert.equal(auditReport168.financials.actualSettledRaw, 28147);
+assert.equal(auditReport168.logistics.courier, "GRABEXPRESS — SAMEDAY");
+assert.equal(auditReport168.logistics.trackingNumber, "— (Not assigned yet)");
+assert.equal(auditReport168.generatedBy, "Super Admin (Admin #1)");
+assert.equal(auditReport168.customer.isTestEmail, true);
+assert.equal(/\b(AM|PM)\b/i.test(auditReport168.createdAt), false);
+assert.ok(/(WIB|WITA|WIT|UTC)/i.test(auditReport168.createdAt));
+assert.ok(auditReport168.paidAt && /(WIB|WITA|WIT|UTC)/i.test(auditReport168.paidAt));
+console.log("PASS: Admin Audit & Reconciliation Report #168 verified!");
 console.log("\nALL INVOICE & SHIPPING LABEL GUARDRAIL TESTS PASSED!");

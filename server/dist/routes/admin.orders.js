@@ -393,10 +393,15 @@ const loadLatestOrderPaymentDisplayMeta = async (orderIds) => {
             metaByOrderId.set(orderId, { paymentCode, paymentMethodLabel: label || "iPaymu" });
         }
         else if (provider === "PLATFORM_DIRECT") {
-            const msg = String(row?.providerLastMessage || "").trim();
+            const msg = String(row?.providerLastMessage || "").toLowerCase();
+            const cleanDirectLabel = msg.includes("otomatis") || msg.includes("bridge") || msg.includes("auto")
+                ? "Direct Pay (Auto-Verified)"
+                : msg.includes("manual") || msg.includes("admin")
+                    ? "Direct Pay (Admin Verified)"
+                    : "Direct Pay (Bank Transfer)";
             metaByOrderId.set(orderId, {
                 paymentCode: rawCode,
-                paymentMethodLabel: msg ? `Direct Pay - ${msg}` : "Platform Direct Pay",
+                paymentMethodLabel: cleanDirectLabel,
             });
         }
         else if (provider === "DUITKU") {
@@ -1376,6 +1381,31 @@ const toOrderDetailPayload = (orderItem, paymentDisplayMeta = null) => {
     const gatewayTransactionRef = String(collection?.ipaymuDirectInstruction?.transactionId ||
         getAttr(latestAttempt, "providerReference") ||
         "").trim() || null;
+    // Authoritative paidAt timestamp across attempt, claim, and suborder payments
+    const paidAt = getAttr(latestAttempt, "paidAt") ||
+        getAttr(orderItem?.collectionClaim, "paidAt") ||
+        groups.map((g) => g.payment?.paidAt).find(Boolean) ||
+        null;
+    // Unique transfer code reconciliation for Platform Direct Pay (e.g. Rp 147 -> Rp 28.147)
+    const isPlatformDirectRail = String(collection.collectionRail || collection.provider || paymentMethod || "")
+        .toUpperCase()
+        .includes("DIRECT");
+    const attemptAmount = Number(getAttr(latestAttempt, "amount") || 0);
+    const rawBridgeNote = String(getAttr(latestAttempt, "providerLastMessage") || "");
+    const bridgeAmountMatch = rawBridgeNote.match(/Rp\s*([\d.,]+)/i);
+    const parsedBridgeAmount = bridgeAmountMatch
+        ? Number(bridgeAmountMatch[1].replace(/[.,]/g, ""))
+        : 0;
+    const candidatePaidAmount = attemptAmount > totalAmount
+        ? attemptAmount
+        : parsedBridgeAmount > totalAmount
+            ? parsedBridgeAmount
+            : 0;
+    const rawUniqueDelta = isPlatformDirectRail && candidatePaidAmount > totalAmount
+        ? Math.round(candidatePaidAmount - totalAmount)
+        : 0;
+    const uniqueCodeAmount = rawUniqueDelta >= 1 && rawUniqueDelta <= 999 ? rawUniqueDelta : 0;
+    const paidAmount = uniqueCodeAmount > 0 ? totalAmount + uniqueCodeAmount : totalAmount;
     return {
         id: getAttr(orderItem, "id"),
         ref: getAttr(orderItem, "invoiceNo") ?? String(getAttr(orderItem, "id") ?? ""),
@@ -1388,6 +1418,9 @@ const toOrderDetailPayload = (orderItem, paymentDisplayMeta = null) => {
         manualReviewReason: collection.manualReviewReason,
         paymentUrl: collection.paymentUrl,
         gatewayTransactionRef,
+        paidAt,
+        uniqueCodeAmount,
+        paidAmount,
         checkoutMode: String(getAttr(orderItem, "checkoutMode") || "").toUpperCase().trim() || "LEGACY",
         rawStatus: String(getAttr(orderItem, "status") || "pending"),
         status: toUiStatus(getAttr(orderItem, "status")),

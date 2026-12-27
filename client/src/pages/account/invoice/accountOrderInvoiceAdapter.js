@@ -87,12 +87,53 @@ const normalizePaymentMethodLabel = (rawMethod, isIndo = false) => {
   const value = text(rawMethod);
   if (!value || value === "-") return isIndo ? "Pembayaran Online" : "Online Payment";
   const upper = value.toUpperCase();
+  const lower = value.toLowerCase();
+  // Never leak internal webhook/bridge logs (e.g. Self-Hosted Bridge / gmail-apps-script) into invoices
+  if (
+    lower.includes("self-hosted bridge") ||
+    lower.includes("gmail-apps-script") ||
+    lower.includes("pelunasan otomatis via") ||
+    upper === "PLATFORM_DIRECT" ||
+    lower.startsWith("direct pay")
+  ) {
+    if (lower.includes("otomatis") || lower.includes("bridge") || lower.includes("auto")) {
+      return isIndo ? "Direct Pay (Verifikasi Otomatis)" : "Direct Pay (Auto-Verified)";
+    }
+    if (lower.includes("manual") || lower.includes("admin")) {
+      return isIndo ? "Direct Pay (Verifikasi Admin)" : "Direct Pay (Admin Verified)";
+    }
+    return isIndo ? "Direct Pay (Transfer Bank)" : "Direct Pay (Bank Transfer)";
+  }
   if (upper === "IPAYMU") return "iPaymu";
   if (upper === "DUITKU") return "Duitku POP";
-  if (upper === "PLATFORM_DIRECT") return "Platform Direct Pay";
   if (upper === "STRIPE") return "Stripe";
   if (upper === "COD") return isIndo ? "Bayar di Tempat (COD)" : "Cash on Delivery (COD)";
   return value;
+};
+
+const normalizeCourierDisplayName = (rawCode) => {
+  const code = text(rawCode).toUpperCase();
+  const known = {
+    SPX: "SPX EXPRESS",
+    SHOPEE: "SPX EXPRESS",
+    JNE: "JNE",
+    JNT: "J&T EXPRESS",
+    "J&T": "J&T EXPRESS",
+    SICEPAT: "SICEPAT",
+    ANTERAJA: "ANTERAJA",
+    POS: "POS INDONESIA",
+    TIKI: "TIKI",
+    GRAB: "GRABEXPRESS",
+    GRABEXPRESS: "GRABEXPRESS",
+    GOSEND: "GOSEND",
+    GOJEK: "GOSEND",
+    LION: "LION PARCEL",
+    WAHANA: "WAHANA",
+    NINJA: "NINJA XPRESS",
+    SAPX: "SAPX EXPRESS",
+    KURIR_TOKO: "KURIR TOKO",
+  };
+  return known[code] || code;
 };
 
 const cleanAddressLines = (rawAddress) => {
@@ -174,6 +215,7 @@ const INVOICE_LABELS = {
     shipping: "Shipping Fee",
     serviceFee: "Service Fee",
     tax: "Tax (VAT/PPN)",
+    uniqueCode: "Unique Code",
     discount: "Discount",
     taxFootNote: "Prices include applicable taxes unless stated otherwise.",
     scanToVerify: "Scan QR to verify order status",
@@ -280,6 +322,7 @@ const INVOICE_LABELS = {
     shipping: "Ongkos Kirim",
     serviceFee: "Biaya Layanan",
     tax: "Pajak (PPN)",
+    uniqueCode: "Kode Unik",
     discount: "Diskon",
     taxFootNote: "Harga sudah termasuk pajak yang berlaku kecuali dinyatakan lain.",
     scanToVerify: "Pindai QR untuk verifikasi pesanan",
@@ -352,6 +395,7 @@ export const buildAccountOrderInvoiceModel = ({
   orderDetail = null,
   brandLogoUrl = "",
   brandName = "TP PRENEURS",
+  generatedContext = "",
 }) => {
   const source = asObject(order);
   const grouped = asObject(groupedOrder);
@@ -664,7 +708,7 @@ export const buildAccountOrderInvoiceModel = ({
     detailSummary.discount,
     0
   );
-  const computedGrandTotal = Math.max(
+  const computedBaseTotal = Math.max(
     0,
     subtotalNum + shippingNum + serviceFeeNum + taxNum - discountNum
   );
@@ -676,7 +720,7 @@ export const buildAccountOrderInvoiceModel = ({
     detailSummary.total,
     0
   );
-  const totalNum = rawTotalNum > 0 ? rawTotalNum : computedGrandTotal;
+  const baseTotalNum = rawTotalNum > 0 ? rawTotalNum : computedBaseTotal;
 
   const rawPaymentMethod = text(
     source.paymentMethodLabel ||
@@ -686,6 +730,26 @@ export const buildAccountOrderInvoiceModel = ({
     ""
   );
   const paymentMethodDisplay = normalizePaymentMethodLabel(rawPaymentMethod, isIndo);
+
+  // Unique transfer code reconciliation (e.g. Direct Pay Rp 147 -> Grand Total Rp 28.147)
+  const explicitUniqueCode = asNumber(
+    source.uniqueCodeAmount ?? source.uniqueCode ?? grouped.uniqueCodeAmount,
+    0
+  );
+  const explicitPaidAmount = asNumber(source.paidAmount ?? grouped.paidAmount, 0);
+  const bridgeAmountMatch = rawPaymentMethod.match(/Rp\s*([\d.,]+)/i);
+  const parsedBridgeAmount = bridgeAmountMatch
+    ? asNumber(bridgeAmountMatch[1].replace(/[.,]/g, ""), 0)
+    : 0;
+  let uniqueCodeNum = 0;
+  if (explicitUniqueCode >= 1 && explicitUniqueCode <= 999) {
+    uniqueCodeNum = Math.round(explicitUniqueCode);
+  } else if (explicitPaidAmount > baseTotalNum && explicitPaidAmount - baseTotalNum <= 999) {
+    uniqueCodeNum = Math.round(explicitPaidAmount - baseTotalNum);
+  } else if (parsedBridgeAmount > baseTotalNum && parsedBridgeAmount - baseTotalNum <= 999) {
+    uniqueCodeNum = Math.round(parsedBridgeAmount - baseTotalNum);
+  }
+  const totalNum = uniqueCodeNum > 0 ? baseTotalNum + uniqueCodeNum : baseTotalNum;
   const rawGatewayRef = text(
     source.gatewayTransactionRef ||
     source.ipaymuDirectInstruction?.transactionId ||
@@ -709,10 +773,15 @@ export const buildAccountOrderInvoiceModel = ({
   const isPhysicalOrder = !source.isNonPhysicalOrder;
   const shipments = asArray(grouped.shipments || source.shipments);
   const primaryShipment = shipments[0] ? asObject(shipments[0]) : {};
-  const courierParts = [
-    text(primaryShipment.courierCode || source.courierCode),
-    text(primaryShipment.courierService || source.courierService),
-  ].filter((v) => !isPlaceholderValue(v));
+  const rawCourierCode = text(primaryShipment.courierCode || source.courierCode);
+  const rawCourierService = text(primaryShipment.courierService || source.courierService);
+  const normalizedCourierName = !isPlaceholderValue(rawCourierCode)
+    ? normalizeCourierDisplayName(rawCourierCode)
+    : "";
+  const normalizedCourierService = !isPlaceholderValue(rawCourierService)
+    ? rawCourierService.toUpperCase()
+    : "";
+  const courierParts = [normalizedCourierName, normalizedCourierService].filter(Boolean);
   const dedupedCourierParts = courierParts.filter(
     (part, index) =>
       index === 0 ||
@@ -801,6 +870,10 @@ export const buildAccountOrderInvoiceModel = ({
         isRefunded,
       },
       isMultiStore,
+      adminCopyStamp:
+        String(generatedContext || "").toLowerCase() === "admin"
+          ? `${isIndo ? "Dicetak via Admin Panel" : "Generated via Admin Panel"} • ${formatDateTime(new Date(), isIndo)}`
+          : "",
     },
     customer: {
       name: customerName,
@@ -845,6 +918,9 @@ export const buildAccountOrderInvoiceModel = ({
       taxRaw: taxNum,
       tax: formatCurrency(taxNum),
       hasTax: taxNum > 0,
+      uniqueCodeRaw: uniqueCodeNum,
+      uniqueCode: formatCurrency(uniqueCodeNum),
+      hasUniqueCode: uniqueCodeNum > 0,
       discountRaw: discountNum,
       discount: discountNum > 0 ? `- ${formatCurrency(discountNum)}` : formatCurrency(0),
       hasDiscount: discountNum > 0,
@@ -892,6 +968,14 @@ export const validateInvoiceModelForRender = (invoiceData) => {
 
   if (invoiceData.customer?.email && isFixtureEmail(invoiceData.customer.email)) {
     errors.push(`Fixture email detected in customer.email (${invoiceData.customer.email})`);
+  }
+
+  if (
+    /self-hosted bridge|gmail-apps-script|pelunasan otomatis via/i.test(
+      String(invoiceData.payment?.method || "")
+    )
+  ) {
+    errors.push(`Internal bridge log leaked in payment.method (${invoiceData.payment?.method})`);
   }
 
   const items = Array.isArray(invoiceData.items) ? invoiceData.items : [];

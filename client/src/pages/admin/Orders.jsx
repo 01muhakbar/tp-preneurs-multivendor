@@ -658,6 +658,7 @@ export default function Orders() {
       order: invoicePreviewOrder,
       isIndo: isId,
       brandLogoUrl: headerLogo,
+      generatedContext: "admin",
     });
   }, [invoicePreviewOrder, branding, isId]);
 

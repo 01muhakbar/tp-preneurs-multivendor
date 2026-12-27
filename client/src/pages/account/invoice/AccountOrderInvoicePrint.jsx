@@ -340,6 +340,12 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus, includePrices 
                 <span className="tp-tabular">{payment.tax}</span>
               </div>
             ) : null}
+            {payment.hasUniqueCode ? (
+              <div className="tp-invoice-summary-row">
+                <span>{labels.uniqueCode}</span>
+                <span className="tp-tabular">{payment.uniqueCode}</span>
+              </div>
+            ) : null}
             {payment.hasDiscount ? (
               <div className="tp-invoice-summary-row tp-invoice-summary-row--discount">
                 <span>{labels.discount}</span>
@@ -399,6 +405,9 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus, includePrices 
               {verification.supportDisplayUrl}
             </a>
           </p>
+          {meta.adminCopyStamp ? (
+            <p className="tp-invoice-admin-stamp">{meta.adminCopyStamp}</p>
+          ) : null}
         </div>
       </footer>
     </article>

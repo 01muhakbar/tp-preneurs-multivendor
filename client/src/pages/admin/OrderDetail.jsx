@@ -18,6 +18,7 @@ import { buildAdminOrderAuditReportModel } from "../../components/admin/orders/a
 import { SellerShippingLabelModal } from "../../features/sellerWorkspace2026/orders/print/SellerShippingLabelPrint.jsx";
 import useStoreBranding from "../../hooks/useStoreBranding.js";
 import { getCachedClientLogoUrl, getClientLogoUrl } from "../../lib/branding.js";
+import { useAdminAuth } from "../../auth/authDomainHooks.js";
 
 const formatCompactOrderNumber = (invoiceNo, orderId, createdAt) => {
   const raw = String(invoiceNo || "").trim();
@@ -103,6 +104,18 @@ export default function OrderDetail() {
 
   // Always load branding once order is ready so Ctrl+P direct print also includes the dynamic logo
   const { branding } = useStoreBranding({ enabled: Boolean(order) });
+  const { user: adminUser } = useAdminAuth();
+
+  const resolvedGeneratedBy = useMemo(() => {
+    const name = String(adminUser?.name || "").trim();
+    const email = String(adminUser?.email || "").trim();
+    const id = adminUser?.id;
+    if (name && id) return `${name} (Admin #${id})`;
+    if (name && email) return `${name} (${email})`;
+    if (name) return name;
+    if (email) return email;
+    return isIndo ? "Admin TP PRENEURS" : "TP PRENEURS Admin";
+  }, [adminUser, isIndo]);
 
   const resolvedBrandLogoUrl = useMemo(
     () => getClientLogoUrl(branding?.clientLogoUrl || getCachedClientLogoUrl()),
@@ -115,6 +128,7 @@ export default function OrderDetail() {
       order,
       isIndo,
       brandLogoUrl: resolvedBrandLogoUrl,
+      generatedContext: "admin",
     });
   }, [order, resolvedBrandLogoUrl, isIndo]);
 
@@ -124,8 +138,9 @@ export default function OrderDetail() {
       order,
       isIndo,
       brandLogoUrl: resolvedBrandLogoUrl,
+      generatedBy: resolvedGeneratedBy,
     });
-  }, [order, resolvedBrandLogoUrl, isIndo]);
+  }, [order, resolvedBrandLogoUrl, resolvedGeneratedBy, isIndo]);
 
   const showTransientNotice = (type, text, durationMs = 4000) => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);

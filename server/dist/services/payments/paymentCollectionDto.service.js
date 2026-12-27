@@ -50,10 +50,18 @@ export const buildPaymentCollectionDto = (input = {}) => {
     const paymentCode = isIpaymu || isPlatformDirect
         ? (String(rawPaymentCode || "").trim() || null)
         : normalizeDuitkuPaymentCode(rawPaymentCode);
+    const formatDirectPayLabel = (rawMessage) => {
+        const msg = String(rawMessage || "").toLowerCase();
+        if (msg.includes("otomatis") || msg.includes("bridge") || msg.includes("auto")) {
+            return "Direct Pay (Auto-Verified)";
+        }
+        if (msg.includes("manual") || msg.includes("admin")) {
+            return "Direct Pay (Admin Verified)";
+        }
+        return "Direct Pay (Bank Transfer)";
+    };
     const paymentMethodLabel = isPlatformDirect
-        ? (getAttr(latestAttempt, "providerLastMessage")
-            ? `Direct Pay - ${String(getAttr(latestAttempt, "providerLastMessage"))}`
-            : "Pembayaran Langsung Platform")
+        ? formatDirectPayLabel(getAttr(latestAttempt, "providerLastMessage"))
         : isIpaymu
             ? resolveIpaymuPaymentMethodDisplay({
                 paymentCode,

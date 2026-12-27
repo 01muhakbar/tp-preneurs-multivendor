@@ -410,7 +410,7 @@ export async function downloadAccountOrderInvoicePdf(
       doc.roundedRect(rightX + labelColW, rightY - 3.3, pillW, 4.6, 1, 1, "FD");
       doc.setTextColor(...pal.text);
       doc.text(valStr, rightX + labelColW + 2.75, rightY);
-      rightY += 5.4;
+      rightY += 6.2;
       return;
     }
 
@@ -419,7 +419,7 @@ export async function downloadAccountOrderInvoicePdf(
     doc.setTextColor(...COLORS.ink);
     const wrappedVal = doc.splitTextToSize(String(row.value), infoColW - labelColW);
     doc.text(wrappedVal, rightX + labelColW, rightY);
-    rightY += Math.max(4.6, wrappedVal.length * 4 + 0.8);
+    rightY += Math.max(5.5, wrappedVal.length * 4.2 + 1.4);
   });
 
   y = Math.max(leftY, rightY) + 6;
@@ -581,6 +581,9 @@ export async function downloadAccountOrderInvoicePdf(
     if (payment.hasTax) {
       summaryRows.push({ label: labels.tax, value: payment.tax });
     }
+    if (payment.hasUniqueCode) {
+      summaryRows.push({ label: labels.uniqueCode, value: payment.uniqueCode });
+    }
     if (payment.hasDiscount) {
       summaryRows.push({ label: labels.discount, value: payment.discount, accent: true });
     }
@@ -678,6 +681,13 @@ export async function downloadAccountOrderInvoicePdf(
     helpY,
     { url: verification.supportUrl }
   );
+
+  if (meta.adminCopyStamp) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.2);
+    doc.setTextColor(...COLORS.muted);
+    doc.text(meta.adminCopyStamp, rightEdge, helpY + 4.8, { align: "right" });
+  }
 
   // Clean filename aligned with document type
   const safeOrderSlug = String(meta.orderId || "order").replace(/[^A-Za-z0-9_-]/g, "");

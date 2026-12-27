@@ -717,6 +717,15 @@ const resolveCourierDisplay = (shipment: any) => {
     ANTERAJA: "Anteraja",
     POS: "POS Indonesia",
     TIKI: "TIKI",
+    GRAB: "GrabExpress",
+    GRABEXPRESS: "GrabExpress",
+    GOSEND: "GoSend",
+    GOJEK: "GoSend",
+    LION: "Lion Parcel",
+    WAHANA: "Wahana",
+    NINJA: "Ninja Xpress",
+    SAPX: "SAPX Express",
+    KURIR_TOKO: "Kurir Toko",
   };
   const logoText =
     code === "SHOPEE"
@@ -726,7 +735,7 @@ const resolveCourierDisplay = (shipment: any) => {
   return {
     code: code || null,
     service,
-    name: knownNames[code] || service || "Courier",
+    name: knownNames[code] || code || service || "TP LOGISTICS",
     logoText,
     logoUrl: null,
   };
