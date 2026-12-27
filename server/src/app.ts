@@ -586,7 +586,7 @@ app.use("/api/admin/payments/audit", requireStaffOrAdmin, adminPaymentsAuditRout
 app.use("/api/admin/bug-reports", requireStaffOrAdmin, adminBugReportsRouter);
 app.use("/api/admin/help-center", requireStaffOrAdmin, adminHelpCenterRouter);
 
-app.use("/api/admin/categories", requireAdmin, adminCategoriesRouter);
+app.use("/api/admin/categories", requireStaffOrAdmin, adminCategoriesRouter);
 app.use("/api/admin/store-customization", requireStaffOrAdmin, adminStoreCustomizationRouter);
 app.use("/api/admin/store-applications", requireStaffOrAdmin, adminStoreApplicationsRouter);
 app.use("/api/admin/withdrawals", requireAdmin, adminWithdrawalsRouter);

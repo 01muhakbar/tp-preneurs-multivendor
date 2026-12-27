@@ -292,24 +292,62 @@
   border-radius: 12px;
   background: var(--tp-surface, #ffffff);
   border: 1px solid var(--tp-border, #e2e8f0);
-  transition: transform 140ms ease, border-color 140ms ease;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .store-categories-2026__showcase-row:hover {
   transform: translateX(3px);
   border-color: var(--tp-primary);
+  box-shadow: 0 6px 16px rgba(3, 76, 133, 0.12);
 }
 
 .store-categories-2026__showcase-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   background: var(--tp-cat-navy-light);
   color: var(--tp-primary);
+  overflow: hidden;
   flex-shrink: 0;
+}
+
+.store-categories-2026__showcase-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 4px;
+}
+
+.store-categories-2026__category-icon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 6px;
+}
+
+.store-categories-2026__subcat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.store-categories-2026__subcat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tp-surface-soft, #f1f5f9);
+  border: 1px solid var(--tp-border, #e2e8f0);
+  color: var(--tp-muted, #64748b);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .store-categories-2026__showcase-info {
@@ -908,10 +946,29 @@
 .dark .store-categories-2026__filter-chip,
 .dark .store-categories-2026__popular-row a,
 .dark .store-categories-2026__category-count-badge,
+.dark .store-categories-2026__subcat-pill,
 .dark .store-categories-2026__round-arrow {
   background: #132438;
   border-color: #1e334d;
   color: #cbd5e1;
+}
+
+.dark .store-categories-2026__notice {
+  background: #0d1b2c;
+  border-color: #1e334d;
+}
+
+.dark .store-categories-2026__notice strong {
+  color: #f8fafc;
+}
+
+.dark .store-categories-2026__notice p {
+  color: #94a3b8;
+}
+
+.dark .store-categories-2026__showcase-icon {
+  background: rgb(3 76 133 / 0.25);
+  color: #38bdf8;
 }
 
 .dark .store-categories-2026__category-card:hover {

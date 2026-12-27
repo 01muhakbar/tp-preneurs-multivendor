@@ -169,10 +169,10 @@ const normalizeMainSliderImageFocus = (value, fallback = "right") => {
 
 const normalizeMainSliderAutoplayDelaySeconds = (value, fallback = 5) => {
   const parsed = Number.parseInt(String(value ?? ""), 10);
-  if (parsed === 5 || parsed === 10 || parsed === 15) {
+  if ([3, 5, 8, 10, 15].includes(parsed)) {
     return parsed;
   }
-  return fallback === 10 || fallback === 15 ? fallback : 5;
+  return [3, 5, 8, 10, 15].includes(fallback) ? fallback : 5;
 };
 
 const normalizeLink = (value, fallback = "/shop") => {
@@ -375,7 +375,7 @@ const normalizeDiscountCouponBox = (homeConfig) => {
       : {};
   const activeCouponCodes = Array.isArray(source.activeCouponCodes)
     ? source.activeCouponCodes.map((code) => toText(code).toUpperCase()).filter(Boolean)
-    : ["SUMMER26", "WINTER25"];
+    : [];
 
   return {
     enabled: toBool(source.enabled, true),
@@ -384,34 +384,47 @@ const normalizeDiscountCouponBox = (homeConfig) => {
   };
 };
 
-const formatCouponDate = (value) => {
+const formatCouponDate = (value, isIndo = false) => {
   if (!value || !Number.isFinite(Date.parse(value))) return "";
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
   }).format(new Date(value));
 };
 
-const normalizeCouponForPanel = (coupon) => {
+const normalizeCouponForPanel = (coupon, isIndo = false) => {
   const amount = Number(coupon?.amount || 0);
   const discountLabel =
     coupon?.discountType === "percent"
-      ? `${Math.round(amount)}% off`
-      : `${formatCurrency(amount)} off`;
+      ? isIndo
+        ? `Diskon ${Math.round(amount)}%`
+        : `${Math.round(amount)}% off`
+      : isIndo
+        ? `Potongan ${formatCurrency(amount)}`
+        : `${formatCurrency(amount)} off`;
   const status = coupon?.status || {};
 
   return {
     ...coupon,
     code: toText(coupon?.code).toUpperCase(),
     discountLabel,
-    statusLabel: status.label || "Active",
+    statusLabel: status.label || (isIndo ? "Aktif" : "Active"),
     statusTone: status.tone || "emerald",
-    minimumOrderLabel: Number(coupon?.minSpend || 0) > 0
-      ? formatCurrency(Number(coupon.minSpend))
-      : "No minimum order",
-    validityLabel: coupon?.expiresAt ? `Until ${formatCouponDate(coupon.expiresAt)}` : "No expiry limit",
-    scopeLabel: coupon?.scopeLabel || (coupon?.scopeType === "STORE" ? "Store" : "Platform"),
+    minimumOrderLabel:
+      Number(coupon?.minSpend || 0) > 0
+        ? formatCurrency(Number(coupon.minSpend))
+        : isIndo
+          ? "Tanpa min. belanja"
+          : "No minimum order",
+    validityLabel: coupon?.expiresAt
+      ? isIndo
+        ? `s/d ${formatCouponDate(coupon.expiresAt, true)}`
+        : `Until ${formatCouponDate(coupon.expiresAt, false)}`
+      : isIndo
+        ? "Tanpa batas waktu"
+        : "No expiry limit",
+    scopeLabel: coupon?.scopeLabel || (coupon?.scopeType === "STORE" ? (isIndo ? "Toko" : "Store") : "Platform"),
     storeName: coupon?.store?.name || "",
     storeSlug: coupon?.store?.slug || "",
   };
@@ -618,6 +631,14 @@ function CompactHeroCouponCard({
                 ))}
               </div>
             ) : null}
+
+            <Link
+              to="/offers"
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#034c85]/20 bg-[#f7fbff] px-3 py-2 text-[11px] font-extrabold text-[var(--tp-primary)] transition hover:border-[var(--tp-accent)] hover:text-[var(--tp-accent)] dark:border-slate-700 dark:bg-slate-900 dark:text-sky-300 dark:hover:border-[var(--tp-accent)] dark:hover:text-[var(--tp-accent)]"
+            >
+              <span>{isIndo ? "Lihat Semua Promo" : "View All Offers"}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           </>
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-[#cdebdc] bg-[#f7fbff] px-4 text-center dark:border-slate-700 dark:bg-slate-900">
@@ -625,8 +646,15 @@ function CompactHeroCouponCard({
               {isIndo ? "Belum ada kupon aktif" : "No active coupon yet"}
             </p>
             <p className="mt-2 text-xs leading-5 text-[#557099] dark:text-slate-300">
-              {couponError || (isIndo ? "Tambahkan kode kupon dari pengaturan beranda." : "Add coupon codes from homepage settings.")}
+              {couponError || (isIndo ? "Kunjungi halaman Promo untuk penawaran terbaru." : "Check our Offers page for the latest deals.")}
             </p>
+            <Link
+              to="/offers"
+              className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[var(--tp-accent)] hover:underline"
+            >
+              <span>{isIndo ? "Lihat Promo" : "View Offers"}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
           </div>
         )}
       </div>
@@ -643,6 +671,7 @@ function MainSliderSection({
   couponError,
   copiedCode,
   onCopyCoupon,
+  isIndo = false,
 }) {
   const [activeSlide, setActiveSlide] = useState(0);
   const slides = useMemo(() => {
@@ -771,11 +800,11 @@ function MainSliderSection({
               )}
               {!imageSrc ? (
                 <Link
-                  to="/shop"
+                  to="/categories"
                   className="inline-flex h-14 items-center justify-center gap-3 whitespace-nowrap rounded-full border-2 border-[var(--tp-primary)] bg-white/60 px-8 text-base font-black text-[var(--tp-primary)] transition hover:-translate-y-0.5 hover:bg-white dark:bg-slate-950/60 dark:text-sky-300"
                 >
                   <Grid3X3 className="h-5 w-5" />
-                  Explore Categories
+                  {isIndo ? "Jelajahi Kategori" : "Explore Categories"}
                 </Link>
               ) : null}
             </div>
@@ -1075,7 +1104,7 @@ function BenefitStrip({ isIndo, config }) {
           {config?.imageDataUrl ? (
             <div className="mt-5 overflow-hidden rounded-2xl border border-[#034c85]/15 shadow-md">
               <img
-                src={config.imageDataUrl}
+                src={resolveAssetUrl(config.imageDataUrl)}
                 alt={visionTitle}
                 className="h-44 w-full object-cover transition-transform duration-500 hover:scale-105 sm:h-52"
               />
@@ -1197,6 +1226,13 @@ function ProductCard({ product, compact = false, showDiscount = false }) {
   const wishlist = useStorefrontWishlist();
   const [isAdding, setIsAdding] = useState(false);
   const [variantOpen, setVariantOpen] = useState(false);
+  const timerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
   const imageSrc = useMemo(() => {
     const raw = resolveProductImageUrl(product) || product?.imageUrl || product?.imagePaths?.[0] || "";
     return raw ? resolveAssetUrl(raw) : "";
@@ -1674,10 +1710,11 @@ export default function TPPreneurHomePage() {
   const { data: homeCustomizationData } = useQuery({
     queryKey: ["store-customization", "home-page", currentLang],
     queryFn: () => getStoreCustomization({ lang: currentLang, include: "home" }),
-    staleTime: 60_000,
+    staleTime: 15_000,
     retry: 1,
-    refetchOnWindowFocus: false,
-    initialData: () => {
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    placeholderData: () => {
       if (typeof window === "undefined") return undefined;
       try {
         const raw = window.localStorage.getItem(`tp_home_customization_home_page_${currentLang}`);
@@ -1705,6 +1742,7 @@ export default function TPPreneurHomePage() {
     {};
   const featuredCategoriesConfig = useMemo(() => {
     const source = homeConfig?.featuredCategories || {};
+    const rawButtonLink = toText(source.buttonLink);
     return {
       enabled: toBool(source.enabled, true),
       title: toText(source.title, "Shop by Category"),
@@ -1714,7 +1752,10 @@ export default function TPPreneurHomePage() {
       ),
       limit: toLimit(source.productsLimit, 8, 12),
       buttonName: toText(source.buttonName, "View all categories"),
-      buttonLink: normalizeLink(source.buttonLink, "/shop"),
+      buttonLink: normalizeLink(
+        rawButtonLink === "/shop" || !rawButtonLink ? "/categories" : rawButtonLink,
+        "/categories"
+      ),
       sort: normalizeFeaturedCategoriesSort(source.source),
     };
   }, [homeConfig]);
@@ -1773,7 +1814,7 @@ export default function TPPreneurHomePage() {
   });
   const { data: discountedData, isLoading: discountedLoading } = useProducts({
     page: 1,
-    limit: 10,
+    limit: latestDiscountedProductsConfig.limit || 10,
     discounted: true,
     sort: "featured",
   });
@@ -1784,7 +1825,8 @@ export default function TPPreneurHomePage() {
   } = useQuery({
     queryKey: ["storefront", "home-page-coupons"],
     queryFn: () => fetchStoreCoupons(),
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 
@@ -2044,7 +2086,17 @@ export default function TPPreneurHomePage() {
   }, [categories, popularCategory, categoriesLoading]);
 
   const displayFeaturedTitle = isIndo && featuredCategoriesConfig.title === "Featured Categories" ? "Kategori Unggulan" : (isIndo && featuredCategoriesConfig.title === "Shop by Category" ? "Belanja berdasarkan Kategori" : featuredCategoriesConfig.title);
-  const displayFeaturedDesc = isIndo && featuredCategoriesConfig.description === "Choose your necessary products from this feature categories." ? "Pilih produk kebutuhan Anda dari kategori unggulan ini." : (isIndo && featuredCategoriesConfig.description === "Explore the categories currently available in our marketplace." ? "Jelajahi kategori yang tersedia saat ini di pasar kami." : featuredCategoriesConfig.description);
+  const rawFeaturedDescNorm = featuredCategoriesConfig.description.trim().toLowerCase();
+  const isDefaultFeaturedDesc =
+    !rawFeaturedDescNorm ||
+    rawFeaturedDescNorm === "choose your necessary products from this feature categories." ||
+    rawFeaturedDescNorm === "choose your favorite products from these featured categories." ||
+    rawFeaturedDescNorm === "explore the categories currently available in our marketplace.";
+  const displayFeaturedDesc = isDefaultFeaturedDesc
+    ? isIndo
+      ? "Pilih produk kebutuhan Anda dari kategori unggulan ini."
+      : "Choose your favorite products from these featured categories."
+    : featuredCategoriesConfig.description;
   const displayFeaturedBtn = isIndo && featuredCategoriesConfig.buttonName === "View all categories" ? "Lihat semua kategori" : featuredCategoriesConfig.buttonName;
   
   const displayPopularTitle = isIndo && popularProductsConfig.title === "Popular Products" ? "Produk Populer" : popularProductsConfig.title;
@@ -2080,19 +2132,11 @@ export default function TPPreneurHomePage() {
   const discountedProductsLimit = latestDiscountedProductsConfig.limit || 10;
   const discountedProducts = useMemo(() => {
     const source = extractList(discountedData);
-    if (source.length > 0) {
-      return source
-        .slice(0, discountedProductsLimit)
-        .map((product, index) => normalizeProduct(product, index));
-    }
-    // Fall back to active catalog products from popularData (never dummy mock grocery items)
-    const catalogFallback = extractList(popularData)
-      .filter((p) => p && (p.id || p.slug))
-      .slice(0, discountedProductsLimit)
-      .map((product, index) => normalizeProduct(product, index));
-
-    return catalogFallback;
-  }, [discountedData, popularData, discountedProductsLimit]);
+    return source
+      .map((product, index) => normalizeProduct(product, index))
+      .filter((product) => calcDiscount(product) > 0)
+      .slice(0, discountedProductsLimit);
+  }, [discountedData, discountedProductsLimit]);
 
   useEffect(() => {
     checkDiscountedScroll();
@@ -2118,29 +2162,26 @@ export default function TPPreneurHomePage() {
     : latestDiscountedProductsConfig.description;
 
   const couponList = useMemo(() => {
+    const apiCoupons = extractList(couponData).map((coupon) =>
+      normalizeCouponForPanel(coupon, isIndo)
+    );
+    if (apiCoupons.length === 0) return [];
+
     const selectedCodes = discountCouponBox.activeCouponCodes || [];
-    if (!selectedCodes.length) return [];
+    if (!selectedCodes.length) {
+      return apiCoupons.slice(0, 5);
+    }
 
-    const apiCoupons = extractList(couponData).map(normalizeCouponForPanel);
     const couponByCode = new Map(apiCoupons.map((coupon) => [coupon.code, coupon]));
+    const matchedConfigured = selectedCodes
+      .map((code) => couponByCode.get(toText(code).toUpperCase()))
+      .filter(Boolean);
 
-    return selectedCodes.map((code) => {
-      const normalizedCode = toText(code).toUpperCase();
-      return (
-        couponByCode.get(normalizedCode) || {
-          id: `configured-${normalizedCode}`,
-          code: normalizedCode,
-          discountLabel: "Coupon code",
-          statusLabel: "Configured",
-          statusTone: "emerald",
-          scopeLabel: "Storefront",
-          minimumOrderLabel: "See checkout",
-          validityLabel: "Configured in homepage settings",
-          expiresAt: null,
-        }
-      );
-    });
-  }, [couponData, discountCouponBox.activeCouponCodes]);
+    // Never display dead/fake placeholder codes (e.g. legacy SUMMER26/WINTER25) when real active DB coupons exist.
+    return matchedConfigured.length > 0
+      ? matchedConfigured
+      : apiCoupons.slice(0, 5);
+  }, [couponData, discountCouponBox.activeCouponCodes, isIndo]);
 
   const copyCouponCode = async (code) => {
     const normalizedCode = toText(code).toUpperCase();
@@ -2151,6 +2192,11 @@ export default function TPPreneurHomePage() {
       // Clipboard permission can be unavailable; the visual feedback still confirms the click.
     }
     setCopiedCode(normalizedCode);
+    toast.success(
+      isIndo
+        ? `Kode kupon ${normalizedCode} disalin! Gunakan di halaman Checkout.`
+        : `Coupon ${normalizedCode} copied! Apply it at Checkout.`
+    );
     setTimeout(() => setCopiedCode(""), 3000);
   };
 
@@ -2199,6 +2245,7 @@ export default function TPPreneurHomePage() {
         couponError={couponError?.message}
         copiedCode={copiedCode}
         onCopyCoupon={copyCouponCode}
+        isIndo={isIndo}
       />
 
       {/* MOBILE MAIN CONTENT GRID (lg:hidden) */}
@@ -2338,25 +2385,41 @@ export default function TPPreneurHomePage() {
           ) : popularError && popularProducts.length === 0 ? (
             <SectionStatus
               icon={ShoppingCart}
-              title="Products are unavailable"
-              description={popularError?.response?.data?.message || popularError?.message || "We could not load popular products."}
-              actionLabel="Try again"
+              title={isIndo ? "Produk sedang tidak tersedia" : "Products are unavailable"}
+              description={popularError?.response?.data?.message || popularError?.message || (isIndo ? "Gagal memuat daftar produk populer." : "We could not load popular products.")}
+              actionLabel={isIndo ? "Coba lagi" : "Try again"}
               onAction={() => refetchPopular()}
             />
           ) : popularProducts.length === 0 ? (
             <SectionStatus
               icon={ShoppingCart}
-              title={popularCategory === "all" ? "No products yet" : "No products in this category"}
-              description={popularCategory === "all" ? "Published products will appear here as soon as they are available." : "Choose another category or view all available products."}
-              actionLabel={popularCategory === "all" ? undefined : "Show all products"}
+              title={
+                popularCategory === "all"
+                  ? isIndo
+                    ? "Belum ada produk"
+                    : "No products yet"
+                  : isIndo
+                    ? "Belum ada produk di kategori ini"
+                    : "No products in this category"
+              }
+              description={
+                popularCategory === "all"
+                  ? isIndo
+                    ? "Produk yang diterbitkan akan otomatis tampil di sini."
+                    : "Published products will appear here as soon as they are available."
+                  : isIndo
+                    ? "Pilih kategori lain atau tampilkan semua produk yang tersedia."
+                    : "Choose another category or view all available products."
+              }
+              actionLabel={popularCategory === "all" ? undefined : isIndo ? "Tampilkan semua produk" : "Show all products"}
               onAction={popularCategory === "all" ? undefined : () => setPopularCategory("all")}
             />
           ) : (
             <>
               {popularError ? (
                 <div className="flex items-center justify-between gap-4 rounded-xl bg-amber-50 px-4 py-3 text-xs font-bold text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                  <span>Could not refresh the latest products.</span>
-                  <button type="button" onClick={() => refetchPopular()} className="underline">Try again</button>
+                  <span>{isIndo ? "Gagal memuat ulang produk terbaru." : "Could not refresh the latest products."}</span>
+                  <button type="button" onClick={() => refetchPopular()} className="underline">{isIndo ? "Coba lagi" : "Try again"}</button>
                 </div>
               ) : null}
               <div
@@ -2428,16 +2491,16 @@ export default function TPPreneurHomePage() {
           ) : categoriesError && categories.length === 0 ? (
             <SectionStatus
               icon={Grid3X3}
-              title="Categories are unavailable"
-              description={categoriesError?.response?.data?.message || categoriesError?.message || "We could not load the category list."}
-              actionLabel="Try again"
+              title={isIndo ? "Kategori sedang tidak tersedia" : "Categories are unavailable"}
+              description={categoriesError?.response?.data?.message || categoriesError?.message || (isIndo ? "Gagal memuat daftar kategori." : "We could not load the category list.")}
+              actionLabel={isIndo ? "Coba lagi" : "Try again"}
               onAction={() => refetchCategories()}
             />
           ) : categories.length === 0 ? (
             <SectionStatus
               icon={Grid3X3}
-              title="No categories yet"
-              description="Published categories will appear here as soon as they are available."
+              title={isIndo ? "Belum ada kategori" : "No categories yet"}
+              description={isIndo ? "Kategori yang aktif akan otomatis tampil di sini." : "Published categories will appear here as soon as they are available."}
             />
           ) : (
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-8">

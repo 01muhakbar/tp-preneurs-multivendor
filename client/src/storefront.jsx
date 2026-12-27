@@ -10,10 +10,11 @@ import {
   fetchStoreProductById,
   fetchStoreProducts,
   fetchStoreProductsCount,
+  fetchStoreTopStores,
   subscribeNewsletter,
 } from "./api/public/storeProducts.ts";
 
-export { fetchStoreProductsCount, subscribeNewsletter };
+export { fetchStoreProductsCount, fetchStoreTopStores, subscribeNewsletter };
 
 const getImageSrc = (product) => resolveProductImageUrl(product);
 
@@ -55,7 +56,10 @@ export const useCategories = (options = {}) => {
   return useQuery({
     queryKey: ["storefront", "categories", parentsOnly ? "parents-only" : "all", sort],
     queryFn: () => fetchStoreCategories({ parentsOnly, sort }),
-    staleTime: 1000 * 60 * 5,
+    staleTime: 1000 * 15,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   });
 };
 

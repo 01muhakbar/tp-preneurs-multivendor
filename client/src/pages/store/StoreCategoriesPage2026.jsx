@@ -4,16 +4,16 @@ import {
   BadgeDollarSign,
   BookOpen,
   BriefcaseBusiness,
+  CheckCircle2,
   Flame,
-  Gem,
+  GraduationCap,
   Grid2X2,
-  MapPin,
+  Layers3,
   Package,
+  Percent,
   RotateCcw,
   Search,
   ShieldCheck,
-  ShoppingBag,
-  ShoppingBasket,
   Sparkles,
   Star,
   Store,
@@ -27,127 +27,55 @@ import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getStoreCustomization } from "../../api/public/storeCustomizationPublic.ts";
 import { resolveAssetUrl } from "../../lib/assetUrl.js";
-import { useCategories, useProducts } from "../../storefront.jsx";
+import { fetchStoreTopStores, useCategories } from "../../storefront.jsx";
 import "./store-categories-2026.css";
 
-const REAL_FALLBACK_CATEGORIES = [
-  {
-    name: "Makanan dan Minuman",
-    nameEn: "Food & Beverage",
-    slug: "makanan-dan-minuman",
-    descId: "Kuliner lezat, kudapan, dan minuman inovatif karya edupreneur.",
-    descEn: "Delicious culinary delights, snacks, and innovative beverages.",
-    icon: UtensilsCrossed,
+const CATEGORY_ICON_HINTS = {
+  "produk pembelajaran": {
+    descId: "Media pembelajaran interaktif, modul ajar, dan inovasi edutech kampus.",
+    descEn: "Interactive learning media, study modules, and campus edutech innovations.",
+    icon: GraduationCap,
   },
-  {
-    name: "Kerajinan dan Kreatif",
-    nameEn: "Crafts & Creative",
-    slug: "kerajinan-dan-kreatif",
-    descId: "Produk kriya, cinderamata, dan karya seni kreatif mahasiswa.",
-    descEn: "Handicrafts, souvenirs, and creative student art pieces.",
-    icon: Sparkles,
-  },
-  {
-    name: "Jasa",
-    nameEn: "Services",
-    slug: "jasa",
-    descId: "Layanan profesional, percetakan, dan jasa kreatif kampus.",
-    descEn: "Professional services, printing, and campus creative solutions.",
-    icon: BriefcaseBusiness,
-  },
-  {
-    name: "Buku",
-    nameEn: "Books",
-    slug: "buku",
-    descId: "Buku ajar, karya ilmiah, modul, dan referensi literasi.",
-    descEn: "Textbooks, scientific works, modules, and literacy references.",
-    icon: BookOpen,
-  },
-];
-
-const REAL_CATEGORY_METAS = {
   "makanan dan minuman": {
-    nameEn: "Food & Beverage",
     descId: "Kuliner lezat, kudapan, dan aneka minuman karya edupreneur.",
     descEn: "Delicious culinary delights, snacks, and edupreneur beverages.",
     icon: UtensilsCrossed,
   },
   "makanan & minuman": {
-    nameEn: "Food & Beverage",
     descId: "Kuliner lezat, kudapan, dan aneka minuman karya edupreneur.",
     descEn: "Delicious culinary delights, snacks, and edupreneur beverages.",
     icon: UtensilsCrossed,
   },
   "kerajinan dan kreatif": {
-    nameEn: "Crafts & Creative Works",
     descId: "Kriya eksklusif, cinderamata, dan karya seni mahasiswa.",
     descEn: "Exclusive handicrafts, souvenirs, and student creative works.",
     icon: Sparkles,
   },
   "kerajinan & kreatif": {
-    nameEn: "Crafts & Creative Works",
     descId: "Kriya eksklusif, cinderamata, dan karya seni mahasiswa.",
     descEn: "Exclusive handicrafts, souvenirs, and student creative works.",
     icon: Sparkles,
   },
-  "jasa": {
-    nameEn: "Professional Services",
+  jasa: {
     descId: "Layanan profesional, jasa kreatif, dan keahlian kampus.",
     descEn: "Professional services, creative works, and campus expertise.",
     icon: BriefcaseBusiness,
   },
-  "buku": {
-    nameEn: "Books & Literature",
+  buku: {
     descId: "Buku ajar, karya ilmiah, modul belajar, dan karya literasi.",
     descEn: "Textbooks, academic works, study modules, and literature.",
     icon: BookOpen,
   },
 };
 
-const quickFilters = [
+const QUICK_FILTERS = [
   { labelId: "Semua", labelEn: "All", icon: Grid2X2, to: "/shop" },
-  { labelId: "Tren Populer", labelEn: "Trending", icon: Flame, to: "/search?sort=popular&page=1" },
-  { labelId: "Produk Baru", labelEn: "New Arrivals", icon: Sparkles, to: "/search?sort=newest&page=1" },
+  { labelId: "Terlaris", labelEn: "Top Sales", icon: Flame, to: "/search?sort=top_sales&page=1" },
+  { labelId: "Terbaru", labelEn: "New Arrivals", icon: Sparkles, to: "/search?sort=newest&page=1" },
+  { labelId: "Diskon & Promo", labelEn: "On Sale", icon: Percent, to: "/search?discounted=true&page=1" },
   { labelId: "Harga Hemat", labelEn: "Budget Friendly", icon: BadgeDollarSign, to: "/search?maxPrice=100000&page=1" },
-  { labelId: "Karya Unggulan", labelEn: "Featured", icon: Gem, to: "/search?minPrice=1000000&page=1" },
-  { labelId: "Karya Lokal", labelEn: "Local Campus", icon: MapPin, to: "/search?q=lokal&page=1" },
-  { labelId: "Rating Tertinggi", labelEn: "Top Rated", icon: Star, to: "/search?minRating=4&page=1" },
-];
-
-const popularTerms = [
-  { id: "Kuliner", en: "Culinary" },
-  { id: "Kue & Snack", en: "Snacks" },
-  { id: "Kriya", en: "Handicrafts" },
-  { id: "Jasa Desain", en: "Design Services" },
-  { id: "Buku Ajar", en: "Textbooks" },
-  { id: "Merchandise", en: "Merchandise" },
-];
-
-const featuredCollections = [
-  {
-    titleId: "Kuliner & Kudapan Edupreneur",
-    titleEn: "Campus Culinary & Snacks",
-    query: "makanan",
-    descId: "Aneka rasa hidangan dan cemilan karya mahasiswa.",
-    descEn: "Delicious meals and snacks crafted by student entrepreneurs.",
-    icon: ShoppingBasket,
-  },
-  {
-    titleId: "Kriya & Cinderamata",
-    titleEn: "Crafts & Memorabilia",
-    query: "kerajinan",
-    descId: "Karya seni unik dan cinderamata beridentitas kampus.",
-    descEn: "Unique handcrafted items and campus souvenirs.",
-    icon: Sparkles,
-  },
-  {
-    titleId: "Pustaka & Referensi Ilmiah",
-    titleEn: "Books & Academic References",
-    query: "buku",
-    descId: "Buku kurikulum, referensi keilmuan, dan jurnal.",
-    descEn: "Curriculum books, academic references, and journals.",
-    icon: BookOpen,
-  },
+  { labelId: "Stok Tersedia", labelEn: "Ready Stock", icon: CheckCircle2, to: "/search?readyStock=true&page=1" },
+  { labelId: "Rating Tertinggi", labelEn: "Top Rated", icon: Star, to: "/search?sort=highest_rated&page=1" },
 ];
 
 const CATEGORIES_PAGE_I18N = {
@@ -163,14 +91,14 @@ const CATEGORIES_PAGE_I18N = {
     primaryButtonLabel: "Shop All Categories",
     secondaryButtonLabel: "Top Offers",
     showcaseTitle: "TP-Preneurs Catalog",
-    showcasePill: "100% Real",
+    showcasePillFallback: "Official Catalog",
     showcaseFooter: "Innovative Campus & Edupreneur Works",
     shopByCategoryTitle: "Shop by Category",
     shopByCategorySubtitle: "Curated products organized by campus innovation categories.",
     featuredCollectionsTitle: "Featured Collections",
-    featuredCollectionsSubtitle: "Curated selections for your moments and essential needs.",
+    featuredCollectionsSubtitle: "Curated selections from our active marketplace categories.",
     topStoresTitle: "Top Verified Stores",
-    topStoresSubtitle: "Trusted campus edupreneurs with verified ratings and quality works.",
+    topStoresSubtitle: "Trusted campus edupreneurs with verified profiles and active catalogs.",
   },
   id: {
     eyebrow: "JELAJAHI KATALOG",
@@ -184,14 +112,14 @@ const CATEGORIES_PAGE_I18N = {
     primaryButtonLabel: "Semua Kategori",
     secondaryButtonLabel: "Penawaran Terbaik",
     showcaseTitle: "Katalog TP-Preneurs",
-    showcasePill: "100% Asli",
+    showcasePillFallback: "Katalog Resmi",
     showcaseFooter: "Karya Inovatif & Edupreneur Kampus",
     shopByCategoryTitle: "Pilihan Berdasarkan Kategori",
     shopByCategorySubtitle: "Pilihan produk berdasarkan rumpun karya dan inovasi kampus.",
     featuredCollectionsTitle: "Koleksi Unggulan",
-    featuredCollectionsSubtitle: "Pilihan kurasi produk untuk momen dan kebutuhan terbaik Anda.",
+    featuredCollectionsSubtitle: "Pilihan kurasi kategori paling aktif untuk kebutuhan Anda.",
     topStoresTitle: "Toko & Penjual Terverifikasi",
-    topStoresSubtitle: "Daftar toko edupreneur kampus dengan reputasi dan produk terpercaya.",
+    topStoresSubtitle: "Daftar toko edupreneur kampus dengan profil terverifikasi dan katalog aktif.",
   },
 };
 
@@ -225,21 +153,24 @@ const toSlug = (value) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
 
-const toNumber = (value) => {
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
+const isImagePath = (value) => {
+  const normalized = toText(value);
+  return (
+    normalized.startsWith("/") ||
+    normalized.startsWith("http://") ||
+    normalized.startsWith("https://") ||
+    normalized.startsWith("data:image/") ||
+    /\.(png|jpe?g|webp|svg|gif|avif|ico)(\?|$)/i.test(normalized)
+  );
 };
 
 const extractList = (payload) => {
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.items)) return payload.items;
   if (Array.isArray(payload?.categories)) return payload.categories;
-  if (Array.isArray(payload?.products)) return payload.products;
   if (Array.isArray(payload?.data)) return payload.data;
   if (Array.isArray(payload?.data?.items)) return payload.data.items;
   if (Array.isArray(payload?.data?.categories)) return payload.data.categories;
-  if (Array.isArray(payload?.data?.products)) return payload.data.products;
-  if (Array.isArray(payload?.payload?.items)) return payload.payload.items;
   return [];
 };
 
@@ -254,43 +185,73 @@ const buildSearchPath = (params) => {
   return `/search?${query.toString()}`;
 };
 
-const normalizeCategory = (category, index, isIndo, productCountFallback = 0) => {
-  const rawName = toText(
-    category?.name || category?.title || category?.label || category?.categoryName,
-    ""
-  );
-  const normalizedKey = rawName.toLowerCase();
-  const meta = REAL_CATEGORY_METAS[normalizedKey] || null;
+const formatProductCountLabel = (count, isIndo) => {
+  const safeCount = Math.max(0, Number(count) || 0);
+  if (isIndo) return `${safeCount} Produk`;
+  return safeCount === 1 ? "1 Product" : `${safeCount} Products`;
+};
 
-  let displayName = rawName;
-  if (!displayName) {
-    const fallback = REAL_FALLBACK_CATEGORIES[index % REAL_FALLBACK_CATEGORIES.length];
-    displayName = isIndo ? fallback.name : fallback.nameEn;
-  } else if (!isIndo && meta?.nameEn) {
-    displayName = meta.nameEn;
+const resolveCategoryFallbackIcon = (name) => {
+  const lower = toText(name).toLowerCase();
+  const exact = CATEGORY_ICON_HINTS[lower];
+  if (exact) return exact.icon;
+  if (lower.includes("belajar") || lower.includes("pembelajaran") || lower.includes("edukasi") || lower.includes("modul")) {
+    return GraduationCap;
   }
+  if (lower.includes("makan") || lower.includes("minum") || lower.includes("kuliner") || lower.includes("food")) {
+    return UtensilsCrossed;
+  }
+  if (lower.includes("buku") || lower.includes("book") || lower.includes("literasi")) {
+    return BookOpen;
+  }
+  if (lower.includes("jasa") || lower.includes("layanan") || lower.includes("service")) {
+    return BriefcaseBusiness;
+  }
+  if (lower.includes("kerajinan") || lower.includes("kreatif") || lower.includes("craft")) {
+    return Sparkles;
+  }
+  return Layers3;
+};
 
+const normalizeCategory = (category, isIndo) => {
+  const displayName = toText(
+    category?.name || category?.title || category?.label || category?.categoryName,
+    isIndo ? "Kategori" : "Category"
+  );
+  const lowerKey = displayName.toLowerCase();
+  const hint = CATEGORY_ICON_HINTS[lowerKey] || null;
   const slug = toText(category?.slug || category?.code || category?.id, toSlug(displayName));
 
-  let description = toText(category?.description || category?.shortDescription || category?.summary, "");
-  if (!description) {
-    if (meta) {
-      description = isIndo ? meta.descId : meta.descEn;
-    } else {
-      const fallback = REAL_FALLBACK_CATEGORIES[index % REAL_FALLBACK_CATEGORIES.length];
-      description = isIndo ? fallback.descId : fallback.descEn;
-    }
-  }
+  const storedDescription = toText(
+    category?.description || category?.shortDescription || category?.summary,
+    ""
+  );
+  const description =
+    storedDescription ||
+    (hint
+      ? isIndo
+        ? hint.descId
+        : hint.descEn
+      : isIndo
+        ? `Jelajahi produk pilihan dalam kategori ${displayName}.`
+        : `Explore curated products in ${displayName}.`);
 
-  const Icon = meta?.icon || (index % 4 === 0 ? UtensilsCrossed : index % 4 === 1 ? Sparkles : index % 4 === 2 ? BriefcaseBusiness : BookOpen);
-
-  const productCount =
-    category?.productCount ??
-    category?.productsCount ??
-    category?.totalProducts ??
-    category?.count ??
-    category?.products_count ??
-    productCountFallback;
+  const rawVisual = toText(category?.image || category?.imageUrl || category?.iconUrl || category?.icon);
+  const image = isImagePath(rawVisual) ? resolveAssetUrl(rawVisual) : "";
+  const emoji = !image && rawVisual && rawVisual.length <= 3 ? rawVisual : "";
+  const Icon = resolveCategoryFallbackIcon(displayName);
+  const productCount = Math.max(
+    0,
+    Number(
+      category?.productCount ??
+        category?.productsCount ??
+        category?.totalProducts ??
+        category?.count ??
+        0
+    ) || 0
+  );
+  const children = Array.isArray(category?.children) ? category.children : [];
+  const childrenCount = Math.max(children.length, Number(category?.childrenCount || 0) || 0);
 
   return {
     ...category,
@@ -298,68 +259,61 @@ const normalizeCategory = (category, index, isIndo, productCountFallback = 0) =>
     name: displayName,
     slug,
     description,
-    image: resolveAssetUrl(toText(category?.image || category?.imageUrl || category?.iconUrl)),
+    image,
+    emoji,
     Icon,
     productCount,
+    children,
+    childrenCount,
   };
 };
 
-const buildTopStores = (products) => {
-  const storeMap = new Map();
+function CategoryVisual({ category, iconSize = 24, className = "", imgClassName = "" }) {
+  const [failed, setFailed] = useState(false);
+  const Icon = category.Icon || Layers3;
 
-  products.forEach((product) => {
-    const storeSlug = toText(
-      product?.storeSlug || product?.store?.slug || product?.seller?.slug || product?.sellerInfo?.slug
-    );
-    const name = toText(
-      product?.store?.name ||
-        product?.seller?.name ||
-        product?.sellerInfo?.name ||
-        product?.storeName,
-      storeSlug ? storeSlug.replace(/-/g, " ") : ""
-    );
-    if (!name) return;
+  useEffect(() => {
+    setFailed(false);
+  }, [category.image]);
 
-    const key = storeSlug || name.toLowerCase();
-    const existing = storeMap.get(key) || {
-      name,
-      slug: storeSlug,
-      products: 0,
-      ratingTotal: 0,
-      ratingCount: 0,
-      image: resolveAssetUrl(toText(product?.store?.logoUrl || product?.seller?.logoUrl || product?.sellerInfo?.logoUrl)),
-    };
-    const rating = toNumber(
-      product?.store?.ratingAverage ||
-        product?.seller?.ratingAverage ||
-        product?.sellerInfo?.ratingAverage ||
-        product?.rating
-    );
+  return (
+    <span className={className} aria-hidden="true">
+      {category.image && !failed ? (
+        <img
+          src={category.image}
+          alt=""
+          className={imgClassName}
+          onError={() => setFailed(true)}
+        />
+      ) : category.emoji ? (
+        <span style={{ fontSize: iconSize }}>{category.emoji}</span>
+      ) : (
+        <Icon size={iconSize} />
+      )}
+    </span>
+  );
+}
 
-    existing.products += 1;
-    if (rating !== null && rating > 0) {
-      existing.ratingTotal += rating;
-      existing.ratingCount += 1;
-    }
-    if (!existing.image) {
-      existing.image = resolveAssetUrl(
-        toText(product?.store?.logoUrl || product?.seller?.logoUrl || product?.sellerInfo?.logoUrl)
-      );
-    }
-    storeMap.set(key, existing);
-  });
+function StoreAvatar({ storeItem }) {
+  const [failed, setFailed] = useState(false);
+  const logoSrc = storeItem?.logoUrl ? resolveAssetUrl(storeItem.logoUrl) : "";
 
-  return Array.from(storeMap.values())
-    .map((storeItem) => ({
-      ...storeItem,
-      rating: storeItem.ratingCount ? storeItem.ratingTotal / storeItem.ratingCount : 4.8,
-    }))
-    .sort((first, second) => second.products - first.products)
-    .slice(0, 4);
-};
+  useEffect(() => {
+    setFailed(false);
+  }, [logoSrc]);
+
+  return (
+    <span className="store-categories-2026__store-avatar">
+      {logoSrc && !failed ? (
+        <img src={logoSrc} alt={storeItem.name || ""} onError={() => setFailed(true)} />
+      ) : (
+        <Store size={22} />
+      )}
+    </span>
+  );
+}
 
 function CategoryCard({ category, index, isIndo }) {
-  const Icon = category.Icon;
   const isFeature = index === 0;
 
   return (
@@ -368,19 +322,38 @@ function CategoryCard({ category, index, isIndo }) {
       className={`store-categories-2026__category-card ${isFeature ? "is-featured" : ""}`}
     >
       <div className="store-categories-2026__category-card-top">
-        <span className="store-categories-2026__category-icon" aria-hidden="true">
-          <Icon size={24} />
-        </span>
+        <CategoryVisual
+          category={category}
+          iconSize={24}
+          className="store-categories-2026__category-icon"
+          imgClassName="store-categories-2026__category-icon-img"
+        />
         <span className="store-categories-2026__category-count-badge">
           {category.productCount > 0
-            ? `${category.productCount} ${isIndo ? "Produk" : "Products"}`
-            : (isIndo ? "Lihat Produk" : "Browse Items")}
+            ? formatProductCountLabel(category.productCount, isIndo)
+            : isIndo
+              ? "Lihat Produk"
+              : "Browse Items"}
         </span>
       </div>
 
       <div className="store-categories-2026__category-copy">
         <strong className="store-categories-2026__category-name">{category.name}</strong>
         <p className="store-categories-2026__category-desc">{category.description}</p>
+        {category.childrenCount > 0 ? (
+          <div className="store-categories-2026__subcat-row">
+            {category.children.slice(0, 2).map((child) => (
+              <span key={child.id || child.slug} className="store-categories-2026__subcat-pill">
+                {child.name}
+              </span>
+            ))}
+            {category.childrenCount > 2 ? (
+              <span className="store-categories-2026__subcat-pill">
+                +{category.childrenCount - 2}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="store-categories-2026__category-footer">
@@ -398,76 +371,92 @@ function CategoryCard({ category, index, isIndo }) {
 export default function StoreCategoriesPage2026() {
   const { i18n } = useTranslation();
   const navigate = useNavigate();
-  const [, setLangSyncCounter] = useState(0);
 
-  const isIndo =
-    i18n.language === "id" ||
-    i18n.language === "id-ID" ||
-    i18n.language?.startsWith("id") ||
-    (typeof window !== "undefined" &&
-      (localStorage.getItem("store_language") === "Indonesia" ||
-        localStorage.getItem("store_language") === "Bahasa Indonesia"));
-  const lang = isIndo ? "id" : "en";
+  const [activeLang, setActiveLang] = useState(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "Bahasa Indonesia" || stored === "id") return "id";
+      if (stored === "English" || stored === "en") return "en";
+      const i18nLng = localStorage.getItem("i18nextLng");
+      if (i18nLng?.startsWith("id")) return "id";
+    }
+    return i18n.language || "en";
+  });
 
   useEffect(() => {
-    const handleSync = () => setLangSyncCounter((c) => c + 1);
-    i18n.on("languageChanged", handleSync);
-    window.addEventListener("storage", handleSync);
+    const handleLanguageChanged = (lng) => setActiveLang(lng);
+    const handleCustomLang = (event) => {
+      if (event?.detail?.isoCode) setActiveLang(event.detail.isoCode);
+      else if (event?.detail?.name === "Indonesia" || event?.detail?.name === "Bahasa Indonesia") setActiveLang("id");
+      else if (event?.detail?.name === "English") setActiveLang("en");
+    };
+    const handleStorage = () => {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "Bahasa Indonesia" || stored === "id") setActiveLang("id");
+      else if (stored === "English" || stored === "en") setActiveLang("en");
+      else setActiveLang(i18n.language || "en");
+    };
+
+    i18n.on("languageChanged", handleLanguageChanged);
+    window.addEventListener("store_language_changed", handleCustomLang);
+    window.addEventListener("storage", handleStorage);
     return () => {
-      i18n.off("languageChanged", handleSync);
-      window.removeEventListener("storage", handleSync);
+      i18n.off("languageChanged", handleLanguageChanged);
+      window.removeEventListener("store_language_changed", handleCustomLang);
+      window.removeEventListener("storage", handleStorage);
     };
   }, [i18n]);
 
+  const isIndo = useMemo(() => {
+    if (String(activeLang || "").toLowerCase().startsWith("id")) return true;
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "Bahasa Indonesia" || stored === "id") return true;
+      if (stored === "English" || stored === "en") return false;
+      const i18nLng = localStorage.getItem("i18nextLng");
+      if (i18nLng?.startsWith("id")) return true;
+    }
+    return false;
+  }, [activeLang]);
+
+  const lang = isIndo ? "id" : "en";
   const [searchValue, setSearchValue] = useState("");
 
   const customizationQuery = useQuery({
     queryKey: ["store-customization", "categories", lang],
     queryFn: () => getStoreCustomization({ lang, include: "categories" }),
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 
   const categoriesConfig = customizationQuery.data?.customization?.categories;
-
   const categoriesQuery = useCategories({ parentsOnly: true });
-  const productsQuery = useProducts({
-    page: 1,
-    limit: 30,
-    sort: "popular",
-    keepPreviousData: true,
-    staleTime: 60_000,
-  });
 
-  const products = useMemo(() => extractList(productsQuery.data), [productsQuery.data]);
+  const topStoresQuery = useQuery({
+    queryKey: ["storefront", "top-stores", 8],
+    queryFn: () => fetchStoreTopStores({ limit: 8 }),
+    staleTime: 15_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+  });
 
   const rawCategories = useMemo(() => extractList(categoriesQuery.data), [categoriesQuery.data]);
 
-  // Compute product count per category slug from fetched products
-  const categoryCountMap = useMemo(() => {
-    const map = new Map();
-    products.forEach((p) => {
-      const catSlug = toSlug(p?.category?.slug || p?.category?.name || p?.categoryName || "");
-      if (catSlug) {
-        map.set(catSlug, (map.get(catSlug) || 0) + 1);
-      }
-    });
-    return map;
-  }, [products]);
-
-  const liveCategories = useMemo(() => {
-    if (!rawCategories.length) return [];
-    return rawCategories.map((cat, idx) => {
-      const count = categoryCountMap.get(toSlug(cat?.slug || cat?.name || "")) || 0;
-      return normalizeCategory(cat, idx, isIndo, count);
-    });
-  }, [rawCategories, categoryCountMap, isIndo]);
-
   const categories = useMemo(() => {
-    if (liveCategories.length) return liveCategories;
-    return REAL_FALLBACK_CATEGORIES.map((cat, idx) => normalizeCategory(cat, idx, isIndo, 0));
-  }, [liveCategories, isIndo]);
+    return rawCategories.map((cat) => normalizeCategory(cat, isIndo));
+  }, [rawCategories, isIndo]);
 
-  const topStores = useMemo(() => buildTopStores(products), [products]);
+  const featuredCollections = useMemo(() => {
+    return [...categories]
+      .sort((a, b) => (b.productCount || 0) - (a.productCount || 0))
+      .slice(0, 3);
+  }, [categories]);
+
+  const topStores = useMemo(() => {
+    const list = Array.isArray(topStoresQuery.data) ? topStoresQuery.data : [];
+    return list.slice(0, 4);
+  }, [topStoresQuery.data]);
 
   const submitSearch = (event) => {
     event.preventDefault();
@@ -544,6 +533,15 @@ export default function StoreCategoriesPage2026() {
     isIndo
   );
 
+  const showcaseCountLabel =
+    categories.length > 0
+      ? isIndo
+        ? `${categories.length} Kategori`
+        : `${categories.length} ${categories.length === 1 ? "Category" : "Categories"}`
+      : isIndo
+        ? CATEGORIES_PAGE_I18N.id.showcasePillFallback
+        : CATEGORIES_PAGE_I18N.en.showcasePillFallback;
+
   return (
     <div className="store-categories-2026">
       {heroEnabled ? (
@@ -592,11 +590,11 @@ export default function StoreCategoriesPage2026() {
             </div>
           </div>
 
-          <div className="store-categories-2026__hero-visual" aria-hidden="true">
+          <div className="store-categories-2026__hero-visual">
             {heroImageDataUrl ? (
               <img
                 src={resolveAssetUrl(heroImageDataUrl)}
-                alt="Categories Hero"
+                alt={heroTitle}
                 className="store-categories-2026__hero-custom-img"
               />
             ) : (
@@ -606,27 +604,33 @@ export default function StoreCategoriesPage2026() {
                     <BadgeCheck size={18} />
                     <span>{isIndo ? CATEGORIES_PAGE_I18N.id.showcaseTitle : CATEGORIES_PAGE_I18N.en.showcaseTitle}</span>
                   </div>
-                  <span className="store-categories-2026__showcase-pill">
-                    {isIndo ? CATEGORIES_PAGE_I18N.id.showcasePill : CATEGORIES_PAGE_I18N.en.showcasePill}
-                  </span>
+                  <span className="store-categories-2026__showcase-pill">{showcaseCountLabel}</span>
                 </div>
 
                 <div className="store-categories-2026__showcase-list">
-                  {categories.slice(0, 4).map((cat, idx) => {
-                    const CatIcon = cat.Icon;
-                    return (
-                      <div key={cat.slug || idx} className="store-categories-2026__showcase-row">
-                        <span className="store-categories-2026__showcase-icon">
-                          <CatIcon size={16} />
-                        </span>
-                        <div className="store-categories-2026__showcase-info">
-                          <strong>{cat.name}</strong>
-                          <small>{cat.description}</small>
-                        </div>
-                        <ArrowRight size={14} className="store-categories-2026__showcase-arrow" />
+                  {categories.slice(0, 4).map((cat, idx) => (
+                    <Link
+                      key={cat.id || cat.slug || idx}
+                      to={buildSearchPath({ category: cat.slug })}
+                      className="store-categories-2026__showcase-row"
+                    >
+                      <CategoryVisual
+                        category={cat}
+                        iconSize={16}
+                        className="store-categories-2026__showcase-icon"
+                        imgClassName="store-categories-2026__showcase-icon-img"
+                      />
+                      <div className="store-categories-2026__showcase-info">
+                        <strong>{cat.name}</strong>
+                        <small>
+                          {cat.productCount > 0
+                            ? `${formatProductCountLabel(cat.productCount, isIndo)} · ${cat.description}`
+                            : cat.description}
+                        </small>
                       </div>
-                    );
-                  })}
+                      <ArrowRight size={14} className="store-categories-2026__showcase-arrow" />
+                    </Link>
+                  ))}
                 </div>
 
                 <div className="store-categories-2026__showcase-footer">
@@ -641,7 +645,7 @@ export default function StoreCategoriesPage2026() {
 
       <section className="store-categories-2026__filters" aria-label={isIndo ? "Filter Cepat" : "Quick filters"}>
         <div className="store-categories-2026__filter-row">
-          {quickFilters.map(({ labelId, labelEn, icon: Icon, to }, index) => (
+          {QUICK_FILTERS.map(({ labelId, labelEn, icon: Icon, to }, index) => (
             <Link
               key={labelEn}
               to={to}
@@ -656,14 +660,16 @@ export default function StoreCategoriesPage2026() {
           </Link>
         </div>
 
-        <div className="store-categories-2026__popular-row">
-          <strong>{isIndo ? "Pencarian Populer:" : "Popular Searches:"}</strong>
-          {popularTerms.map((term) => (
-            <Link key={term.en} to={buildSearchPath({ q: isIndo ? term.id : term.en })}>
-              {isIndo ? term.id : term.en}
-            </Link>
-          ))}
-        </div>
+        {categories.length > 0 ? (
+          <div className="store-categories-2026__popular-row">
+            <strong>{isIndo ? "Kategori Populer:" : "Popular Categories:"}</strong>
+            {categories.slice(0, 6).map((cat) => (
+              <Link key={cat.id || cat.slug} to={buildSearchPath({ category: cat.slug })}>
+                {cat.name}
+              </Link>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       <section className="store-categories-2026__section" aria-labelledby="category-grid-title">
@@ -700,7 +706,7 @@ export default function StoreCategoriesPage2026() {
               <div key={`cat-skel-${idx}`} className="store-categories-2026__skeleton-card" />
             ))}
           </div>
-        ) : (
+        ) : categories.length > 0 ? (
           <div className="store-categories-2026__grid">
             {categories.map((category, index) => (
               <CategoryCard
@@ -711,36 +717,62 @@ export default function StoreCategoriesPage2026() {
               />
             ))}
           </div>
+        ) : (
+          <div className="store-categories-2026__notice">
+            <strong>{isIndo ? "Belum ada kategori aktif" : "No active categories yet"}</strong>
+            <p>
+              {isIndo
+                ? "Kategori produk akan tampil di sini setelah dipublikasikan oleh Admin."
+                : "Product categories will appear here once published by Admin."}
+            </p>
+            <Link to="/shop" className="store-categories-2026__link-inline">
+              {isIndo ? "Jelajahi Semua Produk" : "Browse All Products"} <ArrowRight size={15} />
+            </Link>
+          </div>
         )}
       </section>
 
-      <section className="store-categories-2026__section" aria-labelledby="featured-collections-title">
-        <div className="store-categories-2026__section-heading">
-          <div>
-            <h2 id="featured-collections-title">{featuredCollectionsTitle}</h2>
-            <p>{featuredCollectionsSubtitle}</p>
-          </div>
-          <Link to="/shop">
-            {isIndo ? "Lihat Semua Koleksi" : "View all collections"} <ArrowRight size={15} />
-          </Link>
-        </div>
-        <div className="store-categories-2026__collection-grid">
-          {featuredCollections.map(({ titleId, titleEn, query, descId, descEn, icon: Icon }) => (
-            <Link key={titleEn} to={buildSearchPath({ q: query })} className="store-categories-2026__collection-card">
-              <span className="store-categories-2026__collection-copy">
-                <strong>{isIndo ? titleId : titleEn}</strong>
-                <small>{isIndo ? descId : descEn}</small>
-                <em>
-                  {isIndo ? "Buka Koleksi" : "Shop Collection"} <ArrowRight size={14} />
-                </em>
-              </span>
-              <span className="store-categories-2026__collection-icon" aria-hidden="true">
-                <Icon size={28} />
-              </span>
+      {featuredCollections.length > 0 ? (
+        <section className="store-categories-2026__section" aria-labelledby="featured-collections-title">
+          <div className="store-categories-2026__section-heading">
+            <div>
+              <h2 id="featured-collections-title">{featuredCollectionsTitle}</h2>
+              <p>{featuredCollectionsSubtitle}</p>
+            </div>
+            <Link to="/shop">
+              {isIndo ? "Lihat Semua Koleksi" : "View all collections"} <ArrowRight size={15} />
             </Link>
-          ))}
-        </div>
-      </section>
+          </div>
+          <div className="store-categories-2026__collection-grid">
+            {featuredCollections.map((cat) => (
+              <Link
+                key={cat.id || cat.slug}
+                to={buildSearchPath({ category: cat.slug })}
+                className="store-categories-2026__collection-card"
+              >
+                <span className="store-categories-2026__collection-copy">
+                  <strong>{cat.name}</strong>
+                  <small>{cat.description}</small>
+                  <em>
+                    {cat.productCount > 0
+                      ? `${isIndo ? "Buka Koleksi" : "Shop Collection"} (${formatProductCountLabel(cat.productCount, isIndo)})`
+                      : isIndo
+                        ? "Buka Koleksi"
+                        : "Shop Collection"}{" "}
+                    <ArrowRight size={14} />
+                  </em>
+                </span>
+                <CategoryVisual
+                  category={cat}
+                  iconSize={28}
+                  className="store-categories-2026__collection-icon"
+                  imgClassName="store-categories-2026__category-icon-img"
+                />
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <section className="store-categories-2026__section" aria-labelledby="top-stores-title">
         <div className="store-categories-2026__section-heading">
@@ -753,7 +785,7 @@ export default function StoreCategoriesPage2026() {
           </Link>
         </div>
 
-        {productsQuery.isLoading && !productsQuery.data ? (
+        {topStoresQuery.isLoading && !topStoresQuery.data ? (
           <div className="store-categories-2026__store-grid">
             {Array.from({ length: 4 }, (_, index) => (
               <div className="store-categories-2026__store-card is-loading" key={`store-loading-${index}`} />
@@ -762,18 +794,27 @@ export default function StoreCategoriesPage2026() {
         ) : topStores.length ? (
           <div className="store-categories-2026__store-grid">
             {topStores.map((storeItem) => {
+              const hasRating =
+                typeof storeItem.ratingAverage === "number" &&
+                Number.isFinite(storeItem.ratingAverage) &&
+                storeItem.ratingAverage > 0 &&
+                Number(storeItem.reviewCount || 0) > 0;
+
               const content = (
                 <>
-                  <span className="store-categories-2026__store-avatar">
-                    {storeItem.image ? <img src={storeItem.image} alt="" /> : <Store size={22} />}
-                  </span>
+                  <StoreAvatar storeItem={storeItem} />
                   <div className="store-categories-2026__store-info">
                     <strong>{storeItem.name}</strong>
                     <small>
                       <BadgeCheck size={14} /> {isIndo ? "Terverifikasi" : "Verified"}
                     </small>
                     <em>
-                      {storeItem.rating.toFixed(1)} <Star size={13} /> · {storeItem.products} {isIndo ? "Produk" : "Products"}
+                      {hasRating ? (
+                        <>
+                          {storeItem.ratingAverage.toFixed(1)} <Star size={13} /> ·{" "}
+                        </>
+                      ) : null}
+                      {formatProductCountLabel(storeItem.productCount, isIndo)}
                     </em>
                   </div>
                   <ArrowRight size={16} className="store-categories-2026__store-arrow" />
@@ -790,7 +831,7 @@ export default function StoreCategoriesPage2026() {
                 </Link>
               ) : (
                 <Link
-                  key={storeItem.name}
+                  key={storeItem.id || storeItem.name}
                   className="store-categories-2026__store-card"
                   to="/shop"
                 >

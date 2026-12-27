@@ -342,7 +342,7 @@ const DEFAULT_CUSTOMIZATION = {
     discountCouponBox: {
       enabled: true,
       title: "Latest Super Discount Active Coupon Code",
-      activeCouponCodes: ["SUMMER26", "WINTER25"],
+      activeCouponCodes: [],
     },
     promotionBanner: {
       enabled: true,
@@ -360,11 +360,11 @@ const DEFAULT_CUSTOMIZATION = {
       enabled: true,
       title: "Featured Categories",
       subtitle: "",
-      description: "Choose your necessary products from this feature categories.",
-      source: "Manually Selected",
+      description: "Choose your favorite products from these featured categories.",
+      source: "Newest",
       productsLimit: 12,
       buttonName: "View all categories",
-      buttonLink: "/shop",
+      buttonLink: "/categories",
       displayStyle: "Grid",
       status: "ready",
     },
@@ -1050,10 +1050,10 @@ const normalizeMainSliderAutoplayDelaySeconds = (
   fallback = 5
 ) => {
   const parsed = Number.parseInt(String(value ?? ""), 10);
-  if (parsed === 5 || parsed === 10 || parsed === 15) {
+  if ([3, 5, 8, 10, 15].includes(parsed)) {
     return parsed;
   }
-  return fallback === 10 || fallback === 15 ? fallback : 5;
+  return [3, 5, 8, 10, 15].includes(fallback) ? fallback : 5;
 };
 
 const toPositiveInt = (value: unknown, fallback: number) => {
@@ -1064,6 +1064,9 @@ const toPositiveInt = (value: unknown, fallback: number) => {
 };
 
 const normalizeCouponCodes = (value: unknown, fallback: string[] = []) => {
+  if (value === undefined || value === null) {
+    return [...fallback];
+  }
   const rawItems = Array.isArray(value)
     ? value
     : typeof value === "string"
@@ -1072,9 +1075,6 @@ const normalizeCouponCodes = (value: unknown, fallback: string[] = []) => {
   const normalized = rawItems
     .map((item) => String(item ?? "").trim().toUpperCase())
     .filter(Boolean);
-  if (normalized.length === 0) {
-    return [...fallback];
-  }
   return [...new Set(normalized)];
 };
 
@@ -1082,17 +1082,19 @@ const normalizeFooterLinks = (
   value: unknown,
   fallback: Array<{ label: string; href: string }>
 ) => {
-  const rawItems = Array.isArray(value) ? value : [];
-  return fallback.map((fallbackItem, index) => {
-    const sourceItem =
-      index < rawItems.length && isPlainObject(rawItems[index])
-        ? rawItems[index]
-        : {};
-    return {
-      label: toText(sourceItem.label, fallbackItem.label),
-      href: toText(sourceItem.href, fallbackItem.href),
-    };
-  });
+  if (!Array.isArray(value)) {
+    return fallback.map((item) => ({ ...item }));
+  }
+  return value
+    .slice(0, 12)
+    .map((rawItem) => {
+      const sourceItem = isPlainObject(rawItem) ? rawItem : {};
+      return {
+        label: toText(sourceItem.label, ""),
+        href: toText(sourceItem.href, ""),
+      };
+    })
+    .filter((item) => Boolean(item.label || item.href));
 };
 
 const PRODUCT_SLUG_DESCRIPTION_KEYS = [
@@ -1711,24 +1713,39 @@ const normalizeHome = (root: Record<string, any>) => {
           footerSocialLinksSource.enabled,
           defaults.footer.socialLinks.enabled
         ),
-        facebook: toText(
-          footerSocialLinksSource.facebook,
+        facebook: toExplicitTextField(
+          footerSocialLinksSource,
+          "facebook",
           defaults.footer.socialLinks.facebook
         ),
-        twitter: toText(
-          footerSocialLinksSource.twitter,
+        twitter: toExplicitTextField(
+          footerSocialLinksSource,
+          "twitter",
           defaults.footer.socialLinks.twitter
         ),
-        pinterest: toText(
-          footerSocialLinksSource.pinterest,
-          defaults.footer.socialLinks.pinterest
+        instagram: toExplicitTextField(
+          footerSocialLinksSource,
+          "instagram",
+          defaults.footer.socialLinks.instagram
         ),
-        linkedin: toText(
-          footerSocialLinksSource.linkedin,
-          defaults.footer.socialLinks.linkedin
+        youtube: toExplicitTextField(
+          footerSocialLinksSource,
+          "youtube",
+          defaults.footer.socialLinks.youtube
         ),
-        whatsapp: toText(
-          footerSocialLinksSource.whatsapp,
+        pinterest: toExplicitTextField(
+          footerSocialLinksSource,
+          "pinterest",
+          ""
+        ),
+        linkedin: toExplicitTextField(
+          footerSocialLinksSource,
+          "linkedin",
+          ""
+        ),
+        whatsapp: toExplicitTextField(
+          footerSocialLinksSource,
+          "whatsapp",
           defaults.footer.socialLinks.whatsapp
         ),
       },

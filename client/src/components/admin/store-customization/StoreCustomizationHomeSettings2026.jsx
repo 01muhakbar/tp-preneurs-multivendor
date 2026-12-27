@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
+  BadgePercent,
   Boxes,
   Check,
   CheckCircle2,
@@ -11,6 +13,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Globe,
   Grid2X2,
   Grid3X3,
   Home,
@@ -36,7 +39,8 @@ import {
   UploadCloud,
   X,
 } from "lucide-react";
-import { uploadAdminImage } from "../../../lib/adminApi.js";
+import { fetchAdminCoupons, uploadAdminImage } from "../../../lib/adminApi.js";
+import { resolveAssetUrl } from "../../../lib/assetUrl.js";
 import StoreCustomizationTabNav2026 from "./StoreCustomizationTabNav2026.jsx";
 import StoreCustomizationSaveActions2026 from "./StoreCustomizationSaveActions2026.jsx";
 import "./StoreCustomizationHomeSettings2026.css";
@@ -98,8 +102,8 @@ const DEFAULT_CONFIG = {
   },
   discountCouponBox: {
     enabled: true,
-    title: "Grab extra savings with our exclusive coupons!",
-    activeCouponCodes: ["SALE10", "FREESHIP", "NEW20", "WELCOME15"],
+    title: "Latest Super Discount Active Coupon Code",
+    activeCouponCodes: [],
   },
   promotionBanner: {
     enabled: true,
@@ -114,29 +118,49 @@ const DEFAULT_CONFIG = {
   },
   featuredCategories: {
     enabled: true,
-    title: "Shop by Category",
+    title: "Featured Categories",
     subtitle: "Explore our top categories",
-    description: "Find the best products across our most popular categories.",
-    source: "Manually Selected",
-    productsLimit: 6,
-    buttonName: "View All Categories",
-    buttonLink: "/shop",
+    description: "Choose your favorite products from these featured categories.",
+    source: "Newest",
+    productsLimit: 8,
+    buttonName: "View all categories",
+    buttonLink: "/categories",
     displayStyle: "Grid",
     status: "ready",
-    selectedCategories: ["Electronics", "Fashion", "Home & Kitchen", "Beauty", "Sports"],
   },
   popularProducts: {
     enabled: true,
     title: "Popular Products",
     subtitle: "Loved by our customers",
-    description: "Check out our top-rated and best-selling products.",
+    description: "Discover top products from campus edupreneurs.",
     source: "Best Selling",
-    productsLimit: 8,
+    productsLimit: 10,
     filterBy: "All Categories",
     sortBy: "Best Selling",
-    buttonName: "Shop All",
+    buttonName: "View all",
     buttonLink: "/shop",
     status: "ready",
+  },
+  latestDiscountedProducts: {
+    enabled: true,
+    title: "Latest Discounted Products",
+    description: "Top discounted products and best offers from campus edupreneurs.",
+    productsLimit: 10,
+  },
+  featurePromoSection: {
+    enabled: true,
+    eyebrow: "KOMITMEN VISI MISI",
+    title: "Pusat Inovasi & Edupreneurship Media Belajar Digital",
+    description: "Solusi media pembelajaran interaktif yang berkualitas tinggi, aplikatif, dan berdaya saing.",
+    imageDataUrl: "",
+    item1Title: "Ruang Kolaborasi Cipta Karya",
+    item1Text: "Wadah mahasiswa mewujudkan ide kreatif menjadi produk edukasi nyata.",
+    item2Title: "Mengutamakan Kualitas Edukasi",
+    item2Text: "Menjamin efektivitas belajar dengan pemanfaatan teknologi tepat sasaran.",
+    item3Title: "Membangun Jiwa Edupreneurship",
+    item3Text: "Membimbing mahasiswa mengelola dan memasarkan karya secara profesional.",
+    item4Title: "Menghadirkan Solusi Belajar",
+    item4Text: "Media belajar interaktif menjawab tantangan pendidikan masa kini.",
   },
   quickDelivery: {
     enabled: true,
@@ -157,18 +181,18 @@ const DEFAULT_CONFIG = {
       links: [
         { label: "About Us", href: "/about-us" },
         { label: "Contact Us", href: "/contact-us" },
-        { label: "Careers", href: "#" },
-        { label: "Latest News", href: "#" },
+        { label: "Products", href: "/shop" },
+        { label: "Offers", href: "/offers" },
       ],
     },
     block2: {
       enabled: true,
       title: "Categories",
       links: [
-        { label: "Electronics", href: "/search?category=electronics&page=1" },
-        { label: "Fashion", href: "/search?category=fashion&page=1" },
-        { label: "Grocery", href: "/search?category=grocery&page=1" },
-        { label: "Books", href: "/search?category=books&page=1" },
+        { label: "Produk Pembelajaran", href: "/search?category=produk-pembelajaran&page=1" },
+        { label: "Makanan dan Minuman", href: "/search?category=makanan-dan-minuman&page=1" },
+        { label: "Kerajinan dan Kreatif", href: "/search?category=kerajinan-dan-kreatif&page=1" },
+        { label: "Buku", href: "/search?category=buku&page=1" },
       ],
     },
     block3: {
@@ -177,24 +201,26 @@ const DEFAULT_CONFIG = {
       links: [
         { label: "Overview", href: "/user/overview" },
         { label: "My Orders", href: "/user/my-orders" },
-        { label: "Recent Orders", href: "/user/overview" },
+        { label: "Wishlist", href: "/wishlist" },
         { label: "Update Profile", href: "/user/update-profile" },
       ],
     },
     block4: {
       enabled: true,
       footerLogoDataUrl: "",
-      address: "Fakultas Ilmu Pendidikan Kampus UNM Tidung Jl. Tamalate 1 Makassar",
-      phone: "+62821-8866-824",
-      email: "tp.fip@unm.ac.id",
+      address: "Jl. Tamalate No.1, Bonto Makkio, Kec. Rappocini, Kota Makassar, Sulawesi Selatan 90222",
+      phone: "+62 821-8866-824",
+      email: "tppreneurs@gmail.com",
     },
     socialLinks: {
       enabled: true,
       facebook: "https://www.facebook.com/",
       twitter: "https://twitter.com/",
+      instagram: "https://www.instagram.com/",
+      youtube: "https://www.youtube.com/",
       pinterest: "",
-      linkedin: "https://www.linkedin.com/",
-      whatsapp: "https://web.whatsapp.com/",
+      linkedin: "",
+      whatsapp: "https://wa.me/628218866824",
     },
     paymentMethod: {
       enabled: true,
@@ -250,6 +276,8 @@ const FOOTER_LINK_BLOCKS = [
 const FOOTER_SOCIAL_FIELDS = [
   { key: "facebook", label: "Facebook" },
   { key: "twitter", label: "Twitter / X" },
+  { key: "instagram", label: "Instagram" },
+  { key: "youtube", label: "YouTube" },
   { key: "pinterest", label: "Pinterest" },
   { key: "linkedin", label: "LinkedIn" },
   { key: "whatsapp", label: "WhatsApp" },
@@ -486,6 +514,8 @@ export default function StoreCustomizationHomeSettings2026({
   isLoading,
   meta = {},
   language = "en",
+  languages = [],
+  onLanguageChange,
 }) {
   const { i18n } = useTranslation();
   const isId = Boolean(
@@ -504,6 +534,60 @@ export default function StoreCustomizationHomeSettings2026({
 
   const fileInputRef = useRef(null);
   const sectionRefs = useRef({});
+
+  // Fetch active coupons from database so Admin can pick real coupons for the Homepage Coupon Box
+  const adminCouponsQuery = useQuery({
+    queryKey: ["admin", "coupons", "home-settings-picker"],
+    queryFn: () => fetchAdminCoupons({ page: 1, limit: 50 }),
+    staleTime: 30_000,
+    retry: 1,
+  });
+
+  const liveDbCoupons = useMemo(() => {
+    const raw = adminCouponsQuery.data;
+    const rows = Array.isArray(raw?.data?.items)
+      ? raw.data.items
+      : Array.isArray(raw?.data)
+        ? raw.data
+        : Array.isArray(raw?.items)
+          ? raw.items
+          : [];
+    const now = Date.now();
+    return rows
+      .filter((c) => {
+        if (!c || !c.code) return false;
+        const isActive = c.active !== false && c.published !== false && c.isActive !== false;
+        if (!isActive) return false;
+        if (c.expiresAt && Number.isFinite(Date.parse(c.expiresAt)) && Date.parse(c.expiresAt) < now) {
+          return false;
+        }
+        return true;
+      })
+      .map((c) => ({
+        code: String(c.code).trim().toUpperCase(),
+        discountType: c.discountType || "percent",
+        amount: Number(c.amount ?? c.discountValue ?? 0),
+        scopeType: String(c.scopeType || (c.storeId ? "STORE" : "PLATFORM")).toUpperCase(),
+      }));
+  }, [adminCouponsQuery.data]);
+
+  const liveDbCouponCodes = useMemo(
+    () => new Set(liveDbCoupons.map((c) => c.code)),
+    [liveDbCoupons]
+  );
+
+  const normalizedLanguages = useMemo(() => {
+    const list = Array.isArray(languages) && languages.length > 0
+      ? languages
+      : [
+          { isoCode: "en", displayName: "English" },
+          { isoCode: "id", displayName: "Bahasa Indonesia" },
+        ];
+    return list.map((item) => ({
+      code: String(item.isoCode || item.code || "en").toLowerCase(),
+      label: item.displayName || item.name || String(item.isoCode || "EN").toUpperCase(),
+    }));
+  }, [languages]);
 
   const draft = useMemo(() => {
     const source = isPlainObject(value) ? value : {};
@@ -664,6 +748,8 @@ export default function StoreCustomizationHomeSettings2026({
     { key: "promotionBanner", labelEn: "Promo Banner", labelId: "Banner Promosi", icon: Megaphone },
     { key: "featuredCategories", labelEn: "Categories", labelId: "Kategori Unggulan", icon: Layers3 },
     { key: "popularProducts", labelEn: "Products", labelId: "Produk Populer", icon: ShoppingBag },
+    { key: "discountedProducts", labelEn: "Discounted", labelId: "Produk Diskon", icon: BadgePercent },
+    { key: "visionMission", labelEn: "Vision & Mission", labelId: "Visi & Misi", icon: Rocket },
     { key: "quickDelivery", labelEn: "Innovation Showcase", labelId: "Showcase Inovasi", icon: Sparkles },
     { key: "newsletter", labelEn: "Newsletter", labelId: "Newsletter", icon: Mail },
     { key: "footerLinks", labelEn: "Footer & Contact", labelId: "Footer & Kontak", icon: LinkIcon },
@@ -674,13 +760,35 @@ export default function StoreCustomizationHomeSettings2026({
       {/* Page Header */}
       <header className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-950 dark:text-white">
               {isId ? "Kustomisasi Toko" : "Store Customization"}
             </h1>
             <span className="sc-status-badge sc-status-ready">
               {isId ? "Halaman Utama" : "Home Page"}
             </span>
+            {typeof onLanguageChange === "function" && normalizedLanguages.length > 0 ? (
+              <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1 dark:border-slate-700 dark:bg-slate-900">
+                <Globe className="h-3.5 w-3.5 text-[#034c85] dark:text-sky-400" />
+                {normalizedLanguages.map((langOpt) => {
+                  const isCurrent = String(language || "en").toLowerCase() === langOpt.code;
+                  return (
+                    <button
+                      key={langOpt.code}
+                      type="button"
+                      onClick={() => onLanguageChange(langOpt.code)}
+                      className={`rounded-lg px-2 py-0.5 text-[11px] font-bold transition ${
+                        isCurrent
+                          ? "bg-[#034c85] text-white shadow-sm"
+                          : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      {langOpt.code.toUpperCase()}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
           <p className="mt-1 text-xs sm:text-sm font-medium text-slate-500 dark:text-slate-400">
             {isId
@@ -893,7 +1001,7 @@ export default function StoreCustomizationHomeSettings2026({
                 <div className="flex items-center justify-between rounded-xl border border-slate-200 p-2.5 dark:border-slate-800">
                   <div className="flex items-center gap-3 min-w-0">
                     <img
-                      src={currentSlider.imageDataUrl}
+                      src={resolveAssetUrl(currentSlider.imageDataUrl)}
                       alt="Slider thumb"
                       className="h-10 w-24 rounded-lg object-cover"
                     />
@@ -978,7 +1086,7 @@ export default function StoreCustomizationHomeSettings2026({
                   {currentSlider.imageDataUrl ? (
                     <div className="h-20 w-32 shrink-0 overflow-hidden rounded-lg border border-white/20">
                       <img
-                        src={currentSlider.imageDataUrl}
+                        src={resolveAssetUrl(currentSlider.imageDataUrl)}
                         alt="Slider preview"
                         className="h-full w-full object-cover"
                       />
@@ -1028,22 +1136,43 @@ export default function StoreCustomizationHomeSettings2026({
               {isId ? "Daftar Kode Kupon Aktif" : "Active Coupon Codes"}
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              {(draft.discountCouponBox?.activeCouponCodes || []).map((code) => (
-                <span
-                  key={code}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#034c85]/20 bg-[#034c85]/10 px-2.5 py-1 text-xs font-black text-[#034c85] dark:bg-[#034c85]/25 dark:text-blue-300 dark:border-blue-400/30"
-                >
-                  <span>{code}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeCoupon(code)}
-                    className="hover:text-rose-600 transition"
-                    title={isId ? `Hapus ${code}` : `Remove ${code}`}
+              {(draft.discountCouponBox?.activeCouponCodes || []).map((code) => {
+                const isLiveInDb = liveDbCouponCodes.has(code);
+                return (
+                  <span
+                    key={code}
+                    title={
+                      isLiveInDb
+                        ? isId
+                          ? "Kupon aktif terdaftar di database"
+                          : "Active coupon verified in database"
+                        : isId
+                          ? "Kode tidak ditemukan / nonaktif di database — beranda akan otomatis fallback ke kupon aktif DB"
+                          : "Not found / inactive in database — homepage will fall back to live DB coupons"
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-black ${
+                      isLiveInDb
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+                        : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-300"
+                    }`}
                   >
-                    <X className="h-3 w-3" />
-                  </button>
-                </span>
-              ))}
+                    <span>{code}</span>
+                    {!isLiveInDb && (
+                      <span className="text-[10px] font-semibold opacity-80">
+                        ({isId ? "Tdk aktif" : "Inactive"})
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeCoupon(code)}
+                      className="hover:text-rose-600 transition"
+                      title={isId ? `Hapus ${code}` : `Remove ${code}`}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
 
               <div className="flex items-center gap-1.5">
                 <input
@@ -1069,6 +1198,40 @@ export default function StoreCustomizationHomeSettings2026({
                 </button>
               </div>
             </div>
+
+            {liveDbCoupons.length > 0 ? (
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  {isId ? "Kupon aktif di DB:" : "Active DB coupons:"}
+                </span>
+                {liveDbCoupons.slice(0, 8).map((c) => {
+                  const alreadyAdded = (draft.discountCouponBox?.activeCouponCodes || []).includes(c.code);
+                  return (
+                    <button
+                      key={c.code}
+                      type="button"
+                      disabled={alreadyAdded}
+                      onClick={() => {
+                        const current = draft.discountCouponBox?.activeCouponCodes || [];
+                        updateDraft(["discountCouponBox", "activeCouponCodes"], [...new Set([...current, c.code])]);
+                      }}
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-bold transition ${
+                        alreadyAdded
+                          ? "border-slate-200 bg-slate-100 text-slate-400 cursor-default dark:border-slate-800 dark:bg-slate-900"
+                          : "border-[#034c85]/30 bg-white text-[#034c85] hover:border-[#fe6f05] hover:text-[#fe6f05] dark:border-sky-500/30 dark:bg-slate-900 dark:text-sky-300"
+                      }`}
+                    >
+                      + {c.code}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {isId
+                ? "Jika daftar dikosongkan, beranda otomatis menampilkan kupon aktif nyata dari database."
+                : "If left empty, the homepage automatically displays active coupons from the database."}
+            </p>
           </div>
         </div>
       </section>
@@ -1131,7 +1294,7 @@ export default function StoreCustomizationHomeSettings2026({
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                   {isId ? "Logo Khusus Header" : "Header Logo"}
                 </span>
-                <span className="sc-spec-chip">PNG / SVG / WEBP • Maks 2MB</span>
+                <span className="sc-spec-chip">JPG / PNG / WEBP • Maks 2MB</span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                 {isId
@@ -1150,7 +1313,7 @@ export default function StoreCustomizationHomeSettings2026({
                 </span>
                 <input
                   type="file"
-                  accept=".png,.jpeg,.jpg,.webp,.svg"
+                  accept=".png,.jpeg,.jpg,.webp"
                   className="hidden"
                   disabled={uploadingImageKey === "headerLogo"}
                   onChange={async (e) => {
@@ -1173,10 +1336,14 @@ export default function StoreCustomizationHomeSettings2026({
             </div>
           </div>
 
+          {imageUploadErrors.headerLogo ? (
+            <p className="mt-2 text-xs font-semibold text-rose-600">{imageUploadErrors.headerLogo}</p>
+          ) : null}
+
           {toText(draft.header?.headerLogoUrl || draft.header?.logoDataUrl) ? (
             <div className="mt-3 flex items-center gap-3 rounded-lg bg-slate-50 p-2 dark:bg-slate-900">
               <img
-                src={draft.header?.headerLogoUrl || draft.header?.logoDataUrl}
+                src={resolveAssetUrl(draft.header?.headerLogoUrl || draft.header?.logoDataUrl)}
                 alt="Header Logo"
                 className="h-10 max-w-[160px] object-contain bg-white dark:bg-slate-950 p-1 rounded"
               />
@@ -1366,6 +1533,10 @@ export default function StoreCustomizationHomeSettings2026({
             </div>
           </div>
 
+          {imageUploadErrors.promotionBanner ? (
+            <p className="mt-2 text-xs font-semibold text-rose-600">{imageUploadErrors.promotionBanner}</p>
+          ) : null}
+
           {/* Mini Live Preview */}
           <div className="mt-3 overflow-hidden rounded-xl bg-gradient-to-r from-[#034c85] via-[#023b67] to-[#012543] p-4 text-white shadow-sm">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -1389,7 +1560,7 @@ export default function StoreCustomizationHomeSettings2026({
               </div>
               {draft.promotionBanner?.imageDataUrl ? (
                 <img
-                  src={draft.promotionBanner.imageDataUrl}
+                  src={resolveAssetUrl(draft.promotionBanner.imageDataUrl)}
                   alt="Promo preview"
                   className="h-20 w-32 rounded-lg object-cover border border-white/20"
                 />
@@ -1429,34 +1600,34 @@ export default function StoreCustomizationHomeSettings2026({
             />
             <div className="grid grid-cols-2 gap-3">
               <ScSelectField
-                label={isId ? "Sumber Kategori" : "Category Source"}
-                value={draft.featuredCategories?.source || "Manually Selected"}
+                label={isId ? "Urutan Kategori" : "Category Order"}
+                value={draft.featuredCategories?.source || "Newest"}
                 onChange={(next) => updateDraft(["featuredCategories", "source"], next)}
                 options={[
-                  { value: "Manually Selected", label: isId ? "Pilihan Manual" : "Manually Selected" },
                   { value: "Newest", label: isId ? "Terbaru" : "Newest" },
                   { value: "Most Popular", label: isId ? "Terpopuler" : "Most Popular" },
+                  { value: "Alphabetical", label: isId ? "Urut Abjad (A–Z)" : "Alphabetical (A–Z)" },
                 ]}
               />
               <ScSelectField
                 label={isId ? "Batas Jumlah" : "Category Limit"}
-                value={String(draft.featuredCategories?.productsLimit || 6)}
+                value={String(draft.featuredCategories?.productsLimit || 8)}
                 onChange={(next) => updateDraft(["featuredCategories", "productsLimit"], Number(next))}
                 options={["4", "6", "8", "12"]}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <ScField
-                label={isId ? "Subjudul" : "Subtitle"}
-                value={draft.featuredCategories?.subtitle}
-                onChange={(next) => updateDraft(["featuredCategories", "subtitle"], next)}
-                placeholder={isId ? "Jelajahi kategori terpopuler" : "Explore our top categories"}
-              />
-              <ScField
                 label={isId ? "Teks Tombol" : "Button Label"}
                 value={draft.featuredCategories?.buttonName}
                 onChange={(next) => updateDraft(["featuredCategories", "buttonName"], next)}
-                placeholder={isId ? "Lihat Semua" : "View All"}
+                placeholder={isId ? "Lihat semua kategori" : "View all categories"}
+              />
+              <ScField
+                label={isId ? "Tautan Tombol" : "Button Link"}
+                value={draft.featuredCategories?.buttonLink}
+                onChange={(next) => updateDraft(["featuredCategories", "buttonLink"], next)}
+                placeholder="/categories"
               />
             </div>
             <ScTextAreaField
@@ -1534,12 +1705,126 @@ export default function StoreCustomizationHomeSettings2026({
                 ]}
               />
             </div>
+            <div className="grid grid-cols-2 gap-3">
+              <ScField
+                label={isId ? "Teks Tombol" : "Button Label"}
+                value={draft.popularProducts?.buttonName}
+                onChange={(next) => updateDraft(["popularProducts", "buttonName"], next)}
+                placeholder={isId ? "Lihat semua" : "View all"}
+              />
+              <ScField
+                label={isId ? "Tautan Tombol" : "Button Link"}
+                value={draft.popularProducts?.buttonLink}
+                onChange={(next) => updateDraft(["popularProducts", "buttonLink"], next)}
+                placeholder="/shop"
+              />
+            </div>
             <ScTextAreaField
               label={isId ? "Deskripsi" : "Description"}
               value={draft.popularProducts?.description}
               onChange={(next) => updateDraft(["popularProducts", "description"], next)}
               placeholder={isId ? "Temukan aneka produk terbaik minggu ini." : "See our popular products this week."}
             />
+          </div>
+        </section>
+      </div>
+
+      {/* SECTION 5B: LATEST DISCOUNTED PRODUCTS & VISION-MISSION COMMITMENTS */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section ref={registerSectionRef("discountedProducts")} className="sc-card scroll-mt-36">
+          <ScSectionTitle
+            icon={BadgePercent}
+            title={isId ? "Produk Diskon Terbaru" : "Latest Discounted Products"}
+            description={
+              isId
+                ? "Tampil otomatis di beranda hanya ketika ada produk dengan harga promo/diskon aktif."
+                : "Automatically displays on the homepage only when products have an active discount price."
+            }
+            action={
+              <ScToggle
+                checked={Boolean(draft.latestDiscountedProducts?.enabled !== false)}
+                onChange={(next) => updateDraft(["latestDiscountedProducts", "enabled"], next)}
+                ariaLabel="Toggle latest discounted products"
+              />
+            }
+          />
+          <div className="space-y-3.5 mt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_140px] gap-3">
+              <ScField
+                label={isId ? "Judul Seksi" : "Section Title"}
+                value={draft.latestDiscountedProducts?.title}
+                onChange={(next) => updateDraft(["latestDiscountedProducts", "title"], next)}
+                placeholder={isId ? "Produk Diskon Terbaru" : "Latest Discounted Products"}
+              />
+              <ScSelectField
+                label={isId ? "Batas Produk" : "Product Limit"}
+                value={String(draft.latestDiscountedProducts?.productsLimit || 10)}
+                onChange={(next) => updateDraft(["latestDiscountedProducts", "productsLimit"], Number(next))}
+                options={["4", "8", "10", "12", "18"]}
+              />
+            </div>
+            <ScTextAreaField
+              label={isId ? "Deskripsi" : "Description"}
+              value={draft.latestDiscountedProducts?.description}
+              onChange={(next) => updateDraft(["latestDiscountedProducts", "description"], next)}
+              placeholder={isId ? "Pilihan produk diskon dan penawaran terbaik dari edupreneur kampus." : "Top discounted products and best offers from campus edupreneurs."}
+            />
+          </div>
+        </section>
+
+        <section ref={registerSectionRef("visionMission")} className="sc-card scroll-mt-36">
+          <ScSectionTitle
+            icon={Rocket}
+            title={isId ? "Komitmen Visi & Misi" : "Vision & Mission Commitments"}
+            description={
+              isId
+                ? "Kelola judul, deskripsi, dan 4 pilar nilai utama TP Preneurs di halaman utama."
+                : "Manage the headline, description, and 4 value pillars shown on the homepage."
+            }
+            action={
+              <ScToggle
+                checked={Boolean(draft.featurePromoSection?.enabled !== false)}
+                onChange={(next) => updateDraft(["featurePromoSection", "enabled"], next)}
+                ariaLabel="Toggle vision mission section"
+              />
+            }
+          />
+          <div className="space-y-3 mt-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <ScField
+                label={isId ? "Label Eyebrow" : "Eyebrow"}
+                value={draft.featurePromoSection?.eyebrow}
+                onChange={(next) => updateDraft(["featurePromoSection", "eyebrow"], next)}
+                placeholder="KOMITMEN VISI MISI"
+              />
+              <ScField
+                label={isId ? "Judul Utama" : "Headline"}
+                value={draft.featurePromoSection?.title}
+                onChange={(next) => updateDraft(["featurePromoSection", "title"], next)}
+                placeholder={isId ? "Pusat Inovasi & Edupreneurship" : "Center for Digital Learning Innovation"}
+              />
+            </div>
+            <ScTextAreaField
+              label={isId ? "Deskripsi Singkat" : "Short Description"}
+              value={draft.featurePromoSection?.description}
+              onChange={(next) => updateDraft(["featurePromoSection", "description"], next)}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              {[1, 2, 3, 4].map((num) => (
+                <div key={num} className="rounded-xl border border-slate-200 p-2.5 dark:border-slate-800 space-y-2">
+                  <ScField
+                    label={isId ? `Pilar 0${num} — Judul` : `Pillar 0${num} — Title`}
+                    value={draft.featurePromoSection?.[`item${num}Title`]}
+                    onChange={(next) => updateDraft(["featurePromoSection", `item${num}Title`], next)}
+                  />
+                  <ScField
+                    label={isId ? `Pilar 0${num} — Keterangan` : `Pillar 0${num} — Text`}
+                    value={draft.featurePromoSection?.[`item${num}Text`]}
+                    onChange={(next) => updateDraft(["featurePromoSection", `item${num}Text`], next)}
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       </div>
@@ -1670,6 +1955,10 @@ export default function StoreCustomizationHomeSettings2026({
             </div>
           </div>
 
+          {imageUploadErrors.quickDelivery ? (
+            <p className="mt-2 text-xs font-semibold text-rose-600">{imageUploadErrors.quickDelivery}</p>
+          ) : null}
+
           {/* Mini Live Preview */}
           <div className="mt-3 overflow-hidden rounded-xl bg-gradient-to-r from-[#022f53] via-[#034c85] to-[#045a9a] p-4 text-white shadow-sm">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -1693,7 +1982,7 @@ export default function StoreCustomizationHomeSettings2026({
               </div>
               {draft.quickDelivery?.imageDataUrl ? (
                 <img
-                  src={draft.quickDelivery.imageDataUrl}
+                  src={resolveAssetUrl(draft.quickDelivery.imageDataUrl)}
                   alt="Showcase preview"
                   className="h-20 w-32 rounded-lg object-cover border border-white/20"
                 />
@@ -1946,7 +2235,7 @@ export default function StoreCustomizationHomeSettings2026({
                     <span>{isId ? "Unggah" : "Upload"}</span>
                     <input
                       type="file"
-                      accept=".png,.jpeg,.jpg,.webp,.svg"
+                      accept=".png,.jpeg,.jpg,.webp"
                       className="hidden"
                       onChange={async (e) => {
                         await uploadImageForPath("footerLogo", ["footer", "block4", "footerLogoDataUrl"], e.target.files?.[0]);
@@ -1955,10 +2244,13 @@ export default function StoreCustomizationHomeSettings2026({
                     />
                   </label>
                 </div>
+                {imageUploadErrors.footerLogo ? (
+                  <p className="mt-1.5 text-xs font-semibold text-rose-600">{imageUploadErrors.footerLogo}</p>
+                ) : null}
                 {draft.footer?.block4?.footerLogoDataUrl ? (
                   <div className="mt-2 flex items-center justify-between rounded-lg bg-slate-50 p-2 dark:bg-slate-900">
                     <img
-                      src={draft.footer.block4.footerLogoDataUrl}
+                      src={resolveAssetUrl(draft.footer.block4.footerLogoDataUrl)}
                       alt="Footer Logo"
                       className="h-8 max-w-[120px] object-contain"
                     />
@@ -2037,10 +2329,14 @@ export default function StoreCustomizationHomeSettings2026({
                 </label>
               </div>
 
+              {imageUploadErrors.paymentMethod ? (
+                <p className="mt-1.5 text-xs font-semibold text-rose-600">{imageUploadErrors.paymentMethod}</p>
+              ) : null}
+
               {draft.footer?.paymentMethod?.imageDataUrl ? (
                 <div className="mt-2 flex items-center justify-between rounded-lg bg-slate-50 p-2 dark:bg-slate-900">
                   <img
-                    src={draft.footer.paymentMethod.imageDataUrl}
+                    src={resolveAssetUrl(draft.footer.paymentMethod.imageDataUrl)}
                     alt="Payment Methods"
                     className="h-7 max-w-[140px] object-contain"
                   />

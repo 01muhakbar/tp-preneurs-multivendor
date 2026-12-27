@@ -1358,31 +1358,87 @@ router.get(
     try {
       const parentsOnly = parseBool(req.query.parentsOnly);
       const sortParam = String(req.query.sort || "newest").trim().toLowerCase();
-      const where: Record<string, any> = { published: true };
-      if (parentsOnly === true) {
-        where.parent_id = { [Op.is]: null };
-      }
-      const productCountExpr = sequelize.literal(
-        "(SELECT COUNT(*) FROM products p INNER JOIN stores s ON s.id = p.store_id INNER JOIN store_payment_profiles spp ON spp.id = s.active_store_payment_profile_id WHERE p.category_id = Category.id AND p.status = 'active' AND p.published = true AND p.seller_submission_status = 'none' AND s.status = 'ACTIVE' AND spp.is_active = true AND spp.verification_status = 'ACTIVE')"
-      );
-      const categoryOrder =
-        sortParam === "popular" || sortParam === "most_popular"
-          ? ([[productCountExpr, "DESC"], ["createdAt", "DESC"]] as any)
-          : sortParam === "name" || sortParam === "alphabetical"
-            ? ([["name", "ASC"], ["createdAt", "DESC"]] as any)
-            : ([["createdAt", "DESC"]] as any);
 
-      const categories = await Category.findAll({
-        where,
-        attributes: {
-          include: [[productCountExpr, "productCount"]],
-        },
-        order: categoryOrder,
+      const allPublishedCategories = await Category.findAll({
+        where: { published: true } as any,
+        order: [["createdAt", "DESC"]],
       });
 
-      const normalized = categories
+      // Compute accurate public product counts matching GET /api/store/products visibility rules
+      const publicProducts = await Product.findAll({
+        attributes: ["id", "categoryId", "defaultCategoryId"],
+        where: buildPublicProductWhere(),
+        include: [
+          {
+            association: "store",
+            attributes: ["id"],
+            required: true,
+            where: { status: "ACTIVE" } as any,
+          },
+        ],
+        raw: true,
+      });
+
+      const publicProductIds = publicProducts
+        .map((row: any) => Number(row.id))
+        .filter((id) => Number.isFinite(id) && id > 0);
+
+      const directProductSets = new Map<number, Set<number>>();
+      const addProductToCategory = (categoryIdRaw: unknown, productId: number) => {
+        const categoryId = Number(categoryIdRaw);
+        if (!Number.isFinite(categoryId) || categoryId <= 0) return;
+        let bucket = directProductSets.get(categoryId);
+        if (!bucket) {
+          bucket = new Set<number>();
+          directProductSets.set(categoryId, bucket);
+        }
+        bucket.add(productId);
+      };
+
+      publicProducts.forEach((row: any) => {
+        const productId = Number(row.id);
+        if (!Number.isFinite(productId) || productId <= 0) return;
+        addProductToCategory(row.categoryId ?? row.category_id, productId);
+        addProductToCategory(row.defaultCategoryId ?? row.default_category_id, productId);
+      });
+
+      if (publicProductIds.length > 0) {
+        const pivotRows = await ProductCategory.findAll({
+          attributes: ["productId", "categoryId"],
+          where: { productId: { [Op.in]: publicProductIds } } as any,
+          raw: true,
+        });
+        pivotRows.forEach((row: any) => {
+          const productId = Number(row.productId ?? row.product_id);
+          if (Number.isFinite(productId) && productId > 0) {
+            addProductToCategory(row.categoryId ?? row.category_id, productId);
+          }
+        });
+      }
+
+      const childrenMap = new Map<number, any[]>();
+      allPublishedCategories.forEach((category: any) => {
+        const parentId =
+          Number(getAttr(category, "parentId") ?? getAttr(category, "parent_id") ?? 0) || null;
+        if (parentId) {
+          const list = childrenMap.get(parentId) || [];
+          list.push(category);
+          childrenMap.set(parentId, list);
+        }
+      });
+
+      const filteredCategories =
+        parentsOnly === true
+          ? allPublishedCategories.filter((category: any) => {
+              const parentId =
+                getAttr(category, "parentId") ?? getAttr(category, "parent_id") ?? null;
+              return parentId === null || parentId === undefined || Number(parentId) <= 0;
+            })
+          : allPublishedCategories;
+
+      const normalized = filteredCategories
         .map((category: any, index: number) => {
-          const id = getAttr(category, "id");
+          const id = Number(getAttr(category, "id") ?? index + 1);
           const code = String(
             getAttr(category, "code") ?? getAttr(category, "slug") ?? ""
           ).trim();
@@ -1402,30 +1458,207 @@ router.get(
             getAttr(category, "imageUrl") ??
             null;
           const descriptionRaw = getAttr(category, "description") ?? null;
+          const createdAt = getAttr(category, "createdAt") ?? null;
 
           if (!name) return null;
 
           const safeCode = code || String(id ?? "").trim();
           const slug = safeCode || name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
+          // Aggregate product IDs from this category + its published child categories
+          const combinedProducts = new Set<number>(directProductSets.get(id) || []);
+          const childEntities = childrenMap.get(id) || [];
+          const children = childEntities
+            .map((child: any) => {
+              const childId = Number(getAttr(child, "id") ?? 0);
+              const childCode = String(
+                getAttr(child, "code") ?? getAttr(child, "slug") ?? ""
+              ).trim();
+              const childName = String(getAttr(child, "name") ?? childCode).trim();
+              if (!childId || !childName) return null;
+              const childProducts = directProductSets.get(childId) || new Set<number>();
+              childProducts.forEach((pid) => combinedProducts.add(pid));
+              const childSlug =
+                childCode || childName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+              return {
+                id: childId,
+                name: childName,
+                slug: childSlug,
+                code: childCode || childSlug,
+                productCount: childProducts.size,
+              };
+            })
+            .filter(Boolean);
+
           return {
-            id: id ?? index + 1,
+            id,
             name,
             slug,
             code: safeCode || slug,
             description: descriptionRaw ? String(descriptionRaw).trim() : null,
             image: imageRaw ? String(imageRaw).trim() : null,
             icon: imageRaw ? String(imageRaw).trim() : null,
-            productCount: Number(getAttr(category, "productCount") ?? 0),
+            productCount: combinedProducts.size,
+            childrenCount: children.length,
+            children,
             parentId,
             parent_id: parentId,
             published: Boolean(publishedRaw),
+            createdAt,
           };
         })
-        .filter(Boolean);
+        .filter(Boolean) as any[];
+
+      if (sortParam === "popular" || sortParam === "most_popular") {
+        normalized.sort(
+          (a, b) =>
+            (b.productCount || 0) - (a.productCount || 0) ||
+            new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+        );
+      } else if (sortParam === "name" || sortParam === "alphabetical") {
+        normalized.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+      }
 
       res.json({
         data: normalized,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// GET /api/store/top-stores
+router.get(
+  "/top-stores",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const limit = Math.min(20, Math.max(1, parseInt(String(req.query.limit || "8"), 10) || 8));
+
+      const publicProducts = await Product.findAll({
+        attributes: ["id", "storeId"],
+        where: buildPublicProductWhere(),
+        include: [
+          {
+            association: "store",
+            attributes: ["id", "name", "slug", "status", "city", "description", "logoUrl", "bannerUrl"],
+            required: true,
+            where: { status: "ACTIVE" } as any,
+          },
+        ],
+      });
+
+      const storeBucket = new Map<
+        number,
+        {
+          id: number;
+          name: string;
+          slug: string;
+          city: string | null;
+          shortDescription: string | null;
+          logoUrl: string | null;
+          bannerUrl: string | null;
+          productIds: Set<number>;
+        }
+      >();
+
+      const allPublicProductIds: number[] = [];
+      publicProducts.forEach((product: any) => {
+        const productId = Number(getAttr(product, "id"));
+        const store = product?.store || product?.get?.("store");
+        const storeId = Number(getAttr(store, "id"));
+        const storeName = String(getAttr(store, "name") || "").trim();
+        const storeSlug = String(getAttr(store, "slug") || "").trim();
+        if (!Number.isFinite(productId) || !Number.isFinite(storeId) || !storeName) return;
+
+        allPublicProductIds.push(productId);
+        let entry = storeBucket.get(storeId);
+        if (!entry) {
+          entry = {
+            id: storeId,
+            name: storeName,
+            slug: storeSlug,
+            city: getAttr(store, "city") ? String(getAttr(store, "city")).trim() : null,
+            shortDescription: getAttr(store, "description")
+              ? String(getAttr(store, "description")).trim()
+              : null,
+            logoUrl:
+              getAttr(store, "logoUrl") ?? getAttr(store, "logo_url")
+                ? String(getAttr(store, "logoUrl") ?? getAttr(store, "logo_url")).trim()
+                : null,
+            bannerUrl:
+              getAttr(store, "bannerUrl") ?? getAttr(store, "banner_url")
+                ? String(getAttr(store, "bannerUrl") ?? getAttr(store, "banner_url")).trim()
+                : null,
+            productIds: new Set<number>(),
+          };
+          storeBucket.set(storeId, entry);
+        }
+        entry.productIds.add(productId);
+      });
+
+      const ratingByStoreId = new Map<number, { ratingAverage: number | null; reviewCount: number }>();
+      if (allPublicProductIds.length > 0 && storeBucket.size > 0) {
+        const reviewRows = (await sequelize.query(
+          `
+            SELECT p.store_id AS storeId,
+                   ROUND(AVG(pr.rating), 1) AS ratingAverage,
+                   COUNT(pr.id) AS reviewCount
+            FROM product_reviews pr
+            INNER JOIN products p ON p.id = pr.product_id
+            WHERE pr.product_id IN (:productIds)
+              AND COALESCE(pr.status, 'published') = 'published'
+            GROUP BY p.store_id
+          `,
+          {
+            replacements: { productIds: allPublicProductIds },
+            type: QueryTypes.SELECT,
+          }
+        )) as Array<{ storeId: number; ratingAverage: number | null; reviewCount: number }>;
+
+        reviewRows.forEach((row) => {
+          const sid = Number(row.storeId);
+          const count = Number(row.reviewCount || 0);
+          const avg = row.ratingAverage !== null ? Number(row.ratingAverage) : null;
+          if (Number.isFinite(sid)) {
+            ratingByStoreId.set(sid, {
+              ratingAverage: count > 0 && avg !== null && Number.isFinite(avg) ? avg : null,
+              reviewCount: count,
+            });
+          }
+        });
+      }
+
+      const items = Array.from(storeBucket.values())
+        .map((entry) => {
+          const ratingMeta = ratingByStoreId.get(entry.id) || {
+            ratingAverage: null,
+            reviewCount: 0,
+          };
+          return {
+            id: entry.id,
+            name: entry.name,
+            slug: entry.slug,
+            city: entry.city,
+            shortDescription: entry.shortDescription,
+            logoUrl: entry.logoUrl,
+            bannerUrl: entry.bannerUrl,
+            productCount: entry.productIds.size,
+            ratingAverage: ratingMeta.ratingAverage,
+            reviewCount: ratingMeta.reviewCount,
+          };
+        })
+        .sort(
+          (a, b) =>
+            b.productCount - a.productCount ||
+            (b.ratingAverage ?? 0) - (a.ratingAverage ?? 0) ||
+            a.name.localeCompare(b.name)
+        )
+        .slice(0, limit);
+
+      res.json({
+        success: true,
+        data: items,
       });
     } catch (error) {
       next(error);

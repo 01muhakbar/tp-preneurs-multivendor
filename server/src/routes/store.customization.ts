@@ -993,18 +993,85 @@ router.get("/", async (req, res, next) => {
         : sanitizedSource
     );
 
-    // Sync About Us uploaded images & team photos from Indonesian (`id`) into English (`en`)
-    // so both language modes always share the latest uploaded visuals from ID mode.
-    if (lang === "en" && includeAboutUs) {
+    // Sync About Us, Home & Categories uploaded visuals from Indonesian (`id`) into English (`en`)
+    // when English slots are empty so both language modes share uploaded banners/logos seamlessly.
+    if (lang === "en" && (includeAboutUs || includeHome || includeCategories)) {
       const idRow = await getCustomizationRow("id");
       if (hasPublishedCustomization(idRow)) {
         const idSanitized = sanitizeStoreCustomization(
           parseStoredCustomization(getPublishedCustomizationRaw(idRow), "id"),
           "id"
         );
-        sanitized = syncAboutUsMediaFromIndonesian(sanitized, idSanitized, {
-          mirrorClears: false,
-        });
+        if (includeAboutUs) {
+          sanitized = syncAboutUsMediaFromIndonesian(sanitized, idSanitized, {
+            mirrorClears: false,
+          });
+        }
+        if (includeCategories) {
+          sanitized = {
+            ...sanitized,
+            categories: {
+              ...sanitized.categories,
+              hero: {
+                ...sanitized.categories?.hero,
+                heroImageDataUrl:
+                  toText(sanitized.categories?.hero?.heroImageDataUrl) ||
+                  toText(idSanitized.categories?.hero?.heroImageDataUrl),
+              },
+            },
+          };
+        }
+        if (includeHome) {
+          sanitized = mergeMainSliderMediaFallback(sanitized, idSanitized);
+          sanitized = {
+            ...sanitized,
+            home: {
+              ...sanitized.home,
+              header: {
+                ...sanitized.home?.header,
+                headerLogoUrl:
+                  toText(sanitized.home?.header?.headerLogoUrl) ||
+                  toText(idSanitized.home?.header?.headerLogoUrl),
+                logoDataUrl:
+                  toText(sanitized.home?.header?.logoDataUrl) ||
+                  toText(idSanitized.home?.header?.logoDataUrl),
+              },
+              promotionBanner: {
+                ...sanitized.home?.promotionBanner,
+                imageDataUrl:
+                  toText(sanitized.home?.promotionBanner?.imageDataUrl) ||
+                  toText(idSanitized.home?.promotionBanner?.imageDataUrl),
+              },
+              quickDelivery: {
+                ...sanitized.home?.quickDelivery,
+                imageDataUrl:
+                  toText(sanitized.home?.quickDelivery?.imageDataUrl) ||
+                  toText(idSanitized.home?.quickDelivery?.imageDataUrl),
+              },
+              featurePromoSection: {
+                ...sanitized.home?.featurePromoSection,
+                imageDataUrl:
+                  toText(sanitized.home?.featurePromoSection?.imageDataUrl) ||
+                  toText(idSanitized.home?.featurePromoSection?.imageDataUrl),
+              },
+              footer: {
+                ...sanitized.home?.footer,
+                block4: {
+                  ...sanitized.home?.footer?.block4,
+                  footerLogoDataUrl:
+                    toText(sanitized.home?.footer?.block4?.footerLogoDataUrl) ||
+                    toText(idSanitized.home?.footer?.block4?.footerLogoDataUrl),
+                },
+                paymentMethod: {
+                  ...sanitized.home?.footer?.paymentMethod,
+                  imageDataUrl:
+                    toText(sanitized.home?.footer?.paymentMethod?.imageDataUrl) ||
+                    toText(idSanitized.home?.footer?.paymentMethod?.imageDataUrl),
+                },
+              },
+            },
+          };
+        }
       }
     }
     const customization: Record<string, unknown> = {};

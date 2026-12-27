@@ -27,20 +27,98 @@ import {
 } from "lucide-react";
 import {
   bulkAdminCategories,
-  createAdminCategory,
   deleteAdminCategory,
   exportAdminCategories,
   fetchAdminCategories,
   fetchAdminCategoryStats,
   importAdminCategories,
-  updateAdminCategory,
   updateAdminCategoryPublished,
-  uploadAdminImage,
 } from "../../lib/adminApi.js";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import CouponImportModal from "../../components/coupons/CouponImportModal.jsx";
 import "./admin-categories-2026.css";
 
 const MAX_IMPORT_FILE_SIZE = 2 * 1024 * 1024;
+export const MAX_CATEGORY_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_CATEGORY_IMAGE_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/x-icon",
+  "image/vnd.microsoft.icon",
+]);
+
+export const validateAdminCategoryImageFile = (file, isId = false) => {
+  if (!file) return "";
+  const mime = String(file.type || "").toLowerCase();
+  const name = String(file.name || "").toLowerCase();
+  const validExt = /\.(png|jpe?g|webp|ico)$/i.test(name);
+  if (!ALLOWED_CATEGORY_IMAGE_MIME_TYPES.has(mime) && !validExt) {
+    return isId
+      ? "Format file tidak didukung. Gunakan PNG, JPG, JPEG, WEBP, atau ICO."
+      : "Unsupported file format. Please use PNG, JPG, JPEG, WEBP, or ICO.";
+  }
+  if (file.size > MAX_CATEGORY_IMAGE_BYTES) {
+    return isId
+      ? "Ukuran gambar terlalu besar (maksimal 5MB)."
+      : "Image file is too large (maximum 5MB).";
+  }
+  return "";
+};
+
+export const buildHierarchicalParentOptions = (categories = [], excludeId = null) => {
+  const list = Array.isArray(categories) ? categories : [];
+  const byId = new Map();
+  const childrenByParent = new Map();
+
+  list.forEach((cat) => {
+    const id = Number(cat?.id);
+    if (!Number.isFinite(id) || id <= 0) return;
+    byId.set(id, cat);
+    const parentId = Number(getParentId(cat) || 0) || null;
+    if (parentId) {
+      const bucket = childrenByParent.get(parentId) || [];
+      bucket.push(id);
+      childrenByParent.set(parentId, bucket);
+    }
+  });
+
+  const excluded = new Set();
+  const numericExclude = Number(excludeId);
+  if (Number.isFinite(numericExclude) && numericExclude > 0) {
+    const stack = [numericExclude];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (excluded.has(current)) continue;
+      excluded.add(current);
+      (childrenByParent.get(current) || []).forEach((childId) => stack.push(childId));
+    }
+  }
+
+  const buildLabel = (cat) => {
+    const parts = [text(cat?.name) || `#${cat?.id}`];
+    const visited = new Set([Number(cat?.id)]);
+    let curParentId = Number(getParentId(cat) || 0) || null;
+    while (curParentId && !visited.has(curParentId) && byId.has(curParentId)) {
+      visited.add(curParentId);
+      const parent = byId.get(curParentId);
+      parts.unshift(text(parent?.name) || `#${curParentId}`);
+      curParentId = Number(getParentId(parent) || 0) || null;
+    }
+    return parts.join(" › ");
+  };
+
+  return list
+    .filter((cat) => {
+      const id = Number(cat?.id);
+      return Number.isFinite(id) && id > 0 && !excluded.has(id);
+    })
+    .map((cat) => ({
+      ...cat,
+      hierarchyLabel: buildLabel(cat),
+    }))
+    .sort((a, b) => a.hierarchyLabel.localeCompare(b.hierarchyLabel));
+};
 
 export const getAdminCategoryMessage = (error, fallback) =>
   error?.response?.data?.message || error?.message || fallback;
@@ -117,6 +195,7 @@ export const invalidateAdminCategorySurfaces = (queryClient) => {
   queryClient.invalidateQueries({ queryKey: ["seller-categories"] });
   queryClient.invalidateQueries({ queryKey: ["storeCategories"] });
   queryClient.invalidateQueries({ queryKey: ["storefront", "categories"] });
+  queryClient.invalidateQueries({ queryKey: ["storefront", "top-stores"] });
   queryClient.invalidateQueries({ queryKey: ["store-customization", "categories"] });
   queryClient.invalidateQueries({ queryKey: ["categories"] });
 };
@@ -132,16 +211,17 @@ export const isImagePath = (value) => {
   );
 };
 
-const formatDate = (value) => {
+const formatDate = (value, isId = false) => {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-GB", {
+    day: "2-digit",
     month: "short",
-    day: "numeric",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
   }).format(date);
 };
 
@@ -178,12 +258,25 @@ const downloadResponseFile = async (response, fallbackName) => {
 
 function CategoryIcon({ category, size = "md" }) {
   const value = text(category?.icon || category?.image);
-  const image = isImagePath(value);
+  const resolvedSrc = useMemo(() => (isImagePath(value) ? resolveAssetUrl(value) : ""), [value]);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [resolvedSrc]);
+
   const box = size === "lg" ? "h-14 w-14 rounded-2xl" : "h-10 w-10 rounded-xl";
-  if (image) {
-    return <img src={value} alt="" className={`${box} border border-slate-200 object-cover dark:border-slate-700`} />;
+  if (resolvedSrc && !imgFailed) {
+    return (
+      <img
+        src={resolvedSrc}
+        alt=""
+        onError={() => setImgFailed(true)}
+        className={`${box} border border-slate-200 bg-white object-contain p-1 dark:border-slate-700 dark:bg-slate-800`}
+      />
+    );
   }
-  if (value && value.length <= 3) {
+  if (value && value.length <= 3 && !isImagePath(value)) {
     return (
       <span className={`${box} inline-flex items-center justify-center border border-slate-200 bg-slate-50 text-lg dark:border-slate-700 dark:bg-slate-800`}>
         {value}
@@ -281,6 +374,7 @@ export function CategoryFormPanel({
   uploadPending,
   uploadError,
   onFileChange,
+  onRemoveImage,
   onCancel,
   onSubmit,
   isSubmitting,
@@ -294,6 +388,8 @@ export function CategoryFormPanel({
 }) {
   const { i18n } = useTranslation("admin");
   const [langTick, setLangTick] = useState(0);
+  const slugManuallyEditedRef = useRef(Boolean(editing));
+  const [previewFailed, setPreviewFailed] = useState(false);
 
   useEffect(() => {
     const sync = () => setLangTick((prev) => prev + 1);
@@ -307,9 +403,18 @@ export function CategoryFormPanel({
     };
   }, [i18n]);
 
+  useEffect(() => {
+    setPreviewFailed(false);
+  }, [previewImageUrl]);
+
   const isId = useMemo(
     () => resolveAdminIsIndonesian(i18n.language),
     [i18n.language, langTick]
+  );
+
+  const hierarchicalParents = useMemo(
+    () => buildHierarchicalParentOptions(parentOptions, editing?.id ?? null),
+    [parentOptions, editing?.id]
   );
 
   const fallbackNameRef = useRef(null);
@@ -317,6 +422,11 @@ export function CategoryFormPanel({
   const fileInputRef = useRef(null);
   const isDrawer = layoutMode === "drawer";
   const descLength = String(form.description || "").length;
+  const resolvedPreviewSrc = useMemo(() => {
+    const raw = text(previewImageUrl);
+    if (!raw) return "";
+    return raw.startsWith("blob:") || raw.startsWith("data:") ? raw : resolveAssetUrl(raw);
+  }, [previewImageUrl]);
 
   const copy = isId
     ? {
@@ -336,7 +446,7 @@ export function CategoryFormPanel({
         replace: "Ganti",
         removeImg: "Hapus gambar",
         uploadCta: "Unggah gambar atau ikon",
-        uploadHint: "PNG, JPG, WEBP, SVG (Maks 2MB)",
+        uploadHint: "PNG, JPG, WEBP, ICO (Maks 5MB) • Tersimpan permanen di DB",
         selected: "Terpilih:",
         uploading: "Mengunggah gambar...",
         iconUrlLabel: "Atau tempel URL ikon / gambar",
@@ -367,7 +477,7 @@ export function CategoryFormPanel({
         replace: "Replace",
         removeImg: "Remove image",
         uploadCta: "Upload image or icon",
-        uploadHint: "PNG, JPG, WEBP, SVG (Max 2MB)",
+        uploadHint: "PNG, JPG, WEBP, ICO (Max 5MB) • Persisted to DB",
         selected: "Selected:",
         uploading: "Uploading image...",
         iconUrlLabel: "Or paste icon / image URL",
@@ -381,6 +491,17 @@ export function CategoryFormPanel({
         update: "Save Changes",
         create: "Create Category",
       };
+
+  const handleRemove = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+    if (typeof onRemoveImage === "function") {
+      onRemoveImage();
+    } else {
+      setForm((prev) => ({ ...prev, icon: "" }));
+    }
+  };
 
   return (
     <div className="w-full">
@@ -418,7 +539,16 @@ export function CategoryFormPanel({
                     id="admin-category-name"
                     name="name"
                     value={form.name}
-                    onChange={(event) => setForm((prev) => ({ ...prev, name: event.target.value }))}
+                    onChange={(event) => {
+                      const nextName = event.target.value;
+                      setForm((prev) => {
+                        const next = { ...prev, name: nextName };
+                        if (!editing && !slugManuallyEditedRef.current) {
+                          next.code = generateCategorySlug(nextName);
+                        }
+                        return next;
+                      });
+                    }}
                     className="acf26-input h-11 rounded-xl px-3.5 text-sm font-normal outline-none transition"
                     placeholder={copy.namePlaceholder}
                     required
@@ -432,7 +562,10 @@ export function CategoryFormPanel({
                       type="button"
                       onClick={() => {
                         const slug = generateCategorySlug(form.name);
-                        if (slug) setForm((prev) => ({ ...prev, code: slug }));
+                        if (slug) {
+                          slugManuallyEditedRef.current = false;
+                          setForm((prev) => ({ ...prev, code: slug }));
+                        }
                       }}
                       className="inline-flex items-center gap-1 rounded-md border border-[#034c85]/25 bg-[#034c85]/8 px-2 py-0.5 text-[11px] font-bold text-[#034c85] hover:bg-[#034c85] hover:text-white dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500 dark:hover:text-white transition cursor-pointer"
                     >
@@ -445,6 +578,7 @@ export function CategoryFormPanel({
                     maxLength={32}
                     value={form.code}
                     onChange={(event) => {
+                      slugManuallyEditedRef.current = true;
                       const value = event.target.value
                         .toLowerCase()
                         .replace(/[^a-z0-9-]/g, "-")
@@ -467,13 +601,11 @@ export function CategoryFormPanel({
                   >
                     <option value="">{copy.topLevel}</option>
                     {parentOptionsLoading ? <option disabled>{copy.loadingParents}</option> : null}
-                    {parentOptions
-                      .filter((category) => !editing || Number(category.id) !== Number(editing.id))
-                      .map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name}
-                        </option>
-                      ))}
+                    {hierarchicalParents.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.hierarchyLabel}
+                      </option>
+                    ))}
                   </select>
                 </label>
 
@@ -531,9 +663,14 @@ export function CategoryFormPanel({
             <section className="acf26-panel rounded-2xl border p-5 shadow-sm">
               <h3 className="text-sm font-extrabold acf26-heading mb-3">{copy.media}</h3>
 
-              {previewImageUrl ? (
+              {resolvedPreviewSrc && !previewFailed ? (
                 <div className="acf26-dropzone-preview rounded-xl border p-3 flex flex-col items-center justify-center">
-                  <img src={previewImageUrl} alt="Category preview" className="max-h-36 w-full rounded-lg object-contain" />
+                  <img
+                    src={resolvedPreviewSrc}
+                    alt="Category preview"
+                    onError={() => setPreviewFailed(true)}
+                    className="max-h-36 w-full rounded-lg object-contain"
+                  />
                   <div className="mt-3 flex w-full gap-2">
                     <button
                       type="button"
@@ -545,11 +682,10 @@ export function CategoryFormPanel({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setForm((prev) => ({ ...prev, icon: "" }));
-                      }}
+                      onClick={handleRemove}
                       className="min-h-[36px] px-3 inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900/60 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                       aria-label={copy.removeImg}
+                      title={copy.removeImg}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -567,7 +703,18 @@ export function CategoryFormPanel({
                   <span className="text-[11px] acf26-subtext">{copy.uploadHint}</span>
                 </label>
               )}
-              <input ref={fileInputRef} id="admin-category-file" name="category_file" type="file" className="hidden" accept="image/*" onChange={onFileChange} />
+              <input
+                ref={fileInputRef}
+                id="admin-category-file"
+                name="category_file"
+                type="file"
+                className="hidden"
+                accept=".png,.jpg,.jpeg,.webp,.ico,image/png,image/jpeg,image/webp"
+                onChange={(event) => {
+                  onFileChange(event);
+                  event.target.value = "";
+                }}
+              />
               {imageFileName ? <p className="mt-2 text-xs acf26-subtext truncate">{copy.selected} {imageFileName}</p> : null}
               {uploadPending ? <p className="mt-2 text-xs font-semibold text-[#034c85] dark:text-sky-400">{copy.uploading}</p> : null}
               {uploadError ? <p className="mt-2 text-xs font-semibold text-rose-600 dark:text-rose-400">{uploadError}</p> : null}
@@ -615,8 +762,9 @@ export function CategoryFormPanel({
 }
 
 function CategoryDetails({ category, onClose, onEdit, onDelete, onViewSubcategories }) {
-  const { t } = useTranslation("admin");
+  const { t, i18n } = useTranslation("admin");
   if (!category) return null;
+  const isId = resolveAdminIsIndonesian(i18n.language);
   const parent = category.parent?.name || category.parentName || (getParentId(category) ? `#${getParentId(category)}` : t("categories.Top level", "Top level"));
   return (
     <aside className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
@@ -659,7 +807,7 @@ function CategoryDetails({ category, onClose, onEdit, onDelete, onViewSubcategor
         </div>
         <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/70">
           <dt className="text-xs text-slate-500 dark:text-slate-400">{t("categories.Updated", "Updated")}</dt>
-          <dd className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{formatDate(category.updatedAt)}</dd>
+          <dd className="mt-1 font-semibold text-slate-900 dark:text-slate-100">{formatDate(category.updatedAt, isId)}</dd>
         </div>
       </dl>
 
@@ -678,98 +826,6 @@ function CategoryDetails({ category, onClose, onEdit, onDelete, onViewSubcategor
         </button>
       </div>
     </aside>
-  );
-}
-
-function CategoryDrawer({
-  open,
-  editing,
-  form,
-  setForm,
-  parentOptions,
-  parentOptionsLoading,
-  previewImageUrl,
-  imageFileName,
-  uploadPending,
-  uploadError,
-  onFileChange,
-  onClose,
-  onSubmit,
-  isSubmitting,
-  formError,
-}) {
-  const { t } = useTranslation("admin");
-  const nameRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const timer = setTimeout(() => nameRef.current?.focus(), 50);
-    const onKeyDown = (event) => {
-      if (event.key === "Escape" && !isSubmitting) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isSubmitting, onClose, open]);
-
-  if (!open) return null;
-
-  return (
-    <div className="fixed inset-0 z-50">
-      <button
-        type="button"
-        className="absolute inset-0 bg-slate-950/40"
-        aria-label={t("categories.Cancel", "Cancel")}
-        onClick={onClose}
-        disabled={isSubmitting}
-      />
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="category-drawer-title"
-        className="absolute right-0 top-0 flex h-full w-full max-w-xl flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950"
-      >
-        <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-[#fe6f05]">
-                {editing ? t("categories.Edit Mode", "Edit Mode") : t("categories.Create Mode", "Create Mode")}
-              </p>
-              <h2 id="category-drawer-title" className="mt-1 text-xl font-bold text-slate-950 dark:text-slate-50">
-                {editing ? t("categories.Edit Category", "Edit Category") : t("categories.Add Category", "Add Category")}
-              </h2>
-            </div>
-            <button type="button" onClick={onClose} disabled={isSubmitting} aria-label={t("categories.Close", "Close")} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        <CategoryFormPanel
-          formId="category-drawer-form"
-          layoutMode="drawer"
-          editing={editing}
-          form={form}
-          setForm={setForm}
-          parentOptions={parentOptions}
-          parentOptionsLoading={parentOptionsLoading}
-          previewImageUrl={previewImageUrl}
-          imageFileName={imageFileName}
-          uploadPending={uploadPending}
-          uploadError={uploadError}
-          onFileChange={onFileChange}
-          onCancel={onClose}
-          onSubmit={onSubmit}
-          isSubmitting={isSubmitting}
-          formError={formError}
-          nameRef={nameRef}
-          formClassName="flex-1 space-y-4 overflow-y-auto px-5 py-5"
-          footerClassName="border-t border-slate-200 px-5 py-4 dark:border-slate-800"
-        />
-      </aside>
-    </div>
   );
 }
 
@@ -798,21 +854,15 @@ export default function AdminCategoriesPage() {
       localStorage.setItem("admin_categories_view_mode", mode);
     } catch { }
   };
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState(createAdminCategoryFormState);
-  const [formError, setFormError] = useState("");
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [actionMenuId, setActionMenuId] = useState(null);
+  const [actionMenuPos, setActionMenuPos] = useState({ top: 0, right: 0 });
   const [importOpen, setImportOpen] = useState(false);
   const [importError, setImportError] = useState("");
   const [isExporting, setIsExporting] = useState(false);
   const [rowPublishingId, setRowPublishingId] = useState(null);
   const [rowDeletingId, setRowDeletingId] = useState(null);
-  const [imageFileName, setImageFileName] = useState("");
-  const [localPreviewUrl, setLocalPreviewUrl] = useState("");
-  const [uploadError, setUploadError] = useState("");
   const bulkRef = useRef(null);
   const moreButtonRef = useRef(null);
   const moreDropdownRef = useRef(null);
@@ -844,19 +894,16 @@ export default function AdminCategoriesPage() {
         setActionMenuId(null);
       }
     };
+    const onScroll = () => setActionMenuId(null);
     window.addEventListener("click", onClick);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       window.removeEventListener("click", onClick);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, []);
-
-  useEffect(() => {
-    return () => {
-      if (text(localPreviewUrl).startsWith("blob:")) URL.revokeObjectURL(localPreviewUrl);
-    };
-  }, [localPreviewUrl]);
 
   const published =
     statusFilter === "active" ? true : statusFilter === "draft" ? false : undefined;
@@ -893,38 +940,19 @@ export default function AdminCategoriesPage() {
 
   const invalidateCategories = () => invalidateAdminCategorySurfaces(queryClient);
 
-  const createMutation = useMutation({
-    mutationFn: createAdminCategory,
-    onSuccess: () => {
-      invalidateCategories();
-      toast.success(t("categories.Category created.", "Category created."));
-      setDrawerOpen(false);
-      setEditing(null);
-      setFormError("");
-    },
-    onError: (error) => setFormError(getAdminCategoryMessage(error, t("categories.Failed to create category.", "Failed to create category."))),
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: ({ id, payload }) => updateAdminCategory(id, payload),
-    onSuccess: (response) => {
-      invalidateCategories();
-      const updated = response?.data;
-      if (updated && selectedCategory?.id === updated.id) setSelectedCategory(updated);
-      toast.success(t("categories.Category updated.", "Category updated."));
-      setDrawerOpen(false);
-      setEditing(null);
-      setFormError("");
-    },
-    onError: (error) => setFormError(getAdminCategoryMessage(error, t("categories.Failed to update category.", "Failed to update category."))),
-  });
-
   const publishMutation = useMutation({
     mutationFn: ({ id, published: nextPublished }) => updateAdminCategoryPublished(id, nextPublished),
     onSuccess: (response, variables) => {
       invalidateCategories();
       const updated = response?.data;
-      if (updated && selectedCategory?.id === updated.id) setSelectedCategory(updated);
+      if (updated && selectedCategory?.id === updated.id) {
+        setSelectedCategory((prev) => ({
+          ...prev,
+          ...updated,
+          productCount: updated.productCount ?? prev?.productCount ?? 0,
+          parent: updated.parent ?? prev?.parent ?? null,
+        }));
+      }
       toast.success(variables.published ? t("categories.Category published.", "Category published.") : t("categories.Category unpublished.", "Category unpublished."));
       setRowPublishingId(null);
     },
@@ -975,35 +1003,30 @@ export default function AdminCategoriesPage() {
     onSuccess: (response) => {
       invalidateCategories();
       const created = asNumber(response?.data?.created ?? response?.created);
+      const skipped = asNumber(response?.data?.skipped ?? response?.skipped);
       setImportOpen(false);
       setImportError("");
-      toast.success(created ? t("categories.Categories imported.", "{{count}} categories imported.", { count: created }) : t("categories.Import completed.", "Import completed."));
+      if (created && skipped) {
+        toast.success(`${created} ${t("categories.categories", "categories")} imported, ${skipped} skipped.`);
+      } else if (created) {
+        toast.success(t("categories.Categories imported.", "{{count}} categories imported.", { count: created }));
+      } else if (skipped) {
+        toast(`${skipped} rows skipped (already exist or invalid).`);
+      } else {
+        toast.success(t("categories.Import completed.", "Import completed."));
+      }
     },
     onError: (error) => setImportError(getAdminCategoryMessage(error, t("categories.Failed to import categories.", "Failed to import categories."))),
   });
 
-  const uploadMutation = useMutation({
-    mutationFn: uploadAdminImage,
-    onSuccess: (response) => {
-      const url = response?.data?.url || response?.url;
-      if (!url) {
-        setUploadError(t("categories.Upload succeeded but no URL was returned.", "Upload succeeded but no URL was returned."));
-        return;
-      }
-      setForm((prev) => ({ ...prev, icon: url }));
-      setUploadError("");
-      toast.success(t("categories.Category image uploaded.", "Category image uploaded."));
-    },
-    onError: (error) => setUploadError(getAdminCategoryMessage(error, t("categories.Failed to upload image.", "Failed to upload image."))),
-  });
-
   const items = categoriesQuery.data?.data || [];
   const meta = categoriesQuery.data?.meta || { page: 1, limit: pageSize, total: 0, totalPages: 1 };
-  const parentOptions = parentOptionsQuery.data?.data || [];
+  const parentOptions = useMemo(
+    () => buildHierarchicalParentOptions(parentOptionsQuery.data?.data || []),
+    [parentOptionsQuery.data?.data]
+  );
   const totalPages = Math.max(1, asNumber(meta.totalPages, 1));
   const allSelected = items.length > 0 && items.every((item) => selectedIds.includes(item.id));
-  const isSaving = createMutation.isPending || updateMutation.isPending || uploadMutation.isPending;
-  const previewImageUrl = localPreviewUrl || (isImagePath(form.icon) ? form.icon : "");
 
   useEffect(() => {
     const itemIds = new Set(items.map((item) => item.id));
@@ -1026,38 +1049,6 @@ export default function AdminCategoriesPage() {
   const openEdit = (category) => {
     if (!category?.id) return;
     navigate(`/admin/catalog/categories/${encodeURIComponent(String(category.id))}/edit`);
-  };
-
-  const closeDrawer = () => {
-    if (isSaving) return;
-    setDrawerOpen(false);
-    setEditing(null);
-  };
-
-  const submitForm = (event) => {
-    event.preventDefault();
-    const name = text(form.name);
-    if (!name) {
-      setFormError(t("categories.Category name is required.", "Category name is required."));
-      return;
-    }
-    const payload = buildAdminCategoryPayload(form, { includeEmptyParent: Boolean(editing) });
-    if (editing) {
-      updateMutation.mutate({ id: editing.id, payload });
-    } else {
-      createMutation.mutate(payload);
-    }
-  };
-
-  const handleFileChange = (event) => {
-    const file = event.target.files?.[0];
-    setImageFileName(file?.name || "");
-    if (!file) return;
-    setLocalPreviewUrl((prev) => {
-      if (text(prev).startsWith("blob:")) URL.revokeObjectURL(prev);
-      return URL.createObjectURL(file);
-    });
-    uploadMutation.mutate(file);
   };
 
   const handleExport = async () => {
@@ -1266,7 +1257,7 @@ export default function AdminCategoriesPage() {
             <option value="parents">{t("categories.Top level only", "Top level only")}</option>
             {parentOptions.map((category) => (
               <option key={category.id} value={category.id}>
-                {category.name}
+                {category.hierarchyLabel || category.name}
               </option>
             ))}
           </select>
@@ -1571,7 +1562,18 @@ export default function AdminCategoriesPage() {
                                 type="button"
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  setActionMenuId((prev) => (prev === category.id ? null : category.id));
+                                  if (actionMenuId === category.id) {
+                                    setActionMenuId(null);
+                                    return;
+                                  }
+                                  const rect = event.currentTarget.getBoundingClientRect();
+                                  const estimatedHeight = 250;
+                                  const openUpward = rect.bottom + estimatedHeight > window.innerHeight - 16;
+                                  setActionMenuPos({
+                                    top: openUpward ? Math.max(16, rect.top - estimatedHeight) : rect.bottom + 6,
+                                    right: Math.max(12, window.innerWidth - rect.right),
+                                  });
+                                  setActionMenuId(category.id);
                                 }}
                                 aria-label={`${t("categories.More actions for", "More actions for")} ${category.name}`}
                                 className="ac26-more-trigger"
@@ -1579,7 +1581,16 @@ export default function AdminCategoriesPage() {
                                 <MoreVertical className="h-4 w-4" />
                               </button>
                               {actionMenuId === category.id ? (
-                                <div className="ac26-action-menu absolute right-0 top-10 z-50 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 text-left shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+                                <div
+                                  className="ac26-action-menu w-56 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 text-left shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+                                  style={{
+                                    position: "fixed",
+                                    zIndex: 9999,
+                                    top: actionMenuPos.top,
+                                    right: actionMenuPos.right,
+                                    left: "auto",
+                                  }}
+                                >
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1705,24 +1716,6 @@ export default function AdminCategoriesPage() {
           <span>{t("categories.Delete", "Delete")}</span>
         </button>
       </div>
-
-      <CategoryDrawer
-        open={drawerOpen}
-        editing={editing}
-        form={form}
-        setForm={setForm}
-        parentOptions={parentOptions}
-        parentOptionsLoading={parentOptionsQuery.isLoading}
-        previewImageUrl={previewImageUrl}
-        imageFileName={imageFileName}
-        uploadPending={uploadMutation.isPending}
-        uploadError={uploadError}
-        onFileChange={handleFileChange}
-        onClose={closeDrawer}
-        onSubmit={submitForm}
-        isSubmitting={isSaving}
-        formError={formError}
-      />
 
       <CouponImportModal
         open={importOpen}

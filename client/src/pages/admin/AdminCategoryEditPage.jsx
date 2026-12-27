@@ -27,7 +27,9 @@ import {
   invalidateAdminCategorySurfaces,
   isImagePath,
   resolveAdminIsIndonesian,
+  validateAdminCategoryImageFile,
 } from "./AdminCategoriesPage.jsx";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import "./productForm2026/admin-product-form-2026.css";
 import "./categoryForm2026/admin-category-form-2026.css";
 
@@ -118,13 +120,23 @@ export default function AdminCategoryEditPage() {
     };
   }, [localPreviewUrl]);
 
-  const previewImageUrl = localPreviewUrl || (isImagePath(form.icon) ? form.icon : "");
+  const previewImageUrl =
+    localPreviewUrl || (isImagePath(form.icon) ? resolveAssetUrl(form.icon) : "");
+
+  const clearLocalPreview = () => {
+    setLocalPreviewUrl((prev) => {
+      if (text(prev).startsWith("blob:")) URL.revokeObjectURL(prev);
+      return "";
+    });
+  };
 
   const uploadMutation = useMutation({
     mutationFn: uploadAdminImage,
     onSuccess: (response) => {
       const url = response?.data?.url || response?.url;
       if (!url) {
+        clearLocalPreview();
+        setImageFileName("");
         setUploadError(
           isId
             ? "Upload berhasil tetapi URL gambar tidak tersedia."
@@ -133,16 +145,20 @@ export default function AdminCategoryEditPage() {
         return;
       }
       setForm((prev) => ({ ...prev, icon: url }));
+      clearLocalPreview();
       setUploadError("");
       toast.success(isId ? "Gambar kategori berhasil diunggah." : "Category image uploaded.");
     },
-    onError: (error) =>
+    onError: (error) => {
+      clearLocalPreview();
+      setImageFileName("");
       setUploadError(
         getAdminCategoryMessage(
           error,
           isId ? "Gagal mengunggah gambar." : "Failed to upload image."
         )
-      ),
+      );
+    },
   });
 
   const updateMutation = useMutation({
@@ -171,10 +187,25 @@ export default function AdminCategoryEditPage() {
     navigate("/admin/catalog/categories");
   };
 
+  const handleRemoveImage = () => {
+    clearLocalPreview();
+    setImageFileName("");
+    setUploadError("");
+    setForm((prev) => ({ ...prev, icon: "" }));
+  };
+
   const handleFileChange = (event) => {
     const file = event.target.files?.[0];
-    setImageFileName(file?.name || "");
     if (!file) return;
+    const validationError = validateAdminCategoryImageFile(file, isId);
+    if (validationError) {
+      clearLocalPreview();
+      setImageFileName("");
+      setUploadError(validationError);
+      return;
+    }
+    setUploadError("");
+    setImageFileName(file.name || "");
     setLocalPreviewUrl((prev) => {
       if (text(prev).startsWith("blob:")) URL.revokeObjectURL(prev);
       return URL.createObjectURL(file);
@@ -344,6 +375,7 @@ export default function AdminCategoryEditPage() {
               uploadPending={uploadMutation.isPending}
               uploadError={uploadError}
               onFileChange={handleFileChange}
+              onRemoveImage={handleRemoveImage}
               onCancel={handleCancel}
               onSubmit={handleSubmit}
               isSubmitting={isSubmitting}

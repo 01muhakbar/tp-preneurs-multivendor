@@ -8,7 +8,9 @@ export function useStoreCategories(options?: { parentsOnly?: boolean }) {
   const query = useQuery({
     queryKey: [...STORE_CATEGORIES_QUERY_KEY, parentsOnly ? "parents-only" : "all"],
     queryFn: () => fetchStoreCategories({ parentsOnly }),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 15 * 1000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 
   return {

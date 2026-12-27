@@ -26,6 +26,13 @@ export const fetchStoreCategories = async (params?: { parentsOnly?: boolean; sor
   return normalizeStorefrontCategoriesResponse(data);
 };
 
+export const fetchStoreTopStores = async (params?: { limit?: number }) => {
+  const { data } = await api.get<{ success?: boolean; data?: any[] }>("/store/top-stores", {
+    params: params?.limit ? { limit: params.limit } : undefined,
+  });
+  return Array.isArray(data?.data) ? data.data : [];
+};
+
 export const fetchStoreProducts = async (params?: {
   search?: string;
   q?: string;

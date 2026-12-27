@@ -1773,10 +1773,10 @@ const normalizeMainSliderImageFocus = (value, fallback = "right") => {
 
 const normalizeMainSliderAutoplayDelaySeconds = (value, fallback = 5) => {
   const parsed = Number.parseInt(String(value ?? ""), 10);
-  if (parsed === 5 || parsed === 10 || parsed === 15) {
+  if ([3, 5, 8, 10, 15].includes(parsed)) {
     return parsed;
   }
-  return fallback === 10 || fallback === 15 ? fallback : 5;
+  return [3, 5, 8, 10, 15].includes(fallback) ? fallback : 5;
 };
 
 const getMainSliderImageFocusClass = (value) => {
@@ -1794,6 +1794,7 @@ const toPositiveInt = (value, fallback) => {
 };
 
 const normalizeCouponCodes = (value, fallback = []) => {
+  if (value === undefined || value === null) return [...fallback];
   const rawItems = Array.isArray(value)
     ? value
     : typeof value === "string"
@@ -1802,22 +1803,23 @@ const normalizeCouponCodes = (value, fallback = []) => {
   const normalized = rawItems
     .map((item) => String(item ?? "").trim().toUpperCase())
     .filter(Boolean);
-  if (normalized.length === 0) return [...fallback];
   return [...new Set(normalized)];
 };
 
 const normalizeFooterLinks = (value, fallback = []) => {
-  const rawItems = Array.isArray(value) ? value : [];
-  return fallback.map((fallbackItem, index) => {
-    const sourceItem =
-      index < rawItems.length && isPlainObject(rawItems[index])
-        ? rawItems[index]
-        : {};
-    return {
-      label: toText(sourceItem.label, fallbackItem.label),
-      href: toText(sourceItem.href, fallbackItem.href),
-    };
-  });
+  if (!Array.isArray(value)) {
+    return fallback.map((item) => ({ ...item }));
+  }
+  return value
+    .slice(0, 12)
+    .map((item) => {
+      const sourceItem = isPlainObject(item) ? item : {};
+      return {
+        label: toText(sourceItem.label, ""),
+        href: toText(sourceItem.href, ""),
+      };
+    })
+    .filter((item) => Boolean(item.label || item.href));
 };
 
 const normalizeRightBoxDescriptions = (value, fallback = [], legacySource = {}) => {
@@ -3456,26 +3458,34 @@ const normalizeCustomizationPayload = (raw, targetLang = "en") => {
             footerSocialLinksSource.enabled,
             defaultsHome.footer.socialLinks.enabled
           ),
-          facebook: toText(
-            footerSocialLinksSource.facebook,
-            defaultsHome.footer.socialLinks.facebook
-          ),
-          twitter: toText(
-            footerSocialLinksSource.twitter,
-            defaultsHome.footer.socialLinks.twitter
-          ),
-          pinterest: toText(
-            footerSocialLinksSource.pinterest,
-            defaultsHome.footer.socialLinks.pinterest
-          ),
-          linkedin: toText(
-            footerSocialLinksSource.linkedin,
-            defaultsHome.footer.socialLinks.linkedin
-          ),
-          whatsapp: toText(
-            footerSocialLinksSource.whatsapp,
-            defaultsHome.footer.socialLinks.whatsapp
-          ),
+          facebook:
+            "facebook" in footerSocialLinksSource
+              ? String(footerSocialLinksSource.facebook ?? "").trim()
+              : defaultsHome.footer.socialLinks.facebook,
+          twitter:
+            "twitter" in footerSocialLinksSource
+              ? String(footerSocialLinksSource.twitter ?? "").trim()
+              : defaultsHome.footer.socialLinks.twitter,
+          instagram:
+            "instagram" in footerSocialLinksSource
+              ? String(footerSocialLinksSource.instagram ?? "").trim()
+              : defaultsHome.footer.socialLinks.instagram || "",
+          youtube:
+            "youtube" in footerSocialLinksSource
+              ? String(footerSocialLinksSource.youtube ?? "").trim()
+              : defaultsHome.footer.socialLinks.youtube || "",
+          pinterest:
+            "pinterest" in footerSocialLinksSource
+              ? String(footerSocialLinksSource.pinterest ?? "").trim()
+              : defaultsHome.footer.socialLinks.pinterest || "",
+          linkedin:
+            "linkedin" in footerSocialLinksSource
+              ? String(footerSocialLinksSource.linkedin ?? "").trim()
+              : defaultsHome.footer.socialLinks.linkedin || "",
+          whatsapp:
+            "whatsapp" in footerSocialLinksSource
+              ? String(footerSocialLinksSource.whatsapp ?? "").trim()
+              : defaultsHome.footer.socialLinks.whatsapp,
         },
         paymentMethod: {
           ...defaultsHome.footer.paymentMethod,
@@ -4460,6 +4470,13 @@ export default function StoreCustomizationPage() {
       await queryClient.invalidateQueries({
         queryKey: ["admin", "seo", "diagnostics"],
       });
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.removeItem("tp_home_customization_home_page_id");
+          window.localStorage.removeItem("tp_home_customization_home_page_en");
+          window.localStorage.removeItem(`tp_home_customization_home_page_${String(lang || "en").toLowerCase()}`);
+        } catch {}
+      }
     },
     onError: (error, _variables, context) => {
       const serverMessage =
@@ -4669,6 +4686,8 @@ export default function StoreCustomizationPage() {
           buttonName: toText(homeState.quickDelivery.buttonName),
           buttonLink: toText(homeState.quickDelivery.buttonLink),
           imageDataUrl: toText(homeState.quickDelivery.imageDataUrl),
+          displayOn: toText(homeState.quickDelivery.displayOn, "Desktop & Mobile"),
+          status: toText(homeState.quickDelivery.status, "ready"),
         },
         latestDiscountedProducts: {
           ...currentCustomization.home?.latestDiscountedProducts,
@@ -4760,11 +4779,13 @@ export default function StoreCustomizationPage() {
           socialLinks: {
             ...currentCustomization.home?.footer?.socialLinks,
             enabled: Boolean(homeState.footer.socialLinks.enabled),
-            facebook: toText(homeState.footer.socialLinks.facebook),
-            twitter: toText(homeState.footer.socialLinks.twitter),
-            pinterest: toText(homeState.footer.socialLinks.pinterest),
-            linkedin: toText(homeState.footer.socialLinks.linkedin),
-            whatsapp: toText(homeState.footer.socialLinks.whatsapp),
+            facebook: String(homeState.footer.socialLinks.facebook ?? "").trim(),
+            twitter: String(homeState.footer.socialLinks.twitter ?? "").trim(),
+            instagram: String(homeState.footer.socialLinks.instagram ?? "").trim(),
+            youtube: String(homeState.footer.socialLinks.youtube ?? "").trim(),
+            pinterest: String(homeState.footer.socialLinks.pinterest ?? "").trim(),
+            linkedin: String(homeState.footer.socialLinks.linkedin ?? "").trim(),
+            whatsapp: String(homeState.footer.socialLinks.whatsapp ?? "").trim(),
           },
           paymentMethod: {
             ...currentCustomization.home?.footer?.paymentMethod,
@@ -4775,6 +4796,15 @@ export default function StoreCustomizationPage() {
             ...currentCustomization.home?.footer?.bottomContact,
             enabled: Boolean(homeState.footer.bottomContact.enabled),
             contactNumber: toText(homeState.footer.bottomContact.contactNumber),
+          },
+          newsletter: {
+            ...currentCustomization.home?.footer?.newsletter,
+            enabled: homeState.footer?.newsletter?.enabled !== false,
+            title: toText(homeState.footer?.newsletter?.title),
+            subtitle: toText(homeState.footer?.newsletter?.subtitle),
+            productStatTitle: toText(homeState.footer?.newsletter?.productStatTitle),
+            productStatSubtitle: toText(homeState.footer?.newsletter?.productStatSubtitle),
+            buttonText: toText(homeState.footer?.newsletter?.buttonText),
           },
         },
       },

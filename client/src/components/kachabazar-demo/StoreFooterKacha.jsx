@@ -167,9 +167,16 @@ const normalizeFooterLinks = (rawLinks, fallbackLinks, isIndo) => {
       let label = toText(sourceItem.label, fallbackItem.label);
       let href = toText(sourceItem.href, fallbackItem.href);
 
-      // Clean dead '#' links and duplicate dashboard links
+      // Replace dead '#' links cleanly; map legacy Careers/Latest News '#' placeholders to real routes
       if (href === "#") {
-        href = fallbackItem.href !== "#" ? fallbackItem.href : "/shop";
+        if (/^(careers|karir|latest news|berita terbaru)$/i.test(label) && fallbackItem.href && fallbackItem.href !== "#") {
+          label = fallbackItem.label;
+          href = fallbackItem.href;
+        } else if (fallbackItem.href && fallbackItem.href !== "#") {
+          href = fallbackItem.href;
+        } else {
+          return null;
+        }
       }
       if (index === 2 && (href === "/user/dashboard" || href === "/user/overview") && fallbackItem.href === "/wishlist") {
         href = "/wishlist";
@@ -186,7 +193,7 @@ const normalizeFooterLinks = (rawLinks, fallbackLinks, isIndo) => {
         href,
       };
     })
-    .filter((item) => item.label && item.href && item.href !== "#");
+    .filter((item) => item && item.label && item.href && item.href !== "#");
 };
 
 const normalizeFooterConfig = (rawFooter, isIndo) => {
@@ -330,12 +337,23 @@ export default function StoreFooterKacha({
 
   const paymentMethodSrc = resolveAssetUrl(footer.paymentMethod.imageDataUrl);
   const socialItems = SOCIAL_LINKS.filter(({ key }) => footer.socialLinks[key]);
+  const showBlock1 = footer.block1.enabled && footer.block1.links.length > 0;
+  const showBlock2 = footer.block2.enabled && footer.block2.links.length > 0;
+  const showBlock3 = footer.block3.enabled && footer.block3.links.length > 0;
+  const footerGridClass =
+    showBlock1 && showBlock2 && showBlock3
+      ? "xl:grid-cols-[1.3fr_0.7fr_0.75fr_0.75fr_1.2fr]"
+      : "xl:grid-cols-[1.35fr_0.75fr_0.8fr_1.3fr]";
+  const cleanedPhoneDigits = String(footer.block4.phone || "").replace(/[^0-9]/g, "");
+  const phoneWaHref = cleanedPhoneDigits
+    ? `https://wa.me/${cleanedPhoneDigits.startsWith("0") ? `62${cleanedPhoneDigits.slice(1)}` : cleanedPhoneDigits}`
+    : "https://wa.me/628218866824";
 
   return (
     <footer className="bg-transparent">
       <div className="mx-auto w-full max-w-7xl px-4 pb-6 pt-0 sm:px-5 lg:px-6">
         <div className="overflow-hidden rounded-[28px] border border-[#034c85]/10 bg-white shadow-[0_18px_42px_rgba(3,76,133,0.07)] dark:border-slate-800 dark:bg-slate-900">
-        <div className="grid gap-10 border-b border-[#034c85]/10 px-6 py-8 dark:border-slate-800 md:grid-cols-2 xl:grid-cols-[1.35fr_0.75fr_0.8fr_1.3fr] xl:px-10">
+        <div className={`grid gap-8 border-b border-[#034c85]/10 px-6 py-8 dark:border-slate-800 md:grid-cols-2 ${footerGridClass} xl:px-10`}>
           {footer.block4.enabled ? (
             <section className="space-y-4">
               {footerLogoSrc ? (
@@ -377,7 +395,7 @@ export default function StoreFooterKacha({
                   <p className="flex items-center gap-2.5">
                     <Phone className="h-4.5 w-4.5 shrink-0 text-[#034c85] dark:text-sky-400" />
                     <a
-                      href="https://wa.me/628218866824"
+                      href={phoneWaHref}
                       target="_blank"
                       rel="noreferrer"
                       className="transition hover:text-[#fe6f05]"
@@ -401,10 +419,13 @@ export default function StoreFooterKacha({
             </section>
           ) : null}
 
-          {footer.block1.enabled ? (
+          {showBlock1 ? (
             <FooterLinkBlock title={footer.block1.title} links={footer.block1.links} />
           ) : null}
-          {footer.block3.enabled ? (
+          {showBlock2 ? (
+            <FooterLinkBlock title={footer.block2.title} links={footer.block2.links} />
+          ) : null}
+          {showBlock3 ? (
             <FooterLinkBlock title={footer.block3.title} links={footer.block3.links} />
           ) : null}
 
