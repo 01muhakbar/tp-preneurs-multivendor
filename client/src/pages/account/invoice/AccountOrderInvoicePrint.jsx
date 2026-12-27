@@ -127,7 +127,6 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus, includePrices 
       <header className="tp-invoice-header">
         <div className="tp-invoice-header__brand">
           <InvoiceBrandLogo brand={brand} />
-          <p className="tp-invoice-tagline">{labels.brandTagline}</p>
           <p className="tp-invoice-merchant-line">
             <span>{labels.merchant}:</span> <strong>{primaryStoreName}</strong>
           </p>

@@ -88,6 +88,7 @@ export function useSeller2026SuborderDetail(
 
   return {
     data,
+    rawDetail: detailQuery.data ?? null,
     isLoading: detailQuery.isLoading,
     isError: detailQuery.isError,
     error: detailQuery.error,

@@ -152,7 +152,8 @@ export default function Seller2026LiveSuborderDetailPage() {
 
   const sellerInvoiceData = useMemo(() => {
     if (!orderDetail2026 || !detailQuery.data) return null;
-    const rawDetail = detailQuery.data;
+    const rawDetail =
+      detailQuery.rawDetail?.data ?? detailQuery.rawDetail ?? detailQuery.data;
     const sub = rawDetail.suborder || rawDetail;
     const parent = rawDetail.order || {};
     const storeName =
@@ -315,7 +316,7 @@ export default function Seller2026LiveSuborderDetailPage() {
       isIndo,
       brandLogoUrl: headerLogo,
     });
-  }, [orderDetail2026, detailQuery.data, sellerContext?.store?.name, branding, isIndo]);
+  }, [orderDetail2026, detailQuery.data, detailQuery.rawDetail, sellerContext?.store?.name, branding, isIndo]);
 
   const handleBack = () => {
     navigate(workspaceRoutes.orders());

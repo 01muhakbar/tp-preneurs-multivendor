@@ -177,46 +177,41 @@ export async function downloadAccountOrderInvoicePdf(
       doc.text("PRENEURS", wordX + tpWidth + 1.2, y + 5.2);
       brandBottomY = y - 2 + emblemH;
     } else {
-      const maxLogoW = 48;
-      const maxLogoH = 11.5;
+      const maxLogoW = 60;
+      const maxLogoH = 15;
       let drawH = maxLogoH;
       let drawW = drawH * ratio;
       if (drawW > maxLogoW) {
         drawW = maxLogoW;
         drawH = drawW / ratio;
       }
-      doc.addImage(logoAsset.dataUrl, "PNG", marginX, y - 2, drawW, drawH);
-      brandBottomY = y - 2 + drawH;
+      doc.addImage(logoAsset.dataUrl, "PNG", marginX, y - 2.5, drawW, drawH);
+      brandBottomY = y - 2.5 + drawH;
     }
   } else {
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(19);
+    doc.setFontSize(22);
     doc.setTextColor(...COLORS.navy);
-    doc.text("TP", marginX, y + 4);
+    doc.text("TP", marginX, y + 5.5);
     const tpWidth = doc.getTextWidth("TP");
     doc.setTextColor(...COLORS.orange);
-    doc.text("PRENEURS", marginX + tpWidth + 1.2, y + 4);
-    brandBottomY = y + 5;
+    doc.text("PRENEURS", marginX + tpWidth + 1.2, y + 5.5);
+    brandBottomY = y + 7;
   }
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.5);
-  doc.setTextColor(...COLORS.muted);
-  doc.text(labels.brandTagline, marginX, brandBottomY + 4.5);
-
-  // Merchant identity line + store city/phone under brand
+  // Merchant identity line + store city/phone directly under resized brand logo
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
   doc.setTextColor(...COLORS.ink);
-  doc.text(`${labels.merchant}: ${invoiceData.primaryStoreName}`, marginX, brandBottomY + 10.5);
-  let leftHeaderBottomY = brandBottomY + 13;
+  doc.text(`${labels.merchant}: ${invoiceData.primaryStoreName}`, marginX, brandBottomY + 6);
+  let leftHeaderBottomY = brandBottomY + 9;
   const merchantMetaLine = [merchant?.location, merchant?.phone].filter(Boolean).join(" | ");
   if (merchantMetaLine) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...COLORS.muted);
-    doc.text(merchantMetaLine, marginX, brandBottomY + 15);
-    leftHeaderBottomY = brandBottomY + 17.5;
+    doc.text(merchantMetaLine, marginX, brandBottomY + 10.5);
+    leftHeaderBottomY = brandBottomY + 13;
   }
 
   // Right Column: Document Title + Invoice No + Semantic Status Badge + Dates
