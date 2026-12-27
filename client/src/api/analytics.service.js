@@ -65,19 +65,21 @@ export async function getSummary(_days = 7) {
 export async function getWeeklySales(days = 7) {
   const { data } = await api.get("/admin/stats/weekly", { params: { days } });
   const rows = Array.isArray(data?.data) ? data.data : [];
-  const rowByDate = new Map(
-    rows.map((item) => [
-      item.day || item.date,
-      {
+  // Prefer the WITA-aligned ordered series returned directly by the backend so browser timezone differences never drop today's sales
+  if (rows.length > 0) {
+    return {
+      data: rows.map((item) => ({
+        date: String(item.day || item.date || ""),
         sales: Number(item.sales || 0),
         orders: Number(item.orders || 0),
-      },
-    ])
-  );
-  const normalized = getLastDates(days).map((date) => {
-    const match = rowByDate.get(date) || { sales: 0, orders: 0 };
-    return { date, sales: match.sales, orders: match.orders };
-  });
+      })),
+    };
+  }
+  const normalized = getLastDates(days).map((date) => ({
+    date,
+    sales: 0,
+    orders: 0,
+  }));
   return {
     data: normalized,
   };

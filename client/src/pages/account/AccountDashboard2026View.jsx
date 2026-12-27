@@ -42,6 +42,24 @@ const formatDateTime = (value, isId = false) => {
 const getPublicOrderRef = (order) =>
   resolvePublicOrderReference(order?.invoiceNo, order?.ref, order?.invoice, order?.orderRef);
 
+const formatPaymentMethodLabel = (rawMethod, isId = false) => {
+  const raw = String(rawMethod || "").trim();
+  if (!raw) return "–";
+  const upper = raw.toUpperCase();
+  if (upper.includes("IPAYMU")) return "iPaymu";
+  if (upper.includes("DUITKU")) return "Duitku";
+  if (upper.includes("DIRECT_PAY") || upper.includes("DIRECT PAY")) {
+    return isId ? "Direct Pay" : "Direct Pay";
+  }
+  if (upper.includes("QRIS")) return "QRIS";
+  if (upper.includes("STRIPE")) return "Stripe";
+  if (upper === "COD") return "COD";
+  if (upper.includes("BANK") || upper.includes("TRANSFER")) {
+    return isId ? "Transfer Bank" : "Bank Transfer";
+  }
+  return raw.split("(")[0].replace(/_/g, " ").trim() || "–";
+};
+
 const getOrderTone = (status) => {
   const value = `${status?.bucket || ""} ${status?.label || ""} ${status?.code || ""}`.toLowerCase();
   if (/fail|reject|cancel|expire/.test(value)) return "danger";
@@ -118,6 +136,7 @@ const DASHBOARD_I18N = {
     appStatusActive: "Active",
     appStatusReady: "Ready",
     appStatusCancelled: "Cancelled",
+    appStatusRejected: "Rejected",
     appStatusRevision: "Revision Needed",
     appStatusUnderReview: "Under Review",
     appStatusDraft: "Draft",
@@ -125,8 +144,10 @@ const DASHBOARD_I18N = {
     appStatusPublic: "Public",
 
     descCancelled: "This application was cancelled.",
+    descRejected: "This application was rejected. Review feedback or start a new application.",
     descReady: "Your seller access is ready. Open workspace to manage your store.",
     descDefault: "Complete the required details before you submit.",
+    openingWorkspace: "Opening Workspace...",
   },
   id: {
     overviewTag: "RINGKASAN AKUN",
@@ -193,6 +214,7 @@ const DASHBOARD_I18N = {
     appStatusActive: "Aktif",
     appStatusReady: "Siap",
     appStatusCancelled: "Dibatalkan",
+    appStatusRejected: "Ditolak",
     appStatusRevision: "Perlu Revisi",
     appStatusUnderReview: "Sedang Ditinjau",
     appStatusDraft: "Draf",
@@ -200,8 +222,10 @@ const DASHBOARD_I18N = {
     appStatusPublic: "Publik",
 
     descCancelled: "Pendaftaran toko ini telah dibatalkan.",
+    descRejected: "Pendaftaran toko sebelumnya ditolak. Lihat catatan atau ajukan pendaftaran baru.",
     descReady: "Akses penjual Anda telah siap. Buka workspace untuk mengelola toko.",
     descDefault: "Lengkapi informasi yang diperlukan sebelum mengirimkan.",
+    openingWorkspace: "Membuka Workspace...",
   },
 };
 
@@ -228,6 +252,7 @@ const localizeAppStatusLabel = (label, isId) => {
   if (/active/.test(lower)) return dict.appStatusActive;
   if (/ready/.test(lower)) return dict.appStatusReady;
   if (/cancel/.test(lower)) return dict.appStatusCancelled;
+  if (/reject/.test(lower)) return dict.appStatusRejected;
   if (/revision/.test(lower)) return dict.appStatusRevision;
   if (/review|submitted/.test(lower)) return dict.appStatusUnderReview;
   if (/draft/.test(lower)) return dict.appStatusDraft;
@@ -249,16 +274,16 @@ function DashboardSkeleton({ rows = 1 }) {
   );
 }
 
-function StatCard({ label, value, hint, Icon, tone, loading }) {
+function StatCard({ label, value, hint, Icon, tone, loading, to = "/user/my-orders" }) {
   return (
-    <article className="tp-dashboard-stat">
+    <Link to={to} className="tp-dashboard-stat" style={{ textDecoration: "none", color: "inherit" }}>
       <span className={`tp-dashboard-icon tp-dashboard-icon--${tone}`}><Icon aria-hidden="true" /></span>
       <div className="tp-dashboard-stat__info">
         <p className="tp-dashboard-stat__label">{label}</p>
         <strong className="tp-dashboard-stat__val">{loading ? "–" : asNumber(value)}</strong>
         <span className="tp-dashboard-stat__hint">{hint}</span>
       </div>
-    </article>
+    </Link>
   );
 }
 
@@ -268,6 +293,7 @@ function resolveStoreActions(onboarding, isId) {
     return {
       primary: dict.openWorkspace,
       primaryHref: onboarding.workspaceHref,
+      isWorkspaceAction: true,
       secondary: dict.viewApplication,
       hasSecondary: true,
     };
@@ -276,7 +302,8 @@ function resolveStoreActions(onboarding, isId) {
   if (!onboarding?.hasApplication) {
     return {
       primary: dict.startApplication,
-      primaryHref: "/user/store-application",
+      primaryHref: "/seller/store-application",
+      isWorkspaceAction: false,
       secondary: null,
       hasSecondary: false,
     };
@@ -284,7 +311,8 @@ function resolveStoreActions(onboarding, isId) {
   if (status === "revision_requested") {
     return {
       primary: onboarding?.workflow?.canResubmit ? dict.reviewResubmit : dict.continueApplication,
-      primaryHref: "/user/store-application",
+      primaryHref: "/seller/store-application",
+      isWorkspaceAction: false,
       secondary: null,
       hasSecondary: false,
     };
@@ -292,20 +320,28 @@ function resolveStoreActions(onboarding, isId) {
   if (status === "draft") {
     return {
       primary: dict.continueApplication,
-      primaryHref: "/user/store-application",
+      primaryHref: "/seller/store-application",
+      isWorkspaceAction: false,
       secondary: null,
       hasSecondary: false,
     };
   }
   return {
     primary: dict.viewApplication,
-    primaryHref: "/user/store-application",
+    primaryHref: "/seller/store-application",
+    isWorkspaceAction: false,
     secondary: null,
     hasSecondary: false,
   };
 }
 
-function StoreApplicationCard({ onboarding = {}, loading, isId }) {
+function StoreApplicationCard({
+  onboarding = {},
+  loading,
+  isId,
+  onOpenWorkspace,
+  isOpeningWorkspace = false,
+}) {
   const dict = isId ? DASHBOARD_I18N.id : DASHBOARD_I18N.en;
   if (loading) return <article className="tp-store-card"><DashboardSkeleton rows={5} /></article>;
 
@@ -316,8 +352,11 @@ function StoreApplicationCard({ onboarding = {}, loading, isId }) {
 
   // Localize description if known standard text
   let description = onboarding.description;
-  if (String(onboarding.status).toLowerCase() === "cancelled") {
+  const statusLower = String(onboarding.status || "").toLowerCase();
+  if (statusLower === "cancelled") {
     description = dict.descCancelled;
+  } else if (statusLower === "rejected" && !description) {
+    description = dict.descRejected;
   } else if (onboarding.workspaceHref) {
     description = dict.descReady;
   } else if (!description || description.includes("Complete your store details") || description.includes("Complete the required details")) {
@@ -365,11 +404,23 @@ function StoreApplicationCard({ onboarding = {}, loading, isId }) {
         </div>
 
         <div className="tp-store-card__actions">
-          <Link className="tp-dashboard-button tp-dashboard-button--primary" to={actions.primaryHref}>
-            {actions.primary}<ArrowRight aria-hidden="true" />
-          </Link>
+          {actions.isWorkspaceAction && onOpenWorkspace ? (
+            <button
+              type="button"
+              className="tp-dashboard-button tp-dashboard-button--primary"
+              onClick={onOpenWorkspace}
+              disabled={isOpeningWorkspace}
+            >
+              {isOpeningWorkspace ? dict.openingWorkspace : actions.primary}
+              <ArrowRight aria-hidden="true" />
+            </button>
+          ) : (
+            <Link className="tp-dashboard-button tp-dashboard-button--primary" to={actions.primaryHref}>
+              {actions.primary}<ArrowRight aria-hidden="true" />
+            </Link>
+          )}
           {actions.hasSecondary && (
-            <Link className="tp-dashboard-button tp-dashboard-button--secondary" to="/user/store-application">
+            <Link className="tp-dashboard-button tp-dashboard-button--secondary" to="/seller/store-application">
               {actions.secondary}
             </Link>
           )}
@@ -472,7 +523,9 @@ function RecentOrders({ orders = [], loading, isId, title }) {
                   <tr key={orderId || reference}>
                     <td data-label={dict.tableOrderId} className="tp-order-ref-cell">{reference}</td>
                     <td data-label={dict.tableDateTime} className="tp-order-date-cell">{formatDateTime(getOrderDateValue(order), isId)}</td>
-                    <td data-label={dict.tableMethod} className="tp-order-method-cell">{order.paymentMethod || order.method || "–"}</td>
+                    <td data-label={dict.tableMethod} className="tp-order-method-cell">
+                      {formatPaymentMethodLabel(order.paymentMethod || order.method, isId)}
+                    </td>
                     <td data-label={dict.tableTotal} className="tp-order-total-cell">{money(total)}</td>
                     <td data-label={dict.tableStatus} className="tp-order-status-cell">
                       <StatusPill label={statusLabel} tone={getOrderTone(truthStatus)} />
@@ -503,6 +556,8 @@ export default function AccountDashboard2026View({
   stats = {},
   recentOrders = [],
   onboarding = {},
+  onOpenWorkspace,
+  isOpeningWorkspace = false,
   notificationCount = 0,
   invitationCount = 0,
   addressCount = 0,
@@ -668,7 +723,13 @@ export default function AccountDashboard2026View({
 
       {/* Middle Section: Store Application & Quick Actions */}
       <section className="tp-account-dashboard-2026__middle">
-        <StoreApplicationCard onboarding={onboarding} loading={isOnboardingLoading} isId={isId} />
+        <StoreApplicationCard
+          onboarding={onboarding}
+          loading={isOnboardingLoading}
+          isId={isId}
+          onOpenWorkspace={onOpenWorkspace}
+          isOpeningWorkspace={isOpeningWorkspace}
+        />
         <div className="tp-account-dashboard-2026__quick" aria-label="Quick account links">
           {quickLinks.map(([label, value, href, Icon, tone]) => (
             <QuickAction

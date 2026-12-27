@@ -282,8 +282,9 @@ export default function AdminDashboard2026View({
       key: "allTimeSales",
       label: t("dashboard.All-Time Sales"),
       value: formatMoney(overviewData.allTimeRevenue),
-      trend: calculateTrend(overviewData.monthRevenue, overviewData.lastMonthRevenue),
-      trendLabel: t("dashboard.monthly trend"),
+      subHelper: `${formatCount(overviewData.validOrders || 0, numberLocale)} ${
+        isId ? "pesanan lunas" : "paid orders"
+      }`,
       sparkPath: salesSparkPath,
       icon: TrendingUp,
       tone: "navy",
@@ -296,6 +297,7 @@ export default function AdminDashboard2026View({
       value: overviewData.statuses.total || 0,
       icon: ShoppingBag,
       tone: "blue",
+      to: "/admin/orders",
     },
     {
       label: t("dashboard.Processing"),
@@ -304,18 +306,21 @@ export default function AdminDashboard2026View({
         Number(overviewData.statuses.paid || 0),
       icon: RotateCw,
       tone: "orange",
+      to: "/admin/orders",
     },
     {
       label: t("dashboard.Delivered"),
       value: overviewData.statuses.delivered || 0,
       icon: PackageCheck,
       tone: "green",
+      to: "/admin/orders",
     },
     {
       label: t("dashboard.Active Stores"),
       value: overviewData.activeStores || 0,
       icon: Store,
       tone: "purple",
+      to: "/admin/store/applications",
     },
   ];
 
@@ -480,18 +485,24 @@ export default function AdminDashboard2026View({
       </section>
 
       <section className="tp-admin-status-strip" aria-label="Order status summary">
-        {statuses.map(({ label, value, icon: Icon, tone }) => (
-          <article key={label}>
-            <div className={`tp-admin-icon tp-admin-tone-${tone}`}>
-              <Icon aria-hidden="true" />
-            </div>
-            <div>
-              <span>{label}</span>
-              <strong>
-                {overviewState.isPending ? "—" : formatCount(value, numberLocale)}
-              </strong>
-            </div>
-          </article>
+        {statuses.map(({ label, value, icon: Icon, tone, to }) => (
+          <Link
+            key={label}
+            to={to}
+            style={{ textDecoration: "none", color: "inherit", display: "contents" }}
+          >
+            <article style={{ cursor: "pointer" }}>
+              <div className={`tp-admin-icon tp-admin-tone-${tone}`}>
+                <Icon aria-hidden="true" />
+              </div>
+              <div>
+                <span>{label}</span>
+                <strong>
+                  {overviewState.isPending ? "—" : formatCount(value, numberLocale)}
+                </strong>
+              </div>
+            </article>
+          </Link>
         ))}
       </section>
 
@@ -624,29 +635,52 @@ export default function AdminDashboard2026View({
                 </div>
               </div>
               <ol className="tp-admin-ranking">
-                {bestSellers.map((item, index) => (
-                  <li key={item.id}>
-                    <i
-                      style={{
-                        background: `${PIE_COLORS[index % PIE_COLORS.length]}1c`,
-                        color: PIE_COLORS[index % PIE_COLORS.length],
-                      }}
-                    >
-                      {index + 1}
-                    </i>
-                    <span title={item.name}>{item.name}</span>
-                    <strong>
-                      {item.revenue
-                        ? formatMoney(item.revenue)
-                        : `${formatCount(item.quantity, numberLocale)} ${t("dashboard.sold")}`}
-                    </strong>
-                    <em>
-                      {productTotal
-                        ? `${(((item.revenue || item.quantity) / productTotal) * 100).toFixed(1)}%`
-                        : "0%"}
-                    </em>
-                  </li>
-                ))}
+                {bestSellers.map((item, index) => {
+                  const numericProductId = Number(item.id);
+                  const productLink =
+                    Number.isInteger(numericProductId) && numericProductId > 0
+                      ? `/admin/catalog/products/${numericProductId}`
+                      : null;
+                  return (
+                    <li key={item.id}>
+                      <i
+                        style={{
+                          background: `${PIE_COLORS[index % PIE_COLORS.length]}1c`,
+                          color: PIE_COLORS[index % PIE_COLORS.length],
+                        }}
+                      >
+                        {index + 1}
+                      </i>
+                      {productLink ? (
+                        <Link
+                          to={productLink}
+                          title={item.name}
+                          style={{
+                            color: "inherit",
+                            textDecoration: "none",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {item.name}
+                        </Link>
+                      ) : (
+                        <span title={item.name}>{item.name}</span>
+                      )}
+                      <strong>
+                        {item.revenue
+                          ? formatMoney(item.revenue)
+                          : `${formatCount(item.quantity, numberLocale)} ${t("dashboard.sold")}`}
+                      </strong>
+                      <em>
+                        {productTotal
+                          ? `${(((item.revenue || item.quantity) / productTotal) * 100).toFixed(1)}%`
+                          : "0%"}
+                      </em>
+                    </li>
+                  );
+                })}
               </ol>
             </div>
           </CardState>
@@ -776,11 +810,11 @@ export default function AdminDashboard2026View({
                   t("dashboard.Sales are flat across the selected period.")
                 ) : (
                   <>
-                    {t("dashboard.Sales are")}
+                    {t("dashboard.Sales are")}{" "}
                     <strong>
                       {insight > 0 ? t("dashboard.up") : t("dashboard.down")}{" "}
                       {formatPercent(insight)}
-                    </strong>
+                    </strong>{" "}
                     {t("dashboard.across the selected period.")}
                   </>
                 )}

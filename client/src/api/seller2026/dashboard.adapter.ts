@@ -46,6 +46,30 @@ const lastSevenDays = () => {
   });
 };
 
+const normalizeSeries7 = (raw: unknown): number[] => {
+  if (!Array.isArray(raw) || raw.length === 0) return [0, 0, 0, 0, 0, 0, 0];
+  const padded = raw.slice(-7).map((entry) => asNumber(entry, 0));
+  while (padded.length < 7) padded.unshift(0);
+  return padded;
+};
+
+const formatPaymentProviderLabel = (value: unknown) => {
+  const code = asText(value).toUpperCase();
+  if (!code || code === "NOT CONFIGURED") return "Not configured";
+  if (code === "MANUAL_QRIS") return "Manual QRIS";
+  if (code === "IPAYMU") return "iPaymu";
+  if (code === "DUITKU") return "Duitku";
+  return code.replace(/_/g, " ");
+};
+
+const formatPaymentTypeLabel = (value: unknown) => {
+  const code = asText(value).toUpperCase();
+  if (!code || code === "NOT CONFIGURED") return "Not configured";
+  if (code === "QRIS_STATIC") return "QRIS Static";
+  if (code === "QRIS_DYNAMIC") return "QRIS Dynamic";
+  return code.replace(/_/g, " ");
+};
+
 export function adaptSeller2026DashboardFromSummaries({
   sellerContext,
   financeSummary,
@@ -138,7 +162,12 @@ export function adaptSeller2026DashboardFromSummaries({
   const totalChecklist = readinessItems.reduce((sum, item) => sum + item.total, 0);
   const paidRevenue = asNumber(revenue.paidGrossAmount);
   const totalOrders = asNumber(orders.totalOrders);
-  const conversion = 0;
+  const paidOrders = asNumber(orders.paidOrders);
+  const revenueSeries7d = normalizeSeries7(revenue.revenueSeries);
+  const orderSeries7d = normalizeSeries7(orders.orderSeries);
+  const revenue7dTotal = revenueSeries7d.reduce((sum, val) => sum + val, 0);
+  const orders7dTotal = orderSeries7d.reduce((sum, val) => sum + val, 0);
+  const paidRate = totalOrders > 0 ? Math.round((paidOrders / totalOrders) * 100) : 0;
   const attributedOrders = asNumber(attribution.attributedSuborders);
   const discountedOrders = asNumber(attribution.coverage?.discountedSuborders);
 
@@ -150,18 +179,24 @@ export function adaptSeller2026DashboardFromSummaries({
       status: asText(storeSource.status, "ACTIVE"),
       role: asText(access.roleCode, "SELLER"),
       accessMode: asText(access.accessMode, "MEMBER"),
+      profileReady: profileProgress.percent === 100,
       shippingReady: Boolean(storeSource.isShippingReady || shippingItem?.isComplete),
       paymentReady: Boolean(payment.isReady),
     },
     metrics: {
-      revenue7d: paidRevenue,
-      revenue7dLabel: formatSeller2026Currency(paidRevenue),
-      orders7d: totalOrders,
-      orders7dLabel: formatNumber(totalOrders),
+      revenueTotal: paidRevenue,
+      revenueTotalLabel: formatSeller2026Currency(paidRevenue),
+      revenue7d: revenue7dTotal,
+      revenue7dLabel: formatSeller2026Currency(revenue7dTotal),
+      ordersTotal: totalOrders,
+      ordersTotalLabel: formatNumber(totalOrders),
+      orders7d: orders7dTotal,
+      orders7dLabel: formatNumber(orders7dTotal),
+      paidOrders,
       products: productCount,
       productsLabel: formatNumber(productCount),
-      conversion,
-      conversionLabel: `${conversion}%`,
+      conversion: paidRate,
+      conversionLabel: `${paidRate}%`,
       aov: asNumber(revenue.averageOrderValue),
       aovLabel: formatSeller2026Currency(revenue.averageOrderValue),
       coupons: asNumber(coupons.totalCoupons),
@@ -178,8 +213,8 @@ export function adaptSeller2026DashboardFromSummaries({
     },
     analytics: {
       labels: lastSevenDays(),
-      // The summary API has no daily time series, so avoid inventing day-level sales.
-      sales: [0, 0, 0, 0, 0, 0, 0],
+      sales: revenueSeries7d,
+      orders: orderSeries7d,
     },
     operational: {
       paidSplits: asNumber(eligiblePaid.count),
@@ -199,13 +234,33 @@ export function adaptSeller2026DashboardFromSummaries({
     },
     paymentSetup: {
       ready: Boolean(payment.isReady),
-      provider: asText(paymentProfile.providerCode, "Not configured"),
-      type: asText(paymentProfile.paymentType, "Not configured"),
+      provider: formatPaymentProviderLabel(paymentProfile.providerCode),
+      type: formatPaymentTypeLabel(paymentProfile.paymentType),
     },
     paymentsOrders: {
       pendingReview: asNumber(paymentReviews.awaitingReview),
       orders: totalOrders,
     },
-    recentSuborders: suborderItems.slice(0, 6),
+    recentSuborders: suborderItems.slice(0, 6).map((entry: any) => {
+      const suborderId = asNumber(entry?.suborderId ?? entry?.id);
+      const orderNo = asText(
+        entry?.orderNumber ?? entry?.invoiceNo ?? entry?.suborderNumber,
+        suborderId ? `#${suborderId}` : "-"
+      );
+      const buyerName = asText(
+        entry?.buyer?.name ?? entry?.customerName ?? entry?.shippingAddress?.fullName,
+        "Customer"
+      );
+      return {
+        id: suborderId,
+        orderNumber: orderNo,
+        suborderNumber: asText(entry?.suborderNumber, orderNo),
+        buyerName,
+        totalAmount: asNumber(entry?.totalAmount),
+        paymentStatus: asText(entry?.paymentStatus, "UNPAID").toUpperCase(),
+        fulfillmentStatus: asText(entry?.fulfillmentStatus, "UNFULFILLED").toUpperCase(),
+        createdAt: entry?.createdAt || null,
+      };
+    }),
   };
 }

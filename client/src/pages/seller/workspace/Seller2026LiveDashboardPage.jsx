@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -5,6 +6,7 @@ import {
   BadgeCheck,
   Box,
   ChartNoAxesCombined,
+  CheckCircle2,
   ChevronRight,
   CircleDollarSign,
   ClipboardCheck,
@@ -14,12 +16,14 @@ import {
   PackagePlus,
   Percent,
   ReceiptText,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
   Store,
-  Tags,
+  TicketPercent,
   Truck,
   Users,
+  Wallet,
   WalletCards,
 } from "lucide-react";
 import { formatSeller2026Currency } from "../../../api/seller2026/dashboard.adapter.ts";
@@ -143,15 +147,15 @@ function DashboardLink({ to, disabled, title, children, primary = false }) {
   return <Link className={className} to={to}>{children}</Link>;
 }
 
-function MiniChart({ labels, values, isId = false }) {
+function MiniChart({ labels, values, orders = [], isId = false }) {
+  const [hoveredIdx, setHoveredIdx] = useState(null);
   const max = Math.max(...values, 1);
-  const points = values
-    .map((value, index) => {
-      const x = 4 + (index / Math.max(values.length - 1, 1)) * 92;
-      const y = 88 - (Number(value || 0) / max) * 70;
-      return `${x},${y}`;
-    })
-    .join(" ");
+  const coords = values.map((value, index) => {
+    const x = 4 + (index / Math.max(values.length - 1, 1)) * 92;
+    const y = 88 - (Number(value || 0) / max) * 70;
+    return { x, y, value: Number(value || 0), orderCount: Number(orders[index] || 0) };
+  });
+  const points = coords.map((pt) => `${pt.x},${pt.y}`).join(" ");
 
   const translateDateLabel = (label) => {
     if (!isId || !label) return label;
@@ -170,8 +174,23 @@ function MiniChart({ labels, values, isId = false }) {
       .replace(/\bDec\b/g, "Des");
   };
 
+  const activePoint = hoveredIdx !== null ? coords[hoveredIdx] : null;
+  const activeLabel = hoveredIdx !== null ? translateDateLabel(labels[hoveredIdx]) : "";
+
   return (
     <div className="seller2026-chart" aria-label={isId ? "Penjualan 7 hari terakhir" : "Sales for the last 7 days"}>
+      <div className="mb-1.5 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+        <span>
+          {activePoint
+            ? `${activeLabel}: ${formatSeller2026Currency(activePoint.value)} (${activePoint.orderCount} ${isId ? "pesanan lunas" : "paid orders"})`
+            : isId
+              ? "Arahkan kursor ke titik grafik untuk melihat detail harian"
+              : "Hover a point on the chart for daily details"}
+        </span>
+        <strong className="font-semibold text-slate-700 dark:text-slate-200">
+          {isId ? "Puncak" : "Peak"}: {formatSeller2026Currency(Math.max(...values, 0))}
+        </strong>
+      </div>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img">
         <defs>
           <linearGradient id="seller2026-chart-fill" x1="0" y1="0" x2="0" y2="1">
@@ -184,13 +203,31 @@ function MiniChart({ labels, values, isId = false }) {
         </g>
         <polyline className="seller2026-chart__area" points={`4,92 ${points} 96,92`} />
         <polyline className="seller2026-chart__line" points={points} />
-        {values.map((value, index) => {
-          const [x, y] = points.split(" ")[index].split(",");
-          return <circle key={`${index}-${value}`} cx={x} cy={y} r="1.35" />;
-        })}
+        {coords.map((pt, index) => (
+          <g
+            key={`${index}-${pt.value}`}
+            onMouseEnter={() => setHoveredIdx(index)}
+            onMouseLeave={() => setHoveredIdx(null)}
+            style={{ cursor: "pointer" }}
+          >
+            <circle cx={pt.x} cy={pt.y} r="5.5" fill="transparent" />
+            <circle cx={pt.x} cy={pt.y} r={hoveredIdx === index ? "2.4" : "1.45"}>
+              <title>{`${translateDateLabel(labels[index])}: ${formatSeller2026Currency(pt.value)} (${pt.orderCount})`}</title>
+            </circle>
+          </g>
+        ))}
       </svg>
       <div className="seller2026-chart__labels">
-        {labels.map((label) => <span key={label}>{translateDateLabel(label)}</span>)}
+        {labels.map((label, idx) => (
+          <span
+            key={label}
+            onMouseEnter={() => setHoveredIdx(idx)}
+            onMouseLeave={() => setHoveredIdx(null)}
+            style={{ cursor: "pointer", fontWeight: hoveredIdx === idx ? 700 : undefined }}
+          >
+            {translateDateLabel(label)}
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -278,20 +315,90 @@ export default function Seller2026LiveDashboardPage() {
   const store = data.store;
   const metrics = data.metrics;
   const publicStoreUrl = store.slug ? `/store/${encodeURIComponent(store.slug)}` : null;
-  const attention = [
-    { label: isId ? "Lengkapi profil toko" : "Complete store profile", chip: isId ? "Tinggi" : "High", to: workspaceRoutes.storeProfile(), icon: Store },
-    { label: isId ? "Pantau ringkasan ruang kerja" : "Monitor workspace snapshot", chip: isId ? "Rendah" : "Low", to: workspaceRoutes.home(), icon: ClipboardCheck },
-    { label: isId ? "Buka tinjauan pembayaran" : "Open payment review", chip: isId ? "Pantau" : "Monitor", to: workspaceRoutes.paymentReview(), icon: WalletCards, disabled: !canReviewPayments },
-    { label: isId ? "Periksa pesanan terkini" : "Check current orders", chip: isId ? "Pantau" : "Monitor", to: workspaceRoutes.orders(), icon: ShoppingBag, disabled: !canViewOrders },
-  ];
+
+  // Dynamic Needs Attention derived strictly from live store readiness & active queues (no static fake items or self-loops)
+  const attention = [];
+  if (!store.profileReady) {
+    attention.push({
+      label: isId ? "Lengkapi profil toko" : "Complete store profile",
+      chip: isId ? "Tinggi" : "High",
+      to: workspaceRoutes.storeProfile(),
+      icon: Store,
+    });
+  }
+  if (!store.shippingReady) {
+    attention.push({
+      label: isId ? "Atur lokasi & pengiriman toko" : "Configure store shipping setup",
+      chip: isId ? "Tinggi" : "High",
+      to: workspaceRoutes.shippingSetup(),
+      icon: Truck,
+    });
+  }
+  if (!store.paymentReady) {
+    attention.push({
+      label: isId ? "Konfigurasi profil pembayaran" : "Configure payment setup",
+      chip: isId ? "Tinggi" : "High",
+      to: workspaceRoutes.paymentProfile(),
+      icon: WalletCards,
+    });
+  }
+  if (metrics.products === 0 && canCreateProduct) {
+    attention.push({
+      label: isId ? "Tambahkan produk pertama Anda" : "Add your first product",
+      chip: isId ? "Tinggi" : "High",
+      to: workspaceRoutes.productCreate(),
+      icon: PackagePlus,
+    });
+  }
+  if (data.paymentsOrders.pendingReview > 0 && canReviewPayments) {
+    attention.push({
+      label: isId
+        ? `${data.paymentsOrders.pendingReview} bukti bayar menunggu tinjauan`
+        : `${data.paymentsOrders.pendingReview} payment(s) awaiting review`,
+      chip: isId ? "Tinggi" : "High",
+      to: workspaceRoutes.paymentReview(),
+      icon: WalletCards,
+    });
+  }
+  if (data.operational.processing > 0 && canViewOrders) {
+    attention.push({
+      label: isId
+        ? `${data.operational.processing} pesanan perlu diproses / dikirim`
+        : `${data.operational.processing} order(s) to process / ship`,
+      chip: isId ? "Pantau" : "Monitor",
+      to: workspaceRoutes.orders(),
+      icon: ShoppingBag,
+    });
+  }
+  if (data.operational.waiting > 0 && canViewOrders) {
+    attention.push({
+      label: isId
+        ? `${data.operational.waiting} pesanan menunggu pembayaran`
+        : `${data.operational.waiting} order(s) awaiting payment`,
+      chip: isId ? "Rendah" : "Low",
+      to: workspaceRoutes.orders(),
+      icon: ReceiptText,
+    });
+  }
+
   const quickLinks = [
     [isId ? "Pesanan" : "Orders", workspaceRoutes.orders(), ShoppingBag, !canViewOrders],
     [isId ? "Pembayaran" : "Payments", workspaceRoutes.paymentProfile(), CreditCard, false],
     [isId ? "Produk" : "Products", workspaceRoutes.catalog(), Box, false],
-    [isId ? "Katalog" : "Catalog", workspaceRoutes.catalog(), Tags, false],
-    [isId ? "Profil Toko" : "Store Profile", workspaceRoutes.storeProfile(), Store, false],
+    [isId ? "Penarikan Dana" : "Withdrawals", workspaceRoutes.withdrawals(), Wallet, false],
+    [isId ? "Kupon" : "Coupons", workspaceRoutes.coupons(), TicketPercent, false],
     [isId ? "Tim" : "Team", workspaceRoutes.team(), Users, false],
   ];
+
+  const formatSuborderBadge = (status) => {
+    const token = String(status || "").toUpperCase();
+    if (token === "PAID") return { label: isId ? "Lunas" : "Paid", tone: "success" };
+    if (token === "PENDING_CONFIRMATION") return { label: isId ? "Tinjau" : "Review", tone: "warning" };
+    if (token === "DELIVERED" || token === "COMPLETED") return { label: isId ? "Selesai" : "Completed", tone: "success" };
+    if (token === "PROCESSING" || token === "SHIPPED") return { label: isId ? "Diproses" : "Processing", tone: "info" };
+    if (token === "CANCELLED" || token === "FAILED" || token === "EXPIRED") return { label: isId ? "Batal" : "Cancelled", tone: "warning" };
+    return { label: isId ? "Menunggu" : "Pending", tone: "neutral" };
+  };
 
   return (
     <div className="seller2026-dashboard">
@@ -324,22 +431,62 @@ export default function Seller2026LiveDashboardPage() {
               </div>
               <p>{isId ? "Pusat Kendali" : "Command Center"}</p>
             </div>
-            {publicStoreUrl ? (
-              <Link className="seller2026-view-store" to={publicStoreUrl} target="_blank" rel="noreferrer">
-                {isId ? "Lihat Toko" : "View Store"} <ExternalLink size={15} />
-              </Link>
-            ) : (
-              <span className="seller2026-view-store is-disabled">
-                {isId ? "Lihat Toko" : "View Store"}
-              </span>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => dashboardQuery.refetch()}
+                disabled={dashboardQuery.isFetching}
+                className="seller2026-view-store"
+                title={isId ? "Segarkan data dashboard" : "Refresh dashboard data"}
+              >
+                <RefreshCw size={14} className={dashboardQuery.isFetching ? "animate-spin" : ""} />
+                <span>{dashboardQuery.isFetching ? (isId ? "Memuat..." : "Refreshing...") : (isId ? "Segarkan" : "Refresh")}</span>
+              </button>
+              {publicStoreUrl ? (
+                <Link className="seller2026-view-store" to={publicStoreUrl} target="_blank" rel="noreferrer">
+                  {isId ? "Lihat Toko" : "View Store"} <ExternalLink size={15} />
+                </Link>
+              ) : (
+                <span className="seller2026-view-store is-disabled">
+                  {isId ? "Lihat Toko" : "View Store"}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="seller2026-command__metrics">
-            <MetricCard label={isId ? "Pendapatan" : "Revenue"} value={metrics.revenue7dLabel} icon={CircleDollarSign} tone="violet" isId={isId} />
-            <MetricCard label={isId ? "Pesanan" : "Orders"} value={metrics.orders7dLabel} icon={ShoppingBag} tone="mint" isId={isId} />
-            <MetricCard label={isId ? "Produk" : "Products"} value={metrics.productsLabel} note={metrics.products ? (isId ? "Katalog saat ini" : "Current catalog") : (isId ? "Belum ada produk" : "No products yet")} icon={Box} tone="orange" isId={isId} />
-            <MetricCard label={isId ? "Konversi" : "Conversion"} value={metrics.conversionLabel} icon={Percent} tone="blue" isId={isId} />
+            <MetricCard
+              label={isId ? "Total Pendapatan" : "Total Revenue"}
+              value={metrics.revenueTotalLabel}
+              note={isId ? "Total pesanan lunas" : "All paid store orders"}
+              icon={CircleDollarSign}
+              tone="violet"
+              isId={isId}
+            />
+            <MetricCard
+              label={isId ? "Total Pesanan" : "Total Orders"}
+              value={metrics.ordersTotalLabel}
+              note={isId ? `${metrics.paidOrders} pesanan lunas` : `${metrics.paidOrders} paid orders`}
+              icon={ShoppingBag}
+              tone="mint"
+              isId={isId}
+            />
+            <MetricCard
+              label={isId ? "Produk" : "Products"}
+              value={metrics.productsLabel}
+              note={metrics.products ? (isId ? "Katalog saat ini" : "Current catalog") : (isId ? "Belum ada produk" : "No products yet")}
+              icon={Box}
+              tone="orange"
+              isId={isId}
+            />
+            <MetricCard
+              label={isId ? "Rasio Lunas" : "Paid Rate"}
+              value={metrics.conversionLabel}
+              note={isId ? "Pesanan lunas / total" : "Paid / total orders"}
+              icon={Percent}
+              tone="blue"
+              isId={isId}
+            />
           </div>
 
           <div className="seller2026-command__actions">
@@ -357,23 +504,39 @@ export default function Seller2026LiveDashboardPage() {
         </SectionCard>
 
         <SectionCard title={isId ? "Perlu Perhatian" : "Needs Attention"} icon={AlertTriangle}>
-          <div className="seller2026-list">
-            {attention.map((item) => {
-              const content = (
-                <>
-                  <span className="seller2026-list__icon"><item.icon size={16} /></span>
-                  <span>{item.label}</span>
-                  <StatusPill>{item.chip}</StatusPill>
-                  <ChevronRight size={16} />
-                </>
-              );
-              return item.disabled ? (
-                <span className="seller2026-list__row is-disabled" key={item.label} title={isId ? "Izin diperlukan" : "Permission required"}>{content}</span>
-              ) : (
-                <Link className="seller2026-list__row" to={item.to} key={item.label}>{content}</Link>
-              );
-            })}
-          </div>
+          {attention.length === 0 ? (
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-200/70 bg-emerald-50/70 p-4 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+              <CheckCircle2 size={20} className="shrink-0" />
+              <div>
+                <strong className="block text-sm font-bold">
+                  {isId ? "Semua siap!" : "All clear!"}
+                </strong>
+                <span>
+                  {isId
+                    ? "Profil toko siap dan tidak ada antrean mendesak saat ini."
+                    : "Your store setup is complete and there are no urgent tasks right now."}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="seller2026-list">
+              {attention.slice(0, 5).map((item) => {
+                const content = (
+                  <>
+                    <span className="seller2026-list__icon"><item.icon size={16} /></span>
+                    <span>{item.label}</span>
+                    <StatusPill>{item.chip}</StatusPill>
+                    <ChevronRight size={16} />
+                  </>
+                );
+                return item.disabled ? (
+                  <span className="seller2026-list__row is-disabled" key={item.label} title={isId ? "Izin diperlukan" : "Permission required"}>{content}</span>
+                ) : (
+                  <Link className="seller2026-list__row" to={item.to} key={item.label}>{content}</Link>
+                );
+              })}
+            </div>
+          )}
         </SectionCard>
       </div>
 
@@ -422,12 +585,45 @@ export default function Seller2026LiveDashboardPage() {
       <div className="seller2026-dashboard__content">
         <SectionCard title={isId ? "Analitik" : "Analytics"} icon={ChartNoAxesCombined} meta={<span className="seller2026-select">{isId ? "7 hari terakhir" : "Last 7 days"}</span>}>
           <div className="seller2026-analytics__metrics">
-            <MetricCard label={isId ? "Pendapatan" : "Revenue"} value={metrics.revenue7dLabel} icon={CircleDollarSign} tone="mint" isId={isId} />
-            <MetricCard label={isId ? "Pesanan" : "Orders"} value={metrics.orders7dLabel} icon={ShoppingBag} tone="mint" isId={isId} />
-            <MetricCard label="AOV" value={metrics.aovLabel} icon={Box} tone="orange" isId={isId} />
-            <MetricCard label={isId ? "Kupon" : "Coupons"} value={metrics.couponsLabel} icon={Percent} tone="violet" isId={isId} />
+            <MetricCard
+              label={isId ? "Pendapatan 7H" : "7d Revenue"}
+              value={metrics.revenue7dLabel}
+              note={isId ? "7 hari terakhir" : "Last 7 days"}
+              icon={CircleDollarSign}
+              tone="mint"
+              isId={isId}
+            />
+            <MetricCard
+              label={isId ? "Pesanan 7H" : "7d Paid Orders"}
+              value={metrics.orders7dLabel}
+              note={isId ? "7 hari terakhir" : "Last 7 days"}
+              icon={ShoppingBag}
+              tone="mint"
+              isId={isId}
+            />
+            <MetricCard
+              label="AOV"
+              value={metrics.aovLabel}
+              note={isId ? "Rata-rata transaksi" : "Avg. order value"}
+              icon={Box}
+              tone="orange"
+              isId={isId}
+            />
+            <MetricCard
+              label={isId ? "Kupon" : "Coupons"}
+              value={metrics.couponsLabel}
+              note={isId ? "Total kupon toko" : "Store coupons"}
+              icon={Percent}
+              tone="violet"
+              isId={isId}
+            />
           </div>
-          <MiniChart labels={data.analytics.labels} values={data.analytics.sales} isId={isId} />
+          <MiniChart
+            labels={data.analytics.labels}
+            values={data.analytics.sales}
+            orders={data.analytics.orders}
+            isId={isId}
+          />
         </SectionCard>
 
         <div className="seller2026-dashboard__side">
@@ -451,7 +647,7 @@ export default function Seller2026LiveDashboardPage() {
             <SectionCard title={isId ? "Pengaturan Pembayaran" : "Payment Setup"} icon={WalletCards} meta={<StatusPill>{translateStatusLabel(data.paymentSetup.ready ? "Ready" : "Needs update", isId)}</StatusPill>}>
               <dl className="seller2026-definition">
                 <div><dt>{isId ? "Penyedia" : "Provider"}</dt><dd>{data.paymentSetup.provider === "Not configured" && isId ? "Belum dikonfigurasi" : data.paymentSetup.provider}</dd></div>
-                <div><dt>{isId ? "Tipe" : "Type"}</dt><dd>{data.paymentSetup.type === "Not configured" && isId ? "Belum dikonfigurasi" : data.paymentSetup.type}</dd></div>
+                <div><dt>{isId ? "Tipe" : "Type"}</dt><dd>{data.paymentSetup.type === "Not configured" && isId ? "Belum dikonfigurasi" : data.paymentSetup.type === "QRIS Static" && isId ? "QRIS Statis" : data.paymentSetup.type}</dd></div>
               </dl>
               <Link to={workspaceRoutes.paymentProfile()} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 700, color: '#fe6f05', marginTop: 10 }}>
                 {isId ? "Konfigurasi Pembayaran" : "Configure Payment"} <ChevronRight size={13} />
@@ -502,6 +698,59 @@ export default function Seller2026LiveDashboardPage() {
           </div>
         </SectionCard>
       </div>
+
+      {canViewOrders ? (
+        <SectionCard
+          title={isId ? "Pesanan Terbaru" : "Recent Store Orders"}
+          icon={ShoppingBag}
+          meta={
+            <Link
+              to={workspaceRoutes.orders()}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#034c85] hover:underline dark:text-sky-400"
+            >
+              {isId ? "Lihat Semua Pesanan" : "View All Orders"} <ChevronRight size={14} />
+            </Link>
+          }
+        >
+          {data.recentSuborders.length === 0 ? (
+            <p className="py-3 text-xs text-slate-500 dark:text-slate-400">
+              {isId
+                ? "Belum ada pesanan masuk untuk toko ini."
+                : "No orders received for this store yet."}
+            </p>
+          ) : (
+            <div className="seller2026-list">
+              {data.recentSuborders.map((suborder) => {
+                const payBadge = formatSuborderBadge(suborder.paymentStatus);
+                const orderHref = suborder.id
+                  ? workspaceRoutes.orderDetail(suborder.orderNumber || suborder.id)
+                  : workspaceRoutes.orders();
+                return (
+                  <Link
+                    key={suborder.id || suborder.suborderNumber}
+                    to={orderHref}
+                    className="seller2026-list__row"
+                  >
+                    <span className="seller2026-list__icon">
+                      <ReceiptText size={16} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <strong className="block truncate text-xs font-bold">
+                        {suborder.orderNumber} · {suborder.buyerName}
+                      </strong>
+                      <small className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {formatSeller2026Currency(suborder.totalAmount)}
+                      </small>
+                    </div>
+                    <StatusPill tone={payBadge.tone}>{payBadge.label}</StatusPill>
+                    <ChevronRight size={16} />
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </SectionCard>
+      ) : null}
     </div>
   );
 }

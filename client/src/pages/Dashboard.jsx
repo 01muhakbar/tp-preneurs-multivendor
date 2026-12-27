@@ -37,18 +37,24 @@ export default function Dashboard() {
     queryKey: ["admin-dashboard-2026", "overview", range],
     queryFn: () => analyticsService.getOverview(range),
     select: normalizeOverview,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   const weeklyQuery = useQuery({
     queryKey: ["admin-dashboard-2026", "weekly", range],
     queryFn: () => analyticsService.getWeeklySales(range),
     select: normalizeSeries,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   const bestSellersQuery = useQuery({
     queryKey: ["admin-dashboard-2026", "best-sellers", range],
     queryFn: () => analyticsService.getBestSelling(range, 5),
     select: (data) => normalizeBestSellers(data, t("dashboard.Unnamed product")),
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   const recentOrdersQuery = useQuery({
@@ -62,6 +68,8 @@ export default function Dashboard() {
         startDate: getStartDate(range),
       }),
     select: (data) => normalizeRecentOrders(data, t("dashboard.Guest")),
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   const quickActions = useMemo(
@@ -78,7 +86,7 @@ export default function Dashboard() {
         {
           label: t("quickActions.Add Coupon"),
           description: t("quickActions.Create a new coupon"),
-          to: "/admin/catalog/coupons",
+          to: "/admin/catalog/coupons/new",
           permission: "COUPONS_CRUD",
           tone: "orange",
           icon: "coupon",

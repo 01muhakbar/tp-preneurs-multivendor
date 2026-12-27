@@ -29,6 +29,8 @@ export function useSeller2026Dashboard(
     queryKey: ["seller2026", "dashboard", storeSlug, "finance-summary", storeId],
     queryFn: () => getSellerFinanceSummary(storeId as number | string),
     enabled,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 
@@ -36,6 +38,8 @@ export function useSeller2026Dashboard(
     queryKey: ["seller2026", "dashboard", storeSlug, "readiness", storeId],
     queryFn: () => getSellerWorkspaceReadiness(storeId as number | string),
     enabled,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 
@@ -43,6 +47,8 @@ export function useSeller2026Dashboard(
     queryKey: ["seller2026", "dashboard", storeSlug, "analytics-summary", storeId],
     queryFn: () => getSellerAnalyticsSummary(storeId as number | string),
     enabled,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 
@@ -54,6 +60,8 @@ export function useSeller2026Dashboard(
         limit: RECENT_SUBORDERS_LIMIT,
       }),
     enabled: enabled && canViewOrders,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 
@@ -80,6 +88,11 @@ export function useSeller2026Dashboard(
     readinessQuery.isLoading ||
     analyticsQuery.isLoading ||
     (canViewOrders && subordersQuery.isLoading);
+  const isFetching =
+    financeSummaryQuery.isFetching ||
+    readinessQuery.isFetching ||
+    analyticsQuery.isFetching ||
+    (canViewOrders && subordersQuery.isFetching);
   const isError =
     financeSummaryQuery.isError ||
     readinessQuery.isError ||
@@ -89,6 +102,7 @@ export function useSeller2026Dashboard(
   return {
     data,
     isLoading,
+    isFetching,
     isError,
     error:
       financeSummaryQuery.error ||
