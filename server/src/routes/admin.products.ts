@@ -1769,6 +1769,8 @@ const toAdminProductListItem = (product: any, storeOperationalReadiness: any = n
     id: plain?.id,
     name: plain?.name,
     slug: plain?.slug,
+    sku: plain?.sku ?? null,
+    barcode: plain?.barcode ?? null,
     storeId: plain?.storeId ?? plain?.store?.id ?? null,
     store: plain?.store
       ? {
@@ -1849,12 +1851,42 @@ const toAdminProductDetail = (product: any, storeOperationalReadiness: any = nul
     storeId: plain?.storeId,
   });
 
+  const rawSeoMeta = normalizeAdminJsonValue(plain?.seo);
+  const seoMetaObj =
+    rawSeoMeta && typeof rawSeoMeta === "object" && !Array.isArray(rawSeoMeta)
+      ? (rawSeoMeta as Record<string, any>)
+      : {};
+  const storedWeightGrams = plain?.weight == null ? null : Number(plain.weight);
+  const storedWeightUnit =
+    seoMetaObj.weightUnit === "g" || seoMetaObj.weightUnit === "kg"
+      ? seoMetaObj.weightUnit
+      : storedWeightGrams && storedWeightGrams >= 50
+        ? "g"
+        : "kg";
+  const storedWeightDisplay =
+    typeof seoMetaObj.weightDisplay === "number" && Number.isFinite(seoMetaObj.weightDisplay)
+      ? seoMetaObj.weightDisplay
+      : storedWeightGrams;
+  const storedDimsDisplay =
+    seoMetaObj.dimensionsDisplay && typeof seoMetaObj.dimensionsDisplay === "object"
+      ? seoMetaObj.dimensionsDisplay
+      : null;
+
   return {
     id: plain?.id,
     name: plain?.name,
     slug: plain?.slug,
     sku: plain?.sku ?? null,
     barcode: plain?.barcode ?? null,
+    brand:
+      typeof seoMetaObj.brand === "string" && seoMetaObj.brand.trim()
+        ? seoMetaObj.brand.trim()
+        : null,
+    lowStockThreshold:
+      typeof seoMetaObj.lowStockThreshold === "number" &&
+      Number.isFinite(seoMetaObj.lowStockThreshold)
+        ? seoMetaObj.lowStockThreshold
+        : null,
     storeId: plain?.storeId ?? plain?.store?.id ?? null,
     store: plain?.store
       ? {
@@ -1868,7 +1900,9 @@ const toAdminProductDetail = (product: any, storeOperationalReadiness: any = nul
     price: priceFields.price,
     salePrice: priceFields.salePrice,
     stock: plain?.stock ?? 0,
-    weight: plain?.weight ?? null,
+    weight: storedWeightDisplay,
+    weightGrams: storedWeightGrams,
+    weightUnit: storedWeightUnit,
     productType: productTypeMetadata.productType,
     isPhysical: productTypeMetadata.isPhysical,
     isDigital: productTypeMetadata.isDigital,
@@ -1881,9 +1915,21 @@ const toAdminProductDetail = (product: any, storeOperationalReadiness: any = nul
     serviceInstructions: productTypeMetadata.serviceInstructions,
     serviceContactWhatsapp: productTypeMetadata.serviceContactWhatsapp,
     notes: plain?.notes ?? null,
-    length: plain?.length ?? null,
-    width: plain?.width ?? null,
-    height: plain?.height ?? null,
+    length: storedDimsDisplay?.length ?? plain?.length ?? null,
+    width: storedDimsDisplay?.width ?? plain?.width ?? null,
+    height: storedDimsDisplay?.height ?? plain?.height ?? null,
+    dimensions: storedDimsDisplay
+      ? {
+          length: storedDimsDisplay.length ?? null,
+          width: storedDimsDisplay.width ?? null,
+          height: storedDimsDisplay.height ?? null,
+          unit: storedDimsDisplay.unit || "cm",
+        }
+      : null,
+    mediaDetails:
+      seoMetaObj.mediaDetails && typeof seoMetaObj.mediaDetails === "object"
+        ? seoMetaObj.mediaDetails
+        : {},
     status: plain?.status ?? "draft",
     sellerSubmission: serializeAdminSellerSubmission(plain),
     published,
@@ -2287,6 +2333,119 @@ const normalizeImportProductRow = (raw: any) => {
 };
 
 
+const sanitizeAdminMediaDetails = (value: unknown) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const sanitized: Record<string, { alt?: string; caption?: string }> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    const cleanKey = String(key || "").trim().slice(0, 255);
+    if (!cleanKey || !entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const raw = entry as Record<string, unknown>;
+    const alt = String(raw.alt ?? "").trim().slice(0, 200);
+    const caption = String(raw.caption ?? "").trim().slice(0, 300);
+    if (alt || caption) {
+      sanitized[cleanKey] = {
+        ...(alt ? { alt } : {}),
+        ...(caption ? { caption } : {}),
+      };
+    }
+  }
+  return sanitized;
+};
+
+const mergeAdminExtendedMetadataIntoSeo = (
+  baseSeo: unknown,
+  extras: {
+    brand?: string | null;
+    lowStockThreshold?: number | null;
+    weightDisplay?: number | null;
+    weightUnit?: string | null;
+    dimensionsDisplay?: {
+      length?: number | null;
+      width?: number | null;
+      height?: number | null;
+      unit?: string | null;
+    } | null;
+    mediaDetails?: Record<string, { alt?: string; caption?: string }> | null;
+  }
+) => {
+  const next: Record<string, unknown> =
+    baseSeo && typeof baseSeo === "object" && !Array.isArray(baseSeo)
+      ? { ...(baseSeo as Record<string, unknown>) }
+      : {};
+
+  if (typeof extras.brand !== "undefined") {
+    if (extras.brand && String(extras.brand).trim()) {
+      next.brand = String(extras.brand).trim().slice(0, 120);
+    } else {
+      delete next.brand;
+    }
+  }
+  if (typeof extras.lowStockThreshold !== "undefined") {
+    if (extras.lowStockThreshold !== null && Number.isFinite(extras.lowStockThreshold)) {
+      next.lowStockThreshold = Math.max(0, Math.round(extras.lowStockThreshold));
+    } else {
+      delete next.lowStockThreshold;
+    }
+  }
+  if (typeof extras.weightDisplay !== "undefined") {
+    if (extras.weightDisplay !== null && Number.isFinite(extras.weightDisplay)) {
+      next.weightDisplay = extras.weightDisplay;
+      next.weightUnit = extras.weightUnit === "g" ? "g" : "kg";
+    } else {
+      delete next.weightDisplay;
+      delete next.weightUnit;
+    }
+  }
+  if (typeof extras.dimensionsDisplay !== "undefined") {
+    if (
+      extras.dimensionsDisplay &&
+      (extras.dimensionsDisplay.length != null ||
+        extras.dimensionsDisplay.width != null ||
+        extras.dimensionsDisplay.height != null)
+    ) {
+      next.dimensionsDisplay = {
+        length: extras.dimensionsDisplay.length ?? null,
+        width: extras.dimensionsDisplay.width ?? null,
+        height: extras.dimensionsDisplay.height ?? null,
+        unit: extras.dimensionsDisplay.unit || "cm",
+      };
+    } else {
+      delete next.dimensionsDisplay;
+    }
+  }
+  if (typeof extras.mediaDetails !== "undefined") {
+    if (extras.mediaDetails && Object.keys(extras.mediaDetails).length > 0) {
+      next.mediaDetails = extras.mediaDetails;
+    } else {
+      delete next.mediaDetails;
+    }
+  }
+
+  return Object.keys(next).length > 0 ? next : null;
+};
+
+const resolveUniqueAdminProductSlug = async (
+  rawCandidate: string,
+  excludeProductId?: number
+) => {
+  const baseSlug = slugify(rawCandidate) || `product-${Date.now()}`;
+  let candidate = baseSlug;
+  let suffix = 2;
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const existing = await Product.findOne({
+      where: {
+        slug: candidate,
+        ...(excludeProductId ? { id: { [Op.ne]: excludeProductId } } : {}),
+      } as any,
+      attributes: ["id"],
+    });
+    if (!existing) return candidate;
+    candidate = `${baseSlug}-${suffix}`;
+    suffix += 1;
+  }
+  return `${baseSlug}-${Date.now().toString(36)}`;
+};
+
 const createSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
@@ -2303,26 +2462,44 @@ const createSchema = z.object({
     (value) => (value === "" ? null : value),
     z.union([z.coerce.number().int().positive(), z.null()])
   ).optional(),
-  status: z.enum(["active", "inactive"]).optional(),
+  status: z.enum(["active", "inactive", "draft"]).optional(),
   published: z.boolean().optional(),
   sku: z.string().max(100).optional().nullable(),
   barcode: z.string().max(100).optional().nullable(),
+  brand: z.string().max(120).optional().nullable(),
+  lowStockThreshold: z.coerce.number().int().nonnegative().nullable().optional(),
   slug: z.string().min(1).max(255).optional(),
   tags: z.array(z.string()).optional(),
   imageUrl: z.string().max(255).optional().nullable(),
   imageUrls: z.array(z.string().max(255)).optional(),
+  mediaDetails: z.unknown().nullable().optional(),
   seo: z.unknown().nullable().optional(),
   productType: z.preprocess(
     (value) => (value === "" || value === null ? undefined : normalizeProductType(value)),
     z.enum(["physical", "digital", "service"]).optional()
   ),
   digitalAssetUrl: z.string().max(5000).nullable().optional(),
+  digitalInstructions: z.string().max(2000).nullable().optional(),
+  serviceDeliveryType: z.string().max(40).nullable().optional(),
+  serviceDuration: z.string().max(100).nullable().optional(),
+  serviceInstructions: z.string().max(3000).nullable().optional(),
+  serviceContactWhatsapp: z.string().max(50).nullable().optional(),
   variations: z.unknown().nullable().optional(),
   weight: z.coerce.number().nonnegative().nullable().optional(),
+  weightUnit: z.enum(["kg", "g"]).optional(),
   notes: z.string().max(5000).nullable().optional(),
   length: z.coerce.number().nonnegative().nullable().optional(),
   width: z.coerce.number().nonnegative().nullable().optional(),
   height: z.coerce.number().nonnegative().nullable().optional(),
+  dimensions: z
+    .object({
+      length: z.coerce.number().nonnegative().nullable().optional(),
+      width: z.coerce.number().nonnegative().nullable().optional(),
+      height: z.coerce.number().nonnegative().nullable().optional(),
+      unit: z.string().max(20).optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 const updateSchema = createSchema.partial();
@@ -2358,7 +2535,14 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
 
     const offset = (page - 1) * limit;
 
-    const [reviewSubmittedCount, reviewNeedsRevisionCount, { rows, count }] = await Promise.all([
+    const [
+      reviewSubmittedCount,
+      reviewNeedsRevisionCount,
+      publishedCount,
+      draftCount,
+      outOfStockCount,
+      { rows, count },
+    ] = await Promise.all([
       Product.count({
         where: {
           ...reviewQueueWhere,
@@ -2377,12 +2561,42 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
         distinct: true,
         col: "id",
       }),
+      Product.count({
+        where: {
+          ...where,
+          isPublished: true,
+        } as any,
+        include: buildAdminProductIncludes(),
+        distinct: true,
+        col: "id",
+      }),
+      Product.count({
+        where: {
+          ...where,
+          [Op.or]: [{ isPublished: false }, { status: "draft" }],
+        } as any,
+        include: buildAdminProductIncludes(),
+        distinct: true,
+        col: "id",
+      }),
+      Product.count({
+        where: {
+          ...where,
+          stock: { [Op.lte]: 0 },
+        } as any,
+        include: buildAdminProductIncludes(),
+        distinct: true,
+        col: "id",
+      }),
       Product.findAndCountAll({
         where,
         attributes: [
           "id",
           "name",
           "slug",
+          "sku",
+          "barcode",
+          "storeId",
           "price",
           "salePrice",
           "stock",
@@ -2439,6 +2653,14 @@ router.get("/", async (req: Request, res: Response, next: NextFunction) => {
         limit,
         total: count,
         totalPages: Math.max(1, Math.ceil(count / limit)),
+        stats: {
+          total: Number(count || 0),
+          published: Number(publishedCount || 0),
+          draft: Number(draftCount || 0),
+          reviewQueue:
+            Number(reviewSubmittedCount || 0) + Number(reviewNeedsRevisionCount || 0),
+          outOfStock: Number(outOfStockCount || 0),
+        },
         reviewQueue: {
           submitted: Number(reviewSubmittedCount || 0),
           needsRevision: Number(reviewNeedsRevisionCount || 0),
@@ -2989,9 +3211,47 @@ router.post(
       const body = createSchema.parse(req.body);
       const storeOwnership = await resolveAdminProductStoreOwnership(body.storeId ?? null);
       const categorySelection = await resolveCategorySelection(body, { mode: "create" });
-      const seo = mergeProductTypeMetadataIntoSeo(sanitizeAdminProductSeo(body.seo), {
-        productType: body.productType,
+      const resolvedProductType = normalizeProductType(body.productType);
+      const isWeightless = resolvedProductType === "digital" || resolvedProductType === "service";
+      const weightUnit = body.weightUnit === "g" ? "g" : "kg";
+      const weightInGrams = isWeightless
+        ? 0
+        : typeof body.weight === "number" && Number.isFinite(body.weight)
+          ? weightUnit === "g"
+            ? Math.round(body.weight)
+            : Math.round(body.weight * 1000)
+          : null;
+      const rawLength = isWeightless ? 0 : body.length ?? body.dimensions?.length ?? null;
+      const rawWidth = isWeightless ? 0 : body.width ?? body.dimensions?.width ?? null;
+      const rawHeight = isWeightless ? 0 : body.height ?? body.dimensions?.height ?? null;
+      const seoWithType = mergeProductTypeMetadataIntoSeo(sanitizeAdminProductSeo(body.seo), {
+        productType: resolvedProductType,
         digitalAssetUrl: body.digitalAssetUrl,
+        digitalInstructions: body.digitalInstructions,
+        serviceDeliveryType: body.serviceDeliveryType,
+        serviceDuration: body.serviceDuration,
+        serviceInstructions: body.serviceInstructions,
+        serviceContactWhatsapp: body.serviceContactWhatsapp,
+      });
+      const seo = mergeAdminExtendedMetadataIntoSeo(seoWithType, {
+        brand: body.brand,
+        lowStockThreshold: body.lowStockThreshold,
+        weightDisplay: isWeightless
+          ? null
+          : typeof body.weight === "number" && Number.isFinite(body.weight)
+            ? body.weight
+            : null,
+        weightUnit,
+        dimensionsDisplay:
+          isWeightless || (rawLength == null && rawWidth == null && rawHeight == null)
+            ? null
+            : {
+                length: rawLength,
+                width: rawWidth,
+                height: rawHeight,
+                unit: body.dimensions?.unit || "cm",
+              },
+        mediaDetails: sanitizeAdminMediaDetails(body.mediaDetails),
       });
       const variations = await sanitizeAdminProductVariations(body.variations);
       if (variations) {
@@ -3000,7 +3260,7 @@ router.post(
         });
       }
       const name = body.name.trim();
-      const slug = body.slug ? slugify(body.slug) : slugify(name);
+      const slug = await resolveUniqueAdminProductSlug(body.slug || name);
       const imageUrls = body.imageUrls?.length
         ? body.imageUrls
         : body.imageUrl
@@ -3024,15 +3284,15 @@ router.post(
             promoImagePath: imageUrls[0] || null,
             imagePaths: imageUrls,
             variations,
-            weight: body.weight ?? null,
+            weight: weightInGrams,
             notes: body.notes ?? null,
-            length: body.length ?? null,
-            width: body.width ?? null,
-            height: body.height ?? null,
+            length: rawLength == null ? null : Math.round(rawLength),
+            width: rawWidth == null ? null : Math.round(rawWidth),
+            height: rawHeight == null ? null : Math.round(rawHeight),
             status: body.status || "active",
             userId: storeOwnership?.ownerUserId ?? ((req as any).user?.id ?? 0),
             storeId: storeOwnership?.storeId ?? null,
-            isPublished: body.published ?? true,
+            isPublished: body.status === "draft" ? false : (body.published ?? true),
           } as any,
           { transaction }
         );
@@ -3129,31 +3389,138 @@ router.patch(
         (product as any).get?.("sellerSubmissionStatus") ?? (product as any).sellerSubmissionStatus
       );
       const existingSeo = (product as any).get?.("seo");
+      const existingSeoObj =
+        existingSeo && typeof existingSeo === "object" && !Array.isArray(existingSeo)
+          ? (existingSeo as Record<string, any>)
+          : {};
       const existingProductTypeMetadata = getProductTypeMetadata(
         (product as any).get?.({ plain: true }) ?? product
       );
-      const seo =
+      const nextProductType =
+        typeof body.productType !== "undefined"
+          ? normalizeProductType(body.productType)
+          : existingProductTypeMetadata.productType;
+      const isWeightlessUpdate = nextProductType === "digital" || nextProductType === "service";
+      const weightUnitUpdate =
+        body.weightUnit === "g" || body.weightUnit === "kg"
+          ? body.weightUnit
+          : existingSeoObj.weightUnit === "g"
+            ? "g"
+            : "kg";
+      const hasAnySeoOrMetaUpdate =
         typeof body.seo !== "undefined" ||
         typeof body.productType !== "undefined" ||
-        typeof body.digitalAssetUrl !== "undefined"
-          ? mergeProductTypeMetadataIntoSeo(
-              sanitizeAdminProductSeo(
-                typeof body.seo !== "undefined"
-                  ? mergeAdminProductSeoInput(existingSeo, body.seo)
-                  : existingSeo
-              ),
-              {
-                productType:
-                  typeof body.productType !== "undefined"
-                    ? body.productType
-                    : existingProductTypeMetadata.productType,
-                digitalAssetUrl:
-                  typeof body.digitalAssetUrl !== "undefined"
-                    ? body.digitalAssetUrl
-                    : existingProductTypeMetadata.digitalAssetUrl,
-              }
-            )
-          : undefined;
+        typeof body.digitalAssetUrl !== "undefined" ||
+        typeof body.digitalInstructions !== "undefined" ||
+        typeof body.serviceDeliveryType !== "undefined" ||
+        typeof body.serviceDuration !== "undefined" ||
+        typeof body.serviceInstructions !== "undefined" ||
+        typeof body.serviceContactWhatsapp !== "undefined" ||
+        typeof body.brand !== "undefined" ||
+        typeof body.lowStockThreshold !== "undefined" ||
+        typeof body.weight !== "undefined" ||
+        typeof body.weightUnit !== "undefined" ||
+        typeof body.length !== "undefined" ||
+        typeof body.width !== "undefined" ||
+        typeof body.height !== "undefined" ||
+        typeof body.dimensions !== "undefined" ||
+        typeof body.mediaDetails !== "undefined";
+
+      const seoBaseForUpdate = hasAnySeoOrMetaUpdate
+        ? mergeProductTypeMetadataIntoSeo(
+            sanitizeAdminProductSeo(
+              typeof body.seo !== "undefined"
+                ? mergeAdminProductSeoInput(existingSeo, body.seo)
+                : existingSeo
+            ),
+            {
+              productType: nextProductType,
+              digitalAssetUrl:
+                typeof body.digitalAssetUrl !== "undefined"
+                  ? body.digitalAssetUrl
+                  : existingProductTypeMetadata.digitalAssetUrl,
+              digitalInstructions:
+                typeof body.digitalInstructions !== "undefined"
+                  ? body.digitalInstructions
+                  : existingProductTypeMetadata.digitalInstructions,
+              serviceDeliveryType:
+                typeof body.serviceDeliveryType !== "undefined"
+                  ? body.serviceDeliveryType
+                  : existingProductTypeMetadata.serviceDeliveryType,
+              serviceDuration:
+                typeof body.serviceDuration !== "undefined"
+                  ? body.serviceDuration
+                  : existingProductTypeMetadata.serviceDuration,
+              serviceInstructions:
+                typeof body.serviceInstructions !== "undefined"
+                  ? body.serviceInstructions
+                  : existingProductTypeMetadata.serviceInstructions,
+              serviceContactWhatsapp:
+                typeof body.serviceContactWhatsapp !== "undefined"
+                  ? body.serviceContactWhatsapp
+                  : existingProductTypeMetadata.serviceContactWhatsapp,
+            }
+          )
+        : undefined;
+
+      const nextLengthVal =
+        typeof body.length !== "undefined"
+          ? body.length
+          : typeof body.dimensions?.length !== "undefined"
+            ? body.dimensions.length
+            : undefined;
+      const nextWidthVal =
+        typeof body.width !== "undefined"
+          ? body.width
+          : typeof body.dimensions?.width !== "undefined"
+            ? body.dimensions.width
+            : undefined;
+      const nextHeightVal =
+        typeof body.height !== "undefined"
+          ? body.height
+          : typeof body.dimensions?.height !== "undefined"
+            ? body.dimensions.height
+            : undefined;
+
+      const seo = hasAnySeoOrMetaUpdate
+        ? mergeAdminExtendedMetadataIntoSeo(
+            {
+              ...existingSeoObj,
+              ...(seoBaseForUpdate && typeof seoBaseForUpdate === "object"
+                ? seoBaseForUpdate
+                : {}),
+            },
+            {
+              brand: typeof body.brand !== "undefined" ? body.brand : undefined,
+              lowStockThreshold:
+                typeof body.lowStockThreshold !== "undefined"
+                  ? body.lowStockThreshold
+                  : undefined,
+              weightDisplay: isWeightlessUpdate
+                ? null
+                : typeof body.weight !== "undefined"
+                  ? body.weight
+                  : undefined,
+              weightUnit: weightUnitUpdate,
+              dimensionsDisplay: isWeightlessUpdate
+                ? null
+                : typeof nextLengthVal !== "undefined" ||
+                    typeof nextWidthVal !== "undefined" ||
+                    typeof nextHeightVal !== "undefined"
+                  ? {
+                      length: nextLengthVal ?? existingSeoObj.dimensionsDisplay?.length ?? null,
+                      width: nextWidthVal ?? existingSeoObj.dimensionsDisplay?.width ?? null,
+                      height: nextHeightVal ?? existingSeoObj.dimensionsDisplay?.height ?? null,
+                      unit: body.dimensions?.unit || existingSeoObj.dimensionsDisplay?.unit || "cm",
+                    }
+                  : undefined,
+              mediaDetails:
+                typeof body.mediaDetails !== "undefined"
+                  ? sanitizeAdminMediaDetails(body.mediaDetails) ?? {}
+                  : undefined,
+            }
+          )
+        : undefined;
       const existingCategoryIds = resolveProductSelectedCategories(product).map((category: any) =>
         Number(category.id)
       );
@@ -3169,7 +3536,6 @@ router.patch(
       if (body.name) {
         patch.name = body.name;
       }
-      if (body.name) patch.slug = slugify(body.name);
       if (body.price !== undefined) patch.price = body.price;
       if (body.salePrice !== undefined) patch.salePrice = body.salePrice;
       if (body.stock !== undefined) patch.stock = body.stock;
@@ -3187,11 +3553,31 @@ router.patch(
       if (body.tags !== undefined) patch.tags = body.tags;
       if (typeof seo !== "undefined") patch.seo = seo;
       if (typeof variations !== "undefined") patch.variations = variations;
-      if (body.weight !== undefined) patch.weight = body.weight;
+      if (isWeightlessUpdate) {
+        patch.weight = 0;
+        patch.length = 0;
+        patch.width = 0;
+        patch.height = 0;
+      } else {
+        if (body.weight !== undefined) {
+          patch.weight =
+            body.weight === null
+              ? null
+              : weightUnitUpdate === "g"
+                ? Math.round(body.weight)
+                : Math.round(body.weight * 1000);
+        }
+        if (nextLengthVal !== undefined) {
+          patch.length = nextLengthVal === null ? null : Math.round(nextLengthVal);
+        }
+        if (nextWidthVal !== undefined) {
+          patch.width = nextWidthVal === null ? null : Math.round(nextWidthVal);
+        }
+        if (nextHeightVal !== undefined) {
+          patch.height = nextHeightVal === null ? null : Math.round(nextHeightVal);
+        }
+      }
       if (body.notes !== undefined) patch.notes = body.notes;
-      if (body.length !== undefined) patch.length = body.length;
-      if (body.width !== undefined) patch.width = body.width;
-      if (body.height !== undefined) patch.height = body.height;
       if (body.imageUrls !== undefined) {
         patch.imagePaths = body.imageUrls;
         patch.promoImagePath = body.imageUrls?.[0] || null;
@@ -3199,8 +3585,13 @@ router.patch(
         patch.promoImagePath = body.imageUrl;
         patch.imagePaths = body.imageUrl ? [body.imageUrl] : [];
       }
-      if (body.status !== undefined) patch.status = body.status;
-      if (body.published !== undefined) {
+      if (body.status !== undefined) {
+        patch.status = body.status;
+        if (body.status === "draft") {
+          patch.isPublished = false;
+        }
+      }
+      if (body.published !== undefined && body.status !== "draft") {
         const publishGatePatch = assertAdminPublishAllowed(product, {
           nextPublished: body.published,
           route: "update",
@@ -3213,7 +3604,10 @@ router.patch(
       }
       if (body.slug !== undefined) {
         const normalizedSlug = String(body.slug || "").trim();
-        if (normalizedSlug) patch.slug = slugify(normalizedSlug);
+        const currentSlug = String((product as any).get?.("slug") || "").trim();
+        if (normalizedSlug && slugify(normalizedSlug) !== currentSlug) {
+          patch.slug = await resolveUniqueAdminProductSlug(normalizedSlug, idNum);
+        }
       }
 
       const updated = await sequelize.transaction(async (transaction) => {

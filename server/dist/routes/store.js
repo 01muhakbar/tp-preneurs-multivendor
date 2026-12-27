@@ -1023,6 +1023,18 @@ const toProductListItem = (product) => {
         ? plain.seo
         : {};
     const productTypeMetadata = getProductTypeMetadata(plain);
+    const storedWeightGrams = toNumber(plain?.weight);
+    const storedWeightUnit = seoSource?.weightUnit === "g" || seoSource?.weightUnit === "kg"
+        ? seoSource.weightUnit
+        : storedWeightGrams && storedWeightGrams >= 50
+            ? "g"
+            : "kg";
+    const storedWeightDisplay = typeof seoSource?.weightDisplay === "number" && Number.isFinite(seoSource.weightDisplay)
+        ? seoSource.weightDisplay
+        : storedWeightGrams;
+    const storedDimsDisplay = seoSource?.dimensionsDisplay && typeof seoSource.dimensionsDisplay === "object"
+        ? seoSource.dimensionsDisplay
+        : null;
     const normalizedTags = Array.isArray(plain?.tags)
         ? plain.tags
             .map((entry) => String(entry ?? "").trim())
@@ -1062,12 +1074,39 @@ const toProductListItem = (product) => {
         storeSlug: store?.slug ?? null,
         store,
         productType: productTypeMetadata.productType,
+        isPhysical: productTypeMetadata.isPhysical,
         isDigital: productTypeMetadata.isDigital,
+        isService: productTypeMetadata.isService,
+        digitalInstructions: productTypeMetadata.digitalInstructions,
+        serviceDeliveryType: productTypeMetadata.serviceDeliveryType,
+        serviceDuration: productTypeMetadata.serviceDuration,
+        serviceInstructions: productTypeMetadata.serviceInstructions,
+        serviceContactWhatsapp: productTypeMetadata.serviceContactWhatsapp,
+        brand: typeof seoSource?.brand === "string" && seoSource.brand.trim()
+            ? seoSource.brand.trim()
+            : null,
+        mediaDetails: seoSource?.mediaDetails && typeof seoSource.mediaDetails === "object"
+            ? seoSource.mediaDetails
+            : {},
+        notes: typeof plain?.notes === "string" && plain.notes.trim() ? plain.notes.trim() : null,
         seo,
         stock: plain?.stock ?? null,
         preOrder: Boolean(plain?.preOrder),
         preorderDays: toNumber(plain?.preorderDays),
-        weight: toNumber(plain?.weight),
+        weight: storedWeightDisplay,
+        weightGrams: storedWeightGrams,
+        weightUnit: storedWeightUnit,
+        length: storedDimsDisplay?.length ?? toNumber(plain?.length),
+        width: storedDimsDisplay?.width ?? toNumber(plain?.width),
+        height: storedDimsDisplay?.height ?? toNumber(plain?.height),
+        dimensions: storedDimsDisplay || plain?.length || plain?.width || plain?.height
+            ? {
+                length: storedDimsDisplay?.length ?? toNumber(plain?.length),
+                width: storedDimsDisplay?.width ?? toNumber(plain?.width),
+                height: storedDimsDisplay?.height ?? toNumber(plain?.height),
+                unit: storedDimsDisplay?.unit || "cm",
+            }
+            : null,
         condition: plain?.condition ?? null,
         variations: plain?.variations ?? null,
         hasVariants: Boolean(plain?.variations &&
@@ -1620,35 +1659,22 @@ router.get("/products/:id", async (req, res, next) => {
             }
             where.storeId = Number(store.id);
         }
-        const productStoreInclude = storeSlug
-            ? buildPublicOperationalStoreInclude({
-                attributes: [
-                    "id",
-                    "name",
-                    "slug",
-                    "status",
-                    "description",
-                    "logoUrl",
-                    "phone",
-                    "email",
-                    "whatsapp",
-                    "createdAt",
-                ],
-            })
-            : buildPublicOperationalStoreInclude({
-                attributes: [
-                    "id",
-                    "name",
-                    "slug",
-                    "status",
-                    "description",
-                    "logoUrl",
-                    "phone",
-                    "email",
-                    "whatsapp",
-                    "createdAt",
-                ],
-            });
+        const productStoreInclude = buildPublicOperationalStoreInclude({
+            attributes: [
+                "id",
+                "name",
+                "slug",
+                "status",
+                "description",
+                "city",
+                "province",
+                "logoUrl",
+                "phone",
+                "email",
+                "whatsapp",
+                "createdAt",
+            ],
+        });
         const product = await Product.findOne({
             where: buildPublicProductWhere(where),
             attributes: [
@@ -1656,17 +1682,23 @@ router.get("/products/:id", async (req, res, next) => {
                 "name",
                 "slug",
                 "sku",
+                "barcode",
                 "price",
                 "salePrice",
                 "stock",
                 "description",
+                "notes",
                 "storeId",
                 "categoryId",
+                "defaultCategoryId",
                 "status",
                 "isPublished",
                 "preOrder",
                 "preorderDays",
                 "weight",
+                "length",
+                "width",
+                "height",
                 "condition",
                 "variations",
                 "seo",
@@ -1674,9 +1706,14 @@ router.get("/products/:id", async (req, res, next) => {
                 "imagePaths",
                 "tags",
                 "updatedAt",
+                [
+                    sequelize.literal("(SELECT COALESCE(SUM(oi.quantity), 0) FROM order_items oi WHERE oi.product_id = Product.id)"),
+                    "soldCount",
+                ],
             ],
             include: [
                 { model: Category, as: "category", attributes: ["id", "name", "code"] },
+                { model: Category, as: "defaultCategory", attributes: ["id", "name", "code"], required: false },
                 productStoreInclude,
             ],
         });
@@ -1741,19 +1778,50 @@ router.get("/products/:id", async (req, res, next) => {
         const sanitizedVariations = await sanitizeVariationsForRuntime(productPlain?.variations, {
             storeId: Number(productPlain?.storeId) || null,
         });
+        let assignedCategories = [];
+        if (Number.isFinite(productId) && productId > 0) {
+            try {
+                const catLinks = await ProductCategory.findAll({
+                    where: { productId },
+                    attributes: ["categoryId"],
+                    raw: true,
+                });
+                const linkedIds = Array.from(new Set(catLinks
+                    .map((row) => Number(row?.categoryId))
+                    .filter((id) => Number.isFinite(id) && id > 0)));
+                if (linkedIds.length > 0) {
+                    const catRows = await Category.findAll({
+                        where: { id: { [Op.in]: linkedIds } },
+                        attributes: ["id", "name", "code"],
+                    });
+                    assignedCategories = catRows.map((cat) => ({
+                        id: Number(cat.id),
+                        name: String(cat.name || ""),
+                        slug: cat.code ? String(cat.code) : null,
+                    }));
+                }
+            }
+            catch {
+                assignedCategories = [];
+            }
+        }
         const productWithStats = {
             ...productPlain,
             id: Number.isFinite(productId) && productId > 0 ? productId : productPlain?.id,
+            category: productPlain?.defaultCategory || productPlain?.category || null,
             published: productPlain?.published ?? productPlain?.isPublished ?? false,
             isPublished: productPlain?.isPublished ?? Boolean(productPlain?.published),
             ratingAvg: stats.ratingAvg ?? 0,
             reviewCount: stats.reviewCount ?? 0,
+            soldCount: Math.max(0, Math.round(toSafeNumber(productPlain?.soldCount ?? productPlain?.sold_count, 0))),
             variations: sanitizedVariations,
         };
         const sellerInfo = await serializePublicSellerInfo(productPlain?.store ?? null);
+        res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         res.json({
             data: {
                 ...toProductListItem(productWithStats),
+                categories: assignedCategories,
                 description: productPlain?.description ?? null,
                 reviews: detailedReviews,
                 sellerInfo,

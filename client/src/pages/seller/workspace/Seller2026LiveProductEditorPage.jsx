@@ -853,6 +853,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       queryClient.invalidateQueries({ queryKey: ["admin-products"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "products"] });
       queryClient.invalidateQueries({ queryKey: ["storefront", "products"] });
+      queryClient.invalidateQueries({ queryKey: ["storefront", "product"] });
       queryClient.invalidateQueries({ queryKey: ["public-products"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });
     },
@@ -873,6 +874,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       queryClient.invalidateQueries({ queryKey: ["admin-products"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "products"] });
       queryClient.invalidateQueries({ queryKey: ["storefront", "products"] });
+      queryClient.invalidateQueries({ queryKey: ["storefront", "product"] });
       queryClient.invalidateQueries({ queryKey: ["public-products"] });
       queryClient.invalidateQueries({ queryKey: ["products"] });
     },

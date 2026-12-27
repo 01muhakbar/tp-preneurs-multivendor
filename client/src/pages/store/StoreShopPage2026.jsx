@@ -8,6 +8,7 @@ import { getStoreCustomization } from "../../api/public/storeCustomizationPublic
 import { useCategories, useProducts } from "../../storefront.jsx";
 import { useCart } from "../../hooks/useCart.ts";
 import { productHasVariantSelections } from "../../utils/publicProductVariations.js";
+import { formatCurrency } from "../../utils/format.js";
 import { useStorefrontWishlist } from "../../utils/storefrontWishlist.js";
 import ShopCategoryRail2026 from "./shop2026/ShopCategoryRail2026.jsx";
 import ShopFilters2026 from "./shop2026/ShopFilters2026.jsx";
@@ -284,7 +285,12 @@ export default function StoreShopPage2026() {
     discounted ? { key: "discounted", label: isIndo ? "Promo Diskon" : "On Sale" } : null,
     preOrder ? { key: "preOrder", label: "Pre-Order" } : null,
     minPrice !== null || maxPrice !== null
-      ? { key: "price", label: isIndo ? `Rp ${minPrice ?? 0} - Rp ${maxPrice ?? "Maks"}` : `Rp ${minPrice ?? 0} - Rp ${maxPrice ?? "Max"}` }
+      ? {
+          key: "price",
+          label: isIndo
+            ? `${formatCurrency(minPrice ?? 0)} - ${maxPrice !== null ? formatCurrency(maxPrice) : "Maks"}`
+            : `${formatCurrency(minPrice ?? 0)} - ${maxPrice !== null ? formatCurrency(maxPrice) : "Max"}`,
+        }
       : null,
     minRating !== null ? { key: "minRating", label: isIndo ? `★ ${minRating}+` : `★ ${minRating}+` } : null,
   ].filter(Boolean);

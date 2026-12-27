@@ -1,4 +1,5 @@
 import {
+  Eye,
   Heart,
   MapPin,
   Star,
@@ -18,6 +19,7 @@ export default function ShopProductCard2026({
   isWishlisted,
   onToggleWishlist,
   onAdd,
+  onQuickView,
 }) {
   const { i18n } = useTranslation();
 
@@ -255,42 +257,59 @@ export default function ShopProductCard2026({
               </span>
             </div>
 
-            {/* Quick Add to Cart Button */}
-            {card.isPurchasable ? (
-              <button
-                type="button"
-                className="tp-shopee-card__quick-cart"
-                onClick={handleQuickAdd}
-                title={
-                  card.hasVariants
-                    ? isIndo
-                      ? "Pilih Varian Produk"
-                      : "Select Product Options"
-                    : isIndo
-                      ? "Tambah ke Keranjang"
-                      : "Add to Cart"
-                }
-                aria-label={
-                  card.hasVariants
-                    ? isIndo
-                      ? "Pilih Varian Produk"
-                      : "Select Product Options"
-                    : isIndo
-                      ? "Tambah ke Keranjang"
-                      : "Add to Cart"
-                }
-              >
-                {isAdding ? (
-                  <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <ShoppingCartPlus className="w-3.5 h-3.5" />
-                )}
-              </button>
-            ) : (
-              <span className="tp-shopee-card__unavailable">
-                {isIndo ? "Habis" : "Sold Out"}
-              </span>
-            )}
+            {/* Quick View & Quick Add to Cart Buttons */}
+            <div className="flex items-center gap-1.5">
+              {typeof onQuickView === "function" ? (
+                <button
+                  type="button"
+                  className="tp-shopee-card__quick-cart"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    onQuickView(card);
+                  }}
+                  title={isIndo ? "Lihat Cepat" : "Quick View"}
+                  aria-label={isIndo ? "Lihat Cepat" : "Quick View"}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </button>
+              ) : null}
+              {card.isPurchasable ? (
+                <button
+                  type="button"
+                  className="tp-shopee-card__quick-cart"
+                  onClick={handleQuickAdd}
+                  title={
+                    card.hasVariants
+                      ? isIndo
+                        ? "Pilih Varian Produk"
+                        : "Select Product Options"
+                      : isIndo
+                        ? "Tambah ke Keranjang"
+                        : "Add to Cart"
+                  }
+                  aria-label={
+                    card.hasVariants
+                      ? isIndo
+                        ? "Pilih Varian Produk"
+                        : "Select Product Options"
+                      : isIndo
+                        ? "Tambah ke Keranjang"
+                        : "Add to Cart"
+                  }
+                >
+                  {isAdding ? (
+                    <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                  ) : (
+                    <ShoppingCartPlus className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              ) : (
+                <span className="tp-shopee-card__unavailable">
+                  {isIndo ? "Habis" : "Sold Out"}
+                </span>
+              )}
+            </div>
           </div>
         </div>
       </Link>

@@ -163,6 +163,7 @@ export const normalizeAdminProduct2026 = (product) => {
     id,
     name: product?.name || product?.title || `Product #${id}`,
     sku: resolveSku(product),
+    storeName: String(product?.store?.name || "").trim() || "",
     category: resolveCategoryName(product),
     price,
     priceLabel: moneyIDR(price),
@@ -231,12 +232,22 @@ export const buildAdminProducts2026Params = ({ filters, page, limit = PRODUCT_LI
 
 export const computeAdminProducts2026Stats = ({ products, meta }) => {
   const rows = Array.isArray(products) ? products : [];
+  const serverStats = meta?.stats && typeof meta.stats === "object" ? meta.stats : null;
   return {
-    total: asNumber(meta?.total, rows.length),
-    published: rows.filter((product) => product.published).length,
-    draft: rows.filter((product) => !product.published || product.statusCode === "draft").length,
-    reviewQueue: asNumber(meta?.reviewQueue?.total, 0),
-    outOfStock: rows.filter((product) => product.stock <= 0).length,
+    total: asNumber(serverStats?.total ?? meta?.total, rows.length),
+    published:
+      typeof serverStats?.published === "number"
+        ? serverStats.published
+        : rows.filter((product) => product.published).length,
+    draft:
+      typeof serverStats?.draft === "number"
+        ? serverStats.draft
+        : rows.filter((product) => !product.published || product.statusCode === "draft").length,
+    reviewQueue: asNumber(serverStats?.reviewQueue ?? meta?.reviewQueue?.total, 0),
+    outOfStock:
+      typeof serverStats?.outOfStock === "number"
+        ? serverStats.outOfStock
+        : rows.filter((product) => product.stock <= 0).length,
   };
 };
 

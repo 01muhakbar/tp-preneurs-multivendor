@@ -64,6 +64,11 @@ function AdminProductThumbnail({ product, alt = "" }) {
   }, [product]);
 
   const [index, setIndex] = useState(0);
+  const candidatesKey = candidates.join("|");
+
+  useEffect(() => {
+    setIndex(0);
+  }, [product?.id, candidatesKey]);
 
   const currentSrc = candidates[index] || FALLBACK_PRODUCT_IMAGE;
 
@@ -496,18 +501,73 @@ export default function AdminProducts2026View({
   onImportFile,
   onBulkAction,
   onPageChange,
+  deleteDialog = null,
+  onCloseDeleteDialog,
+  onConfirmDelete,
+  revisionDialog = null,
+  onCloseRevisionDialog,
+  onConfirmRevision,
+  importDialogOpen = false,
+  importResult = null,
+  onOpenImportDialog,
+  onCloseImportDialog,
 }) {
-  const { t } = useTranslation("admin");
+  const { t, i18n } = useTranslation("admin");
+  const isId = String(i18n.language || "").toLowerCase().startsWith("id");
   const fileInputRef = useRef(null);
   const openMenuRef = useRef(null);
+  const exportMenuRef = useRef(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [openActionMenuId, setOpenActionMenuId] = useState(null);
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [revisionNoteDraft, setRevisionNoteDraft] = useState("");
+  const [selectedImportFile, setSelectedImportFile] = useState(null);
   const [viewMode, setViewMode] = useState("table");
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const allSelected = products.length > 0 && products.every((product) => selectedSet.has(Number(product.id)));
   const anySelected = selectedSet.size > 0;
   const disableMutations = operationState.busy;
+
+  useEffect(() => {
+    if (revisionDialog) setRevisionNoteDraft(revisionDialog.note || "");
+  }, [revisionDialog]);
+
+  useEffect(() => {
+    if (!importDialogOpen) setSelectedImportFile(null);
+  }, [importDialogOpen]);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setExportMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [exportMenuOpen]);
+
+  const handleDownloadAdminCsvTemplate = () => {
+    const csvContent = [
+      "name,sku,price,salePrice,stock,status,published,description,tags",
+      '"Contoh Produk Admin","ADM-SKU-001",35000,29000,25,"active","true","Deskripsi singkat produk","kampus,unggulan"',
+    ].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "tp-preneurs-admin-import-template.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     if (!openActionMenuId) return undefined;
@@ -553,10 +613,50 @@ export default function AdminProducts2026View({
           </nav>
         </div>
         <div className="ap26-header__actions">
-          <ActionButton icon={Download} disabled={operationState.exporting} onClick={() => onExport("json")}>
-            {operationState.exporting ? t("products.Exporting") : t("products.Export")}
-          </ActionButton>
-          <ActionButton icon={Upload} disabled={operationState.importing || !permissions.canCreate} onClick={() => fileInputRef.current?.click()}>
+          <div className="ap26-more-actions" ref={exportMenuRef}>
+            <ActionButton
+              icon={Download}
+              disabled={operationState.exporting}
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+            >
+              {operationState.exporting ? t("products.Exporting") : t("products.Export")}
+            </ActionButton>
+            {exportMenuOpen ? (
+              <div
+                className="ap26-more-menu"
+                role="menu"
+                style={{ left: 0, right: "auto", top: "calc(100% + 4px)", bottom: "auto", minWidth: 180, zIndex: 100 }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExport("csv");
+                  }}
+                >
+                  <Download size={15} />
+                  <span>{isId ? "Ekspor CSV (Excel)" : "Export CSV (Excel)"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExport("json");
+                  }}
+                >
+                  <Download size={15} />
+                  <span>{isId ? "Ekspor JSON" : "Export JSON"}</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <ActionButton
+            icon={Upload}
+            disabled={operationState.importing || !permissions.canCreate}
+            onClick={() => (onOpenImportDialog ? onOpenImportDialog() : fileInputRef.current?.click())}
+          >
             {operationState.importing ? t("products.Importing") : t("products.Import")}
           </ActionButton>
           <BulkActionsMenu
@@ -705,14 +805,38 @@ export default function AdminProducts2026View({
                     </div>
                   </div>
                   
-                  <div className="ap26-grid-item-image">
+                  <div
+                    className="ap26-grid-item-image"
+                    role="button"
+                    tabIndex={0}
+                    style={{ cursor: "pointer" }}
+                    onClick={() => onViewProduct(product)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") onViewProduct(product);
+                    }}
+                  >
                     <AdminProductThumbnail product={product} />
                   </div>
                   
                   <div className="ap26-grid-item-details">
-                    <strong>{product.name}</strong>
-                    <span className="ap26-grid-sku">{t("products.SKU")}: {product.sku}</span>
-                    <span className="ap26-grid-category">{product.category}</span>
+                    <strong
+                      role="button"
+                      tabIndex={0}
+                      style={{ cursor: "pointer" }}
+                      onClick={() => onViewProduct(product)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") onViewProduct(product);
+                      }}
+                    >
+                      {product.name}
+                    </strong>
+                    <span className="ap26-grid-sku">
+                      {t("products.SKU")}: {product.sku}
+                    </span>
+                    <span className="ap26-grid-category">
+                      {product.category}
+                      {product.storeName ? ` · ${product.storeName}` : " · Global (Admin)"}
+                    </span>
                     <ProductTypeBadge product={product} />
                     
                     <div className="ap26-grid-prices">
@@ -726,12 +850,24 @@ export default function AdminProducts2026View({
                       <span className="ap26-grid-stock">{t("products.Stock")}: {product.stock}</span>
                       <StatusBadge statusCode={product.statusCode} statusLabel={product.statusLabel} />
                     </div>
-                    <PublishToggle
-                      checked={product.published}
-                      busy={updating}
-                      disabled={!permissions.canUpdate || !product.canUseListToggle}
-                      onChange={() => onTogglePublished(product)}
-                    />
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <IconButton label={t("products.View product")} onClick={() => onViewProduct(product)}>
+                        <Eye size={15} />
+                      </IconButton>
+                      <IconButton
+                        label={t("products.Edit product")}
+                        disabled={!permissions.canUpdate}
+                        onClick={() => onEditProduct(product)}
+                      >
+                        <Pencil size={15} />
+                      </IconButton>
+                      <PublishToggle
+                        checked={product.published}
+                        busy={updating}
+                        disabled={!permissions.canUpdate || !product.canUseListToggle}
+                        onChange={() => onTogglePublished(product)}
+                      />
+                    </div>
                   </div>
                 </div>
               );
@@ -799,7 +935,9 @@ export default function AdminProducts2026View({
                           <AdminProductThumbnail product={product} />
                           <div>
                             <strong>{product.name}</strong>
-                            <span>{t("products.SKU")}: {product.sku}</span>
+                            <span>
+                              {t("products.SKU")}: {product.sku} · {product.storeName || "Global (Admin)"}
+                            </span>
                             <ProductTypeBadge product={product} />
                           </div>
                         </div>
@@ -871,6 +1009,231 @@ export default function AdminProducts2026View({
           <span>{t("products.Delete")}</span>
         </button>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {deleteDialog ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={() => !disableMutations && onCloseDeleteDialog?.()}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {isId ? "Konfirmasi Hapus Produk" : "Confirm Delete Product"}
+              </h3>
+              <button
+                type="button"
+                onClick={onCloseDeleteDialog}
+                disabled={disableMutations}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+              {deleteDialog.mode === "bulk"
+                ? isId
+                  ? `Anda yakin ingin menghapus ${deleteDialog.ids?.length || 0} produk terpilih? Tindakan ini tidak dapat dibatalkan.`
+                  : `Are you sure you want to delete ${deleteDialog.ids?.length || 0} selected product(s)? This action cannot be undone.`
+                : isId
+                  ? `Anda yakin ingin menghapus "${deleteDialog.product?.name}"? Tindakan ini tidak dapat dibatalkan.`
+                  : `Are you sure you want to delete "${deleteDialog.product?.name}"? This action cannot be undone.`}
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={disableMutations}
+                onClick={onCloseDeleteDialog}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {isId ? "Batal" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                disabled={disableMutations}
+                onClick={onConfirmDelete}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                {disableMutations
+                  ? isId
+                    ? "Menghapus..."
+                    : "Deleting..."
+                  : isId
+                    ? "Ya, Hapus"
+                    : "Yes, Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Request Revision Modal */}
+      {revisionDialog ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={() => !disableMutations && onCloseRevisionDialog?.()}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {isId ? "Minta Revisi ke Seller" : "Request Revision from Seller"}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {revisionDialog.product?.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onCloseRevisionDialog}
+                disabled={disableMutations}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <label className="mt-4 block text-xs font-semibold text-slate-700 dark:text-slate-200">
+              {isId ? "Catatan Revisi untuk Seller (Opsional)" : "Revision Note for Seller (Optional)"}
+            </label>
+            <textarea
+              rows={4}
+              maxLength={1000}
+              value={revisionNoteDraft}
+              onChange={(event) => setRevisionNoteDraft(event.target.value)}
+              placeholder={
+                isId
+                  ? "Jelaskan bagian yang perlu diperbaiki (misal: foto produk buram, kategori kurang sesuai, deskripsi belum lengkap)..."
+                  : "Explain what the seller should revise before resubmitting..."
+              }
+              className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#034c85] focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            />
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={disableMutations}
+                onClick={onCloseRevisionDialog}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {isId ? "Batal" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                disabled={disableMutations}
+                onClick={() => onConfirmRevision?.(revisionNoteDraft)}
+                className="rounded-lg bg-[#fe6f05] px-4 py-2 text-sm font-semibold text-white hover:bg-[#e56200] disabled:opacity-60"
+              >
+                {disableMutations
+                  ? isId
+                    ? "Mengirim..."
+                    : "Sending..."
+                  : isId
+                    ? "Kirim Permintaan Revisi"
+                    : "Send Revision Request"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Import CSV / JSON Modal */}
+      {importDialogOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          onClick={() => !operationState.importing && onCloseImportDialog?.()}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {isId ? "Impor Produk (CSV / JSON)" : "Import Products (CSV / JSON)"}
+              </h3>
+              <button
+                type="button"
+                onClick={onCloseImportDialog}
+                disabled={operationState.importing}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+              {isId
+                ? "Unggah file CSV atau JSON hasil ekspor katalog untuk menambahkan atau memperbarui produk secara massal."
+                : "Upload a CSV or exported JSON file to bulk create or update catalog products."}
+            </p>
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={handleDownloadAdminCsvTemplate}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <Download size={14} />
+                <span>{isId ? "Unduh Contoh Template CSV" : "Download Sample CSV Template"}</span>
+              </button>
+            </div>
+            <div className="mt-4">
+              <input
+                type="file"
+                accept=".csv,.json,text/csv,application/json"
+                onChange={(event) => setSelectedImportFile(event.target.files?.[0] || null)}
+                className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#034c85] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-[#023b68] dark:text-slate-300"
+              />
+            </div>
+            {importResult ? (
+              <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50/70 p-3 text-xs text-slate-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-100">
+                <p className="font-bold">
+                  {isId
+                    ? `Ringkasan Impor: Dibuat ${Number(importResult.created ?? importResult.inserted ?? 0)} • Diperbarui ${Number(importResult.updated ?? 0)} • Dilewati/Gagal ${Number(importResult.failed ?? importResult.skipped ?? 0)}`
+                    : `Import Summary: Created ${Number(importResult.created ?? importResult.inserted ?? 0)} • Updated ${Number(importResult.updated ?? 0)} • Skipped/Failed ${Number(importResult.failed ?? importResult.skipped ?? 0)}`}
+                </p>
+                {Array.isArray(importResult.errors) && importResult.errors.length > 0 ? (
+                  <ul className="mt-2 list-disc pl-4 space-y-0.5">
+                    {importResult.errors.slice(0, 5).map((err, idx) => (
+                      <li key={idx}>
+                        {typeof err === "string"
+                          ? err
+                          : `${err.row ? `Row ${err.row}: ` : ""}${err.message || JSON.stringify(err)}`}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={operationState.importing}
+                onClick={onCloseImportDialog}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                {isId ? "Tutup" : "Close"}
+              </button>
+              <button
+                type="button"
+                disabled={!selectedImportFile || operationState.importing}
+                onClick={() => selectedImportFile && onImportFile?.(selectedImportFile)}
+                className="rounded-lg bg-[#034c85] px-4 py-2 text-sm font-semibold text-white hover:bg-[#023b68] disabled:opacity-60"
+              >
+                {operationState.importing
+                  ? isId
+                    ? "Mengimpor..."
+                    : "Importing..."
+                  : isId
+                    ? "Mulai Impor"
+                    : "Start Import"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

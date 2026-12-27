@@ -186,7 +186,8 @@ function BasicStep({
   onSeoKeywordKeyDown,
   onRemoveSeoKeyword,
 }) {
-  const { t } = useTranslation("admin");
+  const { t, i18n } = useTranslation("admin");
+  const isIdBasic = String(i18n.language || "").toLowerCase().startsWith("id");
   const [activeBasicTab, setActiveBasicTab] = useState("basic");
 
   return (
@@ -230,6 +231,13 @@ function BasicStep({
                 name="storeId"
                 label={t("productForm.Store Ownership")}
                 required
+                helper={
+                  allowGlobalStoreOption && selectedStoreId === "global"
+                    ? isIdBasic
+                      ? "Perhatian: Pilih toko operasional aktif agar produk langsung muncul di etalase /shop."
+                      : "Note: Select an active operational store so this product appears on /shop."
+                    : undefined
+                }
               >
                 <select
                   id="product-store-id"
@@ -2149,11 +2157,9 @@ export default function AdminProductForm2026View({
                 onClick={onNext}
                 disabled={isSubmitting}
               >
-                {workflow === "seller"
-                  ? String(i18n.language || "").toLowerCase().startsWith("id")
-                    ? "Lanjut"
-                    : "Continue"
-                  : t("productForm.Save & Continue")}
+                {String(i18n.language || "").toLowerCase().startsWith("id")
+                  ? "Lanjut"
+                  : "Continue"}
                 <ChevronRight size={18} />
               </button>
             ) : isEdit ? (

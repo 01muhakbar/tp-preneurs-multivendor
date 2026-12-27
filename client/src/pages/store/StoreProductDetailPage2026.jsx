@@ -4,12 +4,15 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   Award,
   BadgeCheck,
+  Briefcase,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Clock,
+  Download,
+  Globe,
   Heart,
   Home,
   Leaf,
@@ -17,6 +20,7 @@ import {
   MapPin,
   MessageCircle,
   Minus,
+  Package,
   PackageCheck,
   Plus,
   RotateCcw,
@@ -32,6 +36,7 @@ import {
   Truck,
   Wallet,
   X,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -740,11 +745,53 @@ export default function StoreProductDetailPage2026() {
   const wishlist = useStorefrontWishlist();
   const { t, i18n } = useTranslation();
 
-  const isIndo =
-    i18n.language === "id" ||
-    i18n.language === "id-ID" ||
-    i18n.language?.startsWith("id") ||
-    (typeof window !== "undefined" && localStorage.getItem("store_language") === "Indonesia");
+  const [activeLang, setActiveLang] = useState(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "id") return "id";
+      if (stored === "English" || stored === "en") return "en";
+      const i18nLng = localStorage.getItem("i18nextLng");
+      if (i18nLng?.startsWith("id")) return "id";
+    }
+    return i18n.language || "en";
+  });
+
+  useEffect(() => {
+    const handleLanguageChanged = (lng) => setActiveLang(lng);
+    const handleCustomLang = (e) => {
+      if (e?.detail?.isoCode) setActiveLang(e.detail.isoCode);
+      else if (e?.detail?.name === "Indonesia") setActiveLang("id");
+      else if (e?.detail?.name === "English") setActiveLang("en");
+    };
+    const handleStorage = () => {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "id") setActiveLang("id");
+      else if (stored === "English" || stored === "en") setActiveLang("en");
+      else setActiveLang(i18n.language || "en");
+    };
+
+    i18n.on("languageChanged", handleLanguageChanged);
+    window.addEventListener("store_language_changed", handleCustomLang);
+    window.addEventListener("storage", handleStorage);
+
+    return () => {
+      i18n.off("languageChanged", handleLanguageChanged);
+      window.removeEventListener("store_language_changed", handleCustomLang);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [i18n]);
+
+  const isIndo = useMemo(() => {
+    if (String(activeLang || "").toLowerCase().startsWith("id")) return true;
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "id") return true;
+      if (stored === "English" || stored === "en") return false;
+      const i18nLng = localStorage.getItem("i18nextLng");
+      if (i18nLng?.startsWith("id")) return true;
+    }
+    return false;
+  }, [activeLang]);
 
   const productQuery = useProduct(slug);
   const product = normalizePayload(productQuery.data);
@@ -756,6 +803,8 @@ export default function StoreProductDetailPage2026() {
   const [isDescExpanded, setIsDescExpanded] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [activeReviewFilter, setActiveReviewFilter] = useState("all");
+  const [showAllReviews, setShowAllReviews] = useState(false);
+  const [trustModalTopic, setTrustModalTopic] = useState(null);
 
   const variationGroups = useMemo(() => normalizeVariationGroups(product), [product]);
   const selectedVariant = useMemo(
@@ -822,8 +871,36 @@ export default function StoreProductDetailPage2026() {
       productSeoTitle || `${product.name}${storeName ? ` - ${storeName}` : ""} | TP PRENEURS`;
   }, [product?.name, product?.seo?.metaTitle, storeName]);
   const storeSlug = text(storeInfo?.slug, product?.storeSlug, product?.store?.slug);
-  const storeCity = text(product?.store?.city, storeInfo?.city, "Kota Makassar");
+  const storeCity = text(product?.store?.city, storeInfo?.city, "");
   const storeLogo = resolveAssetUrl(storeInfo?.logoUrl || product?.store?.logoUrl);
+
+  const productType = String(
+    product?.productType ||
+      product?.seo?.productType ||
+      (product?.isDigital ? "digital" : product?.isService ? "service" : "physical")
+  ).toLowerCase();
+  const isDigitalProduct = productType === "digital" || Boolean(product?.isDigital);
+  const isServiceProduct = productType === "service" || Boolean(product?.isService);
+  const isPhysicalProduct = !isDigitalProduct && !isServiceProduct;
+
+  const mediaDetailsMap = useMemo(() => {
+    const raw =
+      (product?.mediaDetails && typeof product.mediaDetails === "object"
+        ? product.mediaDetails
+        : product?.seo?.mediaDetails && typeof product.seo.mediaDetails === "object"
+          ? product.seo.mediaDetails
+          : {}) || {};
+    const mapped = {};
+    Object.entries(raw).forEach(([key, val]) => {
+      if (val && typeof val === "object") {
+        mapped[key] = val;
+        mapped[resolveAssetUrl(key)] = val;
+      }
+    });
+    return mapped;
+  }, [product?.mediaDetails, product?.seo?.mediaDetails]);
+
+  const activeImageMeta = activeImage ? mediaDetailsMap[activeImage] || null : null;
 
   const identityQuery = useQuery({
     queryKey: ["storefront", "identity", storeSlug],
@@ -848,11 +925,15 @@ export default function StoreProductDetailPage2026() {
   const storeProductCount =
     storeSummary?.productCount !== undefined && storeSummary?.productCount !== null
       ? Number(storeSummary.productCount)
-      : storeInfo?.productCount || 1;
+      : storeInfo?.productCount != null
+        ? Number(storeInfo.productCount)
+        : 1;
   const storeResponseRate =
     storeSummary?.responseRate !== undefined && storeSummary?.responseRate !== null
       ? Number(storeSummary.responseRate)
-      : storeInfo?.responseRate || 100;
+      : storeInfo?.responseRate !== undefined && storeInfo?.responseRate !== null
+        ? Number(storeInfo.responseRate)
+        : null;
 
   const filteredReviews = useMemo(() => {
     if (!reviews || reviews.length === 0) return [];
@@ -933,6 +1014,7 @@ export default function StoreProductDetailPage2026() {
   const priceWithVoucher = hasVoucher ? Math.max(0, price - voucherDiscount) : price;
 
   const rawWhatsApp =
+    (isServiceProduct && product?.serviceContactWhatsapp) ||
     storeInfo?.chatHref ||
     storeInfo?.whatsapp ||
     storeInfo?.phone ||
@@ -1014,7 +1096,35 @@ export default function StoreProductDetailPage2026() {
     setQuantity(1);
     setActiveImageIndex(0);
     setIsDescExpanded(false);
+    setActiveReviewFilter("all");
+    setShowAllReviews(false);
+    setTrustModalTopic(null);
   }, [getProductSlug(product), variationGroups.length]);
+
+  const handleShareProduct = async () => {
+    const shareUrl = typeof window !== "undefined" ? window.location.href : "";
+    const shareTitle = getProductName(product);
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({
+          title: shareTitle,
+          text: isIndo
+            ? `Lihat ${shareTitle} di TP Preneurs`
+            : `Check out ${shareTitle} on TP Preneurs`,
+          url: shareUrl,
+        });
+        return;
+      }
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        toast.success(isIndo ? "Tautan produk berhasil disalin." : "Product link copied to clipboard.");
+      }
+    } catch (error) {
+      if (error?.name !== "AbortError") {
+        toast.error(isIndo ? "Gagal membagikan tautan produk." : "Unable to share product link.");
+      }
+    }
+  };
 
   const handleWishlistToggle = () => {
     wishlist.toggle({
@@ -1062,9 +1172,18 @@ export default function StoreProductDetailPage2026() {
     if (!canPurchase) return;
     setIsAdding(true);
     try {
-      await cart.add(Number(product.id), quantity, buildSnapshot(product, selectedVariant));
+      const added = await cart.add(Number(product.id), quantity, buildSnapshot(product, selectedVariant));
+      if (added !== false) {
+        toast.success(
+          isIndo
+            ? `${getProductName(product)} (${quantity}) ditambahkan ke keranjang.`
+            : `${getProductName(product)} (${quantity}) added to cart.`
+        );
+      } else {
+        toast.error(isIndo ? "Gagal menambahkan ke keranjang." : "Failed to add product to cart.");
+      }
     } finally {
-      setTimeout(() => setIsAdding(false), 400);
+      setTimeout(() => setIsAdding(false), 300);
     }
   };
 
@@ -1164,7 +1283,7 @@ export default function StoreProductDetailPage2026() {
         </Link>
         <ChevronRight className="h-3 w-3 text-slate-400" />
         <Link
-          to={`/search?category=${encodeURIComponent(categorySlug)}&page=1`}
+          to={`/shop?category=${encodeURIComponent(categorySlug)}`}
           className="hover:text-[var(--pdp-navy)] dark:hover:text-white"
         >
           {categoryName}
@@ -1205,7 +1324,7 @@ export default function StoreProductDetailPage2026() {
                   >
                     <img
                       src={img}
-                      alt={`${getProductName(product)} - ${idx + 1}`}
+                      alt={mediaDetailsMap[img]?.alt || `${getProductName(product)} - ${idx + 1}`}
                       className="h-full w-full object-contain pointer-events-none select-none transition duration-200 hover:scale-105"
                       draggable={false}
                     />
@@ -1253,6 +1372,12 @@ export default function StoreProductDetailPage2026() {
               </div>
             )}
           </div>
+
+          {activeImageMeta?.caption ? (
+            <p className="px-4 sm:px-0 text-xs text-slate-500 dark:text-slate-400">
+              {activeImageMeta.caption}
+            </p>
+          ) : null}
 
           {/* Thumbnails row (Desktop Only - hidden on mobile to avoid pushing content below fold) */}
           {images.length > 1 && (
@@ -1317,31 +1442,76 @@ export default function StoreProductDetailPage2026() {
                 )}
               </div>
 
-              {/* Shopee-style Wishlist Heart Button right beside price */}
-              <button
-                type="button"
-                onClick={handleWishlistToggle}
-                aria-label="Wishlist"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-[var(--pdp-orange)] transition"
-              >
-                <Heart
-                  className={`h-5 w-5 ${
-                    isWishlisted ? "fill-[var(--pdp-orange)] text-[var(--pdp-orange)]" : ""
-                  }`}
-                />
-              </button>
+              {/* Wishlist & Share Buttons right beside price */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleShareProduct}
+                  aria-label={isIndo ? "Bagikan produk" : "Share product"}
+                  title={isIndo ? "Bagikan produk" : "Share product"}
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-[var(--pdp-navy)] dark:hover:text-sky-400 transition"
+                >
+                  <Share2 className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleWishlistToggle}
+                  aria-label="Wishlist"
+                  title={isIndo ? "Simpan ke Wishlist" : "Save to Wishlist"}
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 hover:text-[var(--pdp-orange)] transition"
+                >
+                  <Heart
+                    className={`h-5 w-5 ${
+                      isWishlisted ? "fill-[var(--pdp-orange)] text-[var(--pdp-orange)]" : ""
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
 
-            {/* Installment / Payment Hint Row */}
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-500 dark:text-slate-400">
+            {/* Interactive Payment Protection Hint Row */}
+            <button
+              type="button"
+              onClick={() => setTrustModalTopic("payment")}
+              className="flex w-full items-center justify-between text-xs font-semibold text-slate-500 hover:text-[var(--pdp-navy)] dark:text-slate-400 dark:hover:text-sky-300 transition"
+            >
               <span>{isIndo ? "Pembayaran Aman & Bergaransi" : "Secure Payment & Guaranteed"}</span>
               <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-            </div>
+            </button>
 
-            {/* Product Title */}
-            <h1 className="text-base sm:text-2xl font-black text-slate-900 leading-snug dark:text-white">
-              {getProductName(product)}
-            </h1>
+            {/* Product Type Pill + Product Title */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {isDigitalProduct ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/15 border border-purple-500/30 px-2.5 py-0.5 text-[11px] font-bold text-purple-600 dark:text-purple-300">
+                    <Zap className="h-3 w-3" />
+                    <span>{isIndo ? "Produk Digital • Akses Instan" : "Digital Product • Instant Access"}</span>
+                  </span>
+                ) : isServiceProduct ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/15 border border-orange-500/30 px-2.5 py-0.5 text-[11px] font-bold text-orange-600 dark:text-orange-300">
+                    <Briefcase className="h-3 w-3" />
+                    <span>
+                      {isIndo
+                        ? `Layanan / Jasa • ${product?.serviceDeliveryType === "onsite" ? "On-Site" : "Online"}`
+                        : `Service • ${product?.serviceDeliveryType === "onsite" ? "On-Site" : "Online"}`}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/12 border border-sky-500/25 px-2.5 py-0.5 text-[11px] font-bold text-[#034c85] dark:text-sky-300">
+                    <Package className="h-3 w-3" />
+                    <span>{isIndo ? "Produk Fisik" : "Physical Product"}</span>
+                  </span>
+                )}
+                {product?.brand ? (
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    {product.brand}
+                  </span>
+                ) : null}
+              </div>
+              <h1 className="text-base sm:text-2xl font-black text-slate-900 leading-snug dark:text-white">
+                {getProductName(product)}
+              </h1>
+            </div>
 
             {/* Ratings, Review Count & Stock Pill */}
             <div className="flex flex-wrap items-center gap-2.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -1425,8 +1595,8 @@ export default function StoreProductDetailPage2026() {
               </div>
             )}
 
-            {/* Quantity Stepper Row (Desktop only or optional) */}
-            <div className="hidden sm:flex items-center gap-4 pt-1">
+            {/* Quantity Stepper Row (Visible on BOTH Mobile & Desktop) */}
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
                 {isIndo ? "Kuantitas:" : "Quantity:"}
               </span>
@@ -1446,14 +1616,99 @@ export default function StoreProductDetailPage2026() {
             </div>
           </div>
 
-          {/* Delivery & Protection Trust Rows (Shopee Style / Store Customization) */}
+          {/* Delivery / Digital Access / Service Info & Protection Trust Rows (Interactive!) */}
           {isRightBoxEnabled && (
             <div className="space-y-0 rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden dark:border-white/10 dark:bg-slate-900/40">
-              {customBenefitItems.length > 0 ? (
+              {isDigitalProduct ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setTrustModalTopic("digital")}
+                    className="pdp26-trust-row cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Download className="h-4 w-4 text-purple-500 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-bold text-slate-900 dark:text-white block">
+                          {isIndo ? "Akses Digital Instan • Bebas Ongkir" : "Instant Digital Access • No Shipping Fee"}
+                        </span>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {isIndo
+                            ? "Tautan file & panduan akses langsung tersedia setelah pembayaran lunas"
+                            : "Download link & instructions unlock immediately after payment is verified"}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTrustModalTopic("protection")}
+                    className="pdp26-trust-row cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <ShieldCheck className="h-4 w-4 text-[var(--pdp-navy)] dark:text-sky-400 shrink-0" />
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {isIndo ? "Transaksi Terverifikasi • Perlindungan Pembeli" : "Verified Transaction • Buyer Protection"}
+                      </span>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                  </button>
+                </>
+              ) : isServiceProduct ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setTrustModalTopic("service")}
+                    className="pdp26-trust-row cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Globe className="h-4 w-4 text-[#fe6f05] shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-bold text-slate-900 dark:text-white block">
+                          {product?.serviceDeliveryType === "onsite"
+                            ? isIndo
+                              ? "Layanan On-Site / Kunjungan Lokasi"
+                              : "On-Site Service Appointment"
+                            : isIndo
+                              ? "Layanan Online / Jarak Jauh • Bebas Ongkir"
+                              : "Online Remote Service • No Shipping Fee"}
+                        </span>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {product?.serviceDuration
+                            ? `${isIndo ? "Estimasi pengerjaan:" : "Estimated duration:"} ${product.serviceDuration}`
+                            : isIndo
+                              ? "Koordinasi jadwal & brief langsung dengan penyedia jasa"
+                              : "Coordinate schedule & project brief directly with the provider"}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTrustModalTopic("protection")}
+                    className="pdp26-trust-row cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <ShieldCheck className="h-4 w-4 text-[var(--pdp-navy)] dark:text-sky-400 shrink-0" />
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {isIndo ? "Pembayaran Aman • Perlindungan Transaksi" : "Secure Payment • Transaction Protection"}
+                      </span>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
+                  </button>
+                </>
+              ) : customBenefitItems.length > 0 ? (
                 customBenefitItems.map((item, idx) => {
                   const IconComp = BENEFIT_ICON_MAP[item.icon] || ShieldCheck;
                   return (
-                    <div key={item.id || idx} className="pdp26-trust-row">
+                    <button
+                      type="button"
+                      key={item.id || idx}
+                      onClick={() => setTrustModalTopic("protection")}
+                      className="pdp26-trust-row cursor-pointer"
+                    >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <IconComp className="h-4 w-4 text-[var(--pdp-navy)] dark:text-sky-400 shrink-0" />
                         <div className="min-w-0">
@@ -1468,12 +1723,16 @@ export default function StoreProductDetailPage2026() {
                         </div>
                       </div>
                       <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
-                    </div>
+                    </button>
                   );
                 })
               ) : (
                 <>
-                  <div className="pdp26-trust-row">
+                  <button
+                    type="button"
+                    onClick={() => setTrustModalTopic("shipping")}
+                    className="pdp26-trust-row cursor-pointer"
+                  >
                     <div className="flex items-center gap-2.5">
                       <Truck className="h-4 w-4 text-[#fe6f05] shrink-0" />
                       <div>
@@ -1481,14 +1740,19 @@ export default function StoreProductDetailPage2026() {
                           {t("productDetail.deliveryEstimate")}
                         </span>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {t("productDetail.deliveryHint")} ({storeCity})
+                          {t("productDetail.deliveryHint")}
+                          {storeCity ? ` (${storeCity})` : ""}
                         </p>
                       </div>
                     </div>
                     <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
-                  </div>
+                  </button>
 
-                  <div className="pdp26-trust-row">
+                  <button
+                    type="button"
+                    onClick={() => setTrustModalTopic("protection")}
+                    className="pdp26-trust-row cursor-pointer"
+                  >
                     <div className="flex items-center gap-2.5">
                       <ShieldCheck className="h-4 w-4 text-[var(--pdp-navy)] dark:text-sky-400 shrink-0" />
                       <span className="font-bold text-slate-900 dark:text-white">
@@ -1496,14 +1760,26 @@ export default function StoreProductDetailPage2026() {
                       </span>
                     </div>
                     <ChevronRight className="h-4 w-4 text-slate-400 shrink-0" />
-                  </div>
+                  </button>
                 </>
               )}
             </div>
           )}
 
-          {/* Desktop Direct CTA Buttons */}
-          <div className="hidden gap-3 sm:flex">
+          {/* Desktop Direct CTA Buttons (Includes Chat Seller so Desktop doesn't need bottom sticky bar!) */}
+          <div className="hidden gap-2.5 sm:flex">
+            {whatsappChatHref ? (
+              <a
+                href={whatsappChatHref}
+                target="_blank"
+                rel="noreferrer"
+                className="pdp26-btn-chat-desktop"
+                title={t("productDetail.chatSeller")}
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>{t("productDetail.chat")}</span>
+              </a>
+            ) : null}
             <button
               type="button"
               onClick={handleAddToCart}
@@ -1550,27 +1826,39 @@ export default function StoreProductDetailPage2026() {
       {/* Shopee Section Divider */}
       <div className="pdp26-section-divider" />
 
-      {/* 3. Penilaian Toko / Penilaian Produk (Shopee Style matching Gambar 1 & 5) */}
+      {/* 3. Penilaian Produk (Synced with Product Reviews!) */}
       <div className="pdp26-card p-4 sm:p-5 space-y-3.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-              {storeRatingCount > 0 && storeRatingAverage ? Number(storeRatingAverage).toFixed(1) : "0.0"}
+              {reviewCount > 0 && rating > 0 ? Number(rating).toFixed(1) : "0.0"}
             </span>
             <div className="flex items-center gap-1 text-sm font-bold text-amber-500">
               <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
               <span className="text-sm font-bold text-slate-900 dark:text-white">
-                {t("productDetail.storeRating")} ({storeRatingCount})
+                {isIndo ? "Penilaian Produk" : "Product Ratings"} ({reviewCount})
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 text-xs font-bold text-[var(--pdp-navy)] dark:text-sky-400"
-          >
-            <span>{t("productDetail.viewAll")}</span>
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
+          {reviews.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveReviewFilter("all");
+                setShowAllReviews((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[var(--pdp-navy)] hover:underline dark:text-sky-400"
+            >
+              <span>
+                {showAllReviews
+                  ? isIndo
+                    ? "Tampilkan Ringkas"
+                    : "Show Less"
+                  : t("productDetail.viewAll")}
+              </span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
         </div>
 
         {/* Shopee Review Star Filter Pills */}
@@ -1600,7 +1888,7 @@ export default function StoreProductDetailPage2026() {
         {/* Reviews List */}
         {filteredReviews.length > 0 ? (
           <div className="space-y-3.5 pt-2 divide-y divide-slate-100 dark:divide-white/5">
-            {filteredReviews.map((rev) => (
+            {(showAllReviews ? filteredReviews : filteredReviews.slice(0, 5)).map((rev) => (
               <div key={rev.id} className="pt-3 first:pt-0 space-y-1.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -1639,10 +1927,10 @@ export default function StoreProductDetailPage2026() {
           </div>
         ) : (
           <div className="py-2.5 text-xs text-slate-500 dark:text-slate-400">
-            {storeRatingCount === 0
+            {reviewCount === 0
               ? isIndo
-                ? "Belum ada ulasan untuk toko ini."
-                : "No reviews for this store yet."
+                ? "Belum ada ulasan untuk produk ini."
+                : "No reviews for this product yet."
               : isIndo
                 ? "Tidak ada ulasan pada filter ini."
                 : "No reviews found for this filter."}
@@ -1677,14 +1965,28 @@ export default function StoreProductDetailPage2026() {
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {isIndo ? "Aktif beberapa saat lalu" : "Active recently"}
               </p>
-              <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
-                <MapPin className="h-3 w-3 text-slate-400" />
-                <span>{storeCity}</span>
-              </div>
+              {storeCity ? (
+                <div className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+                  <MapPin className="h-3 w-3 text-slate-400" />
+                  <span>{storeCity}</span>
+                </div>
+              ) : null}
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            {whatsappChatHref ? (
+              <a
+                href={whatsappChatHref}
+                target="_blank"
+                rel="noreferrer"
+                className="pdp26-btn-visit"
+                title={t("productDetail.chatSeller")}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>{t("productDetail.chat")}</span>
+              </a>
+            ) : null}
             <Link
               to={storeSlug ? `/store/${encodeURIComponent(storeSlug)}` : "/shop"}
               className="pdp26-btn-visit"
@@ -1694,7 +1996,7 @@ export default function StoreProductDetailPage2026() {
           </div>
         </div>
 
-        {/* 3 Metrics: Penilaian, Produk, Chat Dibalas */}
+        {/* 3 Metrics: Penilaian, Produk, Status Toko / Chat */}
         <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/60 dark:divide-white/10 dark:border-white/10 dark:bg-slate-900/40">
           <div className="pdp26-metric-box">
             <span className="pdp26-metric-val">
@@ -1707,8 +2009,20 @@ export default function StoreProductDetailPage2026() {
             <span className="pdp26-metric-lbl">{t("productDetail.productsCount")}</span>
           </div>
           <div className="pdp26-metric-box">
-            <span className="pdp26-metric-val">{storeResponseRate ? `${storeResponseRate}%` : "100%"}</span>
-            <span className="pdp26-metric-lbl">{t("productDetail.chatResponseRate")}</span>
+            <span className="pdp26-metric-val">
+              {storeResponseRate && storeResponseRate > 0
+                ? `${storeResponseRate}%`
+                : isIndo
+                  ? "Aktif"
+                  : "Active"}
+            </span>
+            <span className="pdp26-metric-lbl">
+              {storeResponseRate && storeResponseRate > 0
+                ? t("productDetail.chatResponseRate")
+                : isIndo
+                  ? "Status Toko"
+                  : "Store Status"}
+            </span>
           </div>
         </div>
       </div>
@@ -1783,29 +2097,129 @@ export default function StoreProductDetailPage2026() {
           </h2>
           <div className="space-y-0 border-t border-slate-200 dark:border-white/10">
             <div className="pdp26-spec-row">
-              <span className="pdp26-spec-label">{t("productDetail.category")}</span>
-              <span className="pdp26-spec-value text-[var(--pdp-navy)] dark:text-sky-400">
-                {categoryName}
+              <span className="pdp26-spec-label">{isIndo ? "Tipe Produk" : "Product Type"}</span>
+              <span className="pdp26-spec-value">
+                {isDigitalProduct
+                  ? isIndo
+                    ? "Produk Digital"
+                    : "Digital Product"
+                  : isServiceProduct
+                    ? isIndo
+                      ? "Layanan / Jasa"
+                      : "Service"
+                    : isIndo
+                      ? "Produk Fisik"
+                      : "Physical Product"}
               </span>
             </div>
+            <div className="pdp26-spec-row">
+              <span className="pdp26-spec-label">{t("productDetail.category")}</span>
+              <span className="pdp26-spec-value text-[var(--pdp-navy)] dark:text-sky-400">
+                {Array.isArray(product?.categories) && product.categories.length > 0
+                  ? product.categories.map((c) => c.name).filter(Boolean).join(", ")
+                  : categoryName}
+              </span>
+            </div>
+            {product?.brand ? (
+              <div className="pdp26-spec-row">
+                <span className="pdp26-spec-label">{isIndo ? "Merek" : "Brand"}</span>
+                <span className="pdp26-spec-value">{product.brand}</span>
+              </div>
+            ) : null}
             <div className="pdp26-spec-row">
               <span className="pdp26-spec-label">{t("productDetail.stock") || (isIndo ? "Stok" : "Stock")}</span>
               <span className="pdp26-spec-value">{stock !== null ? stock : "-"}</span>
             </div>
-            <div className="pdp26-spec-row">
-              <span className="pdp26-spec-label">{t("productDetail.shipsFrom")}</span>
-              <span className="pdp26-spec-value">{storeCity}</span>
-            </div>
+            {isDigitalProduct ? (
+              <>
+                <div className="pdp26-spec-row">
+                  <span className="pdp26-spec-label">{isIndo ? "Pengiriman" : "Delivery"}</span>
+                  <span className="pdp26-spec-value">
+                    {isIndo ? "Akses Digital Instan (Tanpa Ongkir)" : "Instant Digital Access (No Shipping)"}
+                  </span>
+                </div>
+                {product?.digitalInstructions ? (
+                  <div className="pdp26-spec-row">
+                    <span className="pdp26-spec-label">{isIndo ? "Petunjuk Akses" : "Access Guide"}</span>
+                    <span className="pdp26-spec-value whitespace-pre-line">{product.digitalInstructions}</span>
+                  </div>
+                ) : null}
+              </>
+            ) : isServiceProduct ? (
+              <>
+                <div className="pdp26-spec-row">
+                  <span className="pdp26-spec-label">{isIndo ? "Mode Layanan" : "Service Mode"}</span>
+                  <span className="pdp26-spec-value">
+                    {product?.serviceDeliveryType === "onsite"
+                      ? isIndo
+                        ? "On-Site / Lokasi"
+                        : "On-Site"
+                      : isIndo
+                        ? "Online / Jarak Jauh"
+                        : "Online / Remote"}
+                  </span>
+                </div>
+                {product?.serviceDuration ? (
+                  <div className="pdp26-spec-row">
+                    <span className="pdp26-spec-label">{isIndo ? "Estimasi Durasi" : "Duration"}</span>
+                    <span className="pdp26-spec-value">{product.serviceDuration}</span>
+                  </div>
+                ) : null}
+                {product?.serviceInstructions ? (
+                  <div className="pdp26-spec-row">
+                    <span className="pdp26-spec-label">{isIndo ? "Panduan Brief" : "Buyer Brief"}</span>
+                    <span className="pdp26-spec-value whitespace-pre-line">{product.serviceInstructions}</span>
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                {storeCity ? (
+                  <div className="pdp26-spec-row">
+                    <span className="pdp26-spec-label">{t("productDetail.shipsFrom")}</span>
+                    <span className="pdp26-spec-value">{storeCity}</span>
+                  </div>
+                ) : null}
+                {product?.weight != null && Number(product.weight) > 0 ? (
+                  <div className="pdp26-spec-row">
+                    <span className="pdp26-spec-label">{isIndo ? "Berat" : "Weight"}</span>
+                    <span className="pdp26-spec-value">
+                      {product.weight} {product.weightUnit || "kg"}
+                    </span>
+                  </div>
+                ) : null}
+                {product?.dimensions &&
+                (product.dimensions.length || product.dimensions.width || product.dimensions.height) ? (
+                  <div className="pdp26-spec-row">
+                    <span className="pdp26-spec-label">{isIndo ? "Dimensi" : "Dimensions"}</span>
+                    <span className="pdp26-spec-value">
+                      {[product.dimensions.length, product.dimensions.width, product.dimensions.height]
+                        .map((v) => (v != null ? v : "-"))
+                        .join(" × ")}{" "}
+                      {product.dimensions.unit || "cm"}
+                    </span>
+                  </div>
+                ) : null}
+                <div className="pdp26-spec-row">
+                  <span className="pdp26-spec-label">{t("productDetail.condition")}</span>
+                  <span className="pdp26-spec-value">
+                    {product?.condition || t("productDetail.conditionNew")}
+                  </span>
+                </div>
+              </>
+            )}
             {product?.sku && (
               <div className="pdp26-spec-row">
                 <span className="pdp26-spec-label">SKU</span>
                 <span className="pdp26-spec-value">{product.sku}</span>
               </div>
             )}
-            <div className="pdp26-spec-row">
-              <span className="pdp26-spec-label">{t("productDetail.condition")}</span>
-              <span className="pdp26-spec-value">{t("productDetail.conditionNew")}</span>
-            </div>
+            {product?.notes ? (
+              <div className="pdp26-spec-row">
+                <span className="pdp26-spec-label">{isIndo ? "Catatan Tambahan" : "Additional Notes"}</span>
+                <span className="pdp26-spec-value whitespace-pre-line">{product.notes}</span>
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -1895,9 +2309,13 @@ export default function StoreProductDetailPage2026() {
                     <div className="flex items-center justify-between text-[10px] text-slate-400">
                       <div className="flex items-center gap-0.5">
                         <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                        <span>{itemRating > 0 ? itemRating.toFixed(1) : "5.0"}</span>
+                        <span>
+                          {itemRating > 0 ? itemRating.toFixed(1) : isIndo ? "Baru" : "New"}
+                        </span>
                       </div>
-                      <span className="truncate max-w-[80px]">{storeCity}</span>
+                      <span className="truncate max-w-[90px]">
+                        {text(item?.store?.city, item?.store?.name, "TP Preneurs")}
+                      </span>
                     </div>
                   </div>
                 </Link>
@@ -1918,7 +2336,108 @@ export default function StoreProductDetailPage2026() {
         />
       )}
 
-      {/* 9. Shopee Sticky Bottom Action Bar (Clean 3-CTA Layout on Mobile 375px!) */}
+      {/* 8.5. Interactive Trust & Guarantee Info Modal */}
+      {trustModalTopic ? (
+        <div
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+          onClick={() => setTrustModalTopic(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-[#034c85] dark:text-sky-400" />
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {trustModalTopic === "digital"
+                    ? isIndo
+                      ? "Akses Produk Digital"
+                      : "Digital Product Access"
+                    : trustModalTopic === "service"
+                      ? isIndo
+                        ? "Informasi Layanan & Jasa"
+                        : "Service Delivery Info"
+                      : trustModalTopic === "shipping"
+                        ? isIndo
+                          ? "Informasi Pengiriman"
+                          : "Shipping Information"
+                        : isIndo
+                          ? "Jaminan & Perlindungan Pembeli"
+                          : "Buyer Protection & Guarantee"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTrustModalTopic(null)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                aria-label={isIndo ? "Tutup" : "Close"}
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3 text-sm text-slate-600 dark:text-slate-300">
+              {trustModalTopic === "digital" ? (
+                <>
+                  <p>
+                    {isIndo
+                      ? "Produk ini dikirim secara digital tanpa biaya ongkos kirim. Setelah pembayaran terverifikasi lunas, tautan akses/unduhan akan langsung tersedia di halaman Detail Pesanan Anda."
+                      : "This product is delivered digitally with zero shipping fee. Once payment is verified, the download/access link unlocks immediately on your Order Details page."}
+                  </p>
+                  {product?.digitalInstructions ? (
+                    <div className="rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800">
+                      <strong className="block text-slate-900 dark:text-white mb-1">
+                        {isIndo ? "Petunjuk Akses:" : "Access Instructions:"}
+                      </strong>
+                      <span className="whitespace-pre-line">{product.digitalInstructions}</span>
+                    </div>
+                  ) : null}
+                </>
+              ) : trustModalTopic === "service" ? (
+                <>
+                  <p>
+                    {isIndo
+                      ? "Setelah pembayaran dikonfirmasi, Anda dapat langsung berkoordinasi dengan penyedia jasa terkait jadwal dan kebutuhan pengerjaan."
+                      : "Once payment is confirmed, coordinate directly with the service provider regarding schedule and deliverables."}
+                  </p>
+                  {product?.serviceInstructions ? (
+                    <div className="rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800">
+                      <strong className="block text-slate-900 dark:text-white mb-1">
+                        {isIndo ? "Panduan Brief Pembeli:" : "Buyer Brief Guide:"}
+                      </strong>
+                      <span className="whitespace-pre-line">{product.serviceInstructions}</span>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <>
+                  <p>
+                    {isIndo
+                      ? "Seluruh transaksi di TP Preneurs diproses melalui kanal pembayaran resmi (iPaymu, Duitku, dan Direct Pay terverifikasi) dengan pencatatan status pesanan secara transparan."
+                      : "All transactions on TP Preneurs are processed via official verified payment rails with transparent order status tracking."}
+                  </p>
+                  <p>
+                    {isIndo
+                      ? "Jika terdapat kendala pada pesanan, Anda dapat menghubungi penjual melalui tombol Chat atau membuka Pusat Bantuan TP Preneurs."
+                      : "If you experience any issue with your order, contact the seller via Chat or reach out to TP Preneurs Help Center."}
+                  </p>
+                </>
+              )}
+            </div>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setTrustModalTopic(null)}
+                className="rounded-lg bg-[#034c85] px-4 py-2 text-sm font-bold text-white hover:bg-[#023b68]"
+              >
+                {isIndo ? "Mengerti" : "Got it"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* 9. Shopee Sticky Bottom Action Bar (Mobile Only < 640px) */}
       <div className="pdp26-sticky-bar">
         <div className="pdp26-sticky-inner">
           {/* 1. Chat Action Button */}
@@ -1967,7 +2486,7 @@ export default function StoreProductDetailPage2026() {
                 : t("productDetail.buyNow")}
             </span>
             <span className="text-xs sm:text-sm font-black leading-tight">
-              {rupiah(priceWithVoucher)}
+              {rupiah(priceWithVoucher * quantity)}
             </span>
           </button>
         </div>

@@ -1,0 +1,1 @@
+import{a as e,j as o,aa as s}from"./index-D4uGtu23.js";function i(){const a=e(),t={pathname:"/admin/store/customization",search:a.search,hash:a.hash};return o.jsx(s,{to:t,replace:!0})}export{i as default};

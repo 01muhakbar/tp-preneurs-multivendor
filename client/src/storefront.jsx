@@ -21,6 +21,7 @@ const fetchProducts = async ({
   q,
   search,
   category,
+  storeSlug,
   minPrice,
   maxPrice,
   minRating,
@@ -35,6 +36,7 @@ const fetchProducts = async ({
   return fetchStoreProducts({
     search: keyword || undefined,
     category,
+    storeSlug: storeSlug || undefined,
     minPrice,
     maxPrice,
     minRating,
@@ -61,6 +63,7 @@ export const useProducts = ({
   q,
   search,
   category,
+  storeSlug,
   minPrice,
   maxPrice,
   minRating,
@@ -84,6 +87,7 @@ export const useProducts = ({
       "products",
       search || q || "",
       category || "",
+      storeSlug || "",
       minPrice || "",
       maxPrice || "",
       minRating || "",
@@ -99,6 +103,7 @@ export const useProducts = ({
         q,
         search,
         category,
+        storeSlug,
         minPrice,
         maxPrice,
         minRating,
@@ -123,7 +128,10 @@ export const useProduct = (slug) =>
     queryKey: ["storefront", "product", slug],
     queryFn: () => fetchStoreProductById(slug),
     enabled: Boolean(slug),
-    staleTime: 1000 * 30,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   });
 
 export function CategoryDropdown({

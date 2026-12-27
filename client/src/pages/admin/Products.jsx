@@ -55,6 +55,10 @@ export default function AdminProductsPage() {
   const [updatingIds, setUpdatingIds] = useState([]);
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [deleteDialog, setDeleteDialog] = useState(null);
+  const [revisionDialog, setRevisionDialog] = useState(null);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [importResult, setImportResult] = useState(null);
 
   const permissions = useMemo(
     () => ({
@@ -257,9 +261,7 @@ export default function AdminProductsPage() {
 
   const deleteProduct = (product) => {
     if (!permissions.canDelete) return toast.error("You do not have permission to delete products.");
-    const confirmed = window.confirm(`Delete "${product.name}"? This action cannot be undone.`);
-    if (!confirmed) return;
-    deleteMutation.mutate(product.id);
+    setDeleteDialog({ mode: "single", product });
   };
 
   const duplicateProduct = (product) => {
@@ -280,9 +282,29 @@ export default function AdminProductsPage() {
     if (product.sellerSubmissionStatus !== "submitted") {
       return toast.error("Only submitted seller products can be moved to revision.");
     }
-    const note = window.prompt("Revision note for seller (optional):", "");
-    if (note === null) return;
-    requestRevisionMutation.mutate({ id: product.id, note });
+    setRevisionDialog({ product, note: "" });
+  };
+
+  const confirmDeleteDialog = () => {
+    if (!deleteDialog) return;
+    if (deleteDialog.mode === "single" && deleteDialog.product?.id) {
+      deleteMutation.mutate(deleteDialog.product.id, {
+        onSettled: () => setDeleteDialog(null),
+      });
+    } else if (deleteDialog.mode === "bulk" && Array.isArray(deleteDialog.ids)) {
+      bulkMutation.mutate(
+        { action: "delete", ids: deleteDialog.ids },
+        { onSettled: () => setDeleteDialog(null) }
+      );
+    }
+  };
+
+  const confirmRevisionDialog = (noteText) => {
+    if (!revisionDialog?.product?.id) return;
+    requestRevisionMutation.mutate(
+      { id: revisionDialog.product.id, note: String(noteText || "").trim() },
+      { onSettled: () => setRevisionDialog(null) }
+    );
   };
 
   const togglePublished = (product) => {
@@ -293,7 +315,7 @@ export default function AdminProductsPage() {
     publishMutation.mutate({ id: product.id, published: !product.published });
   };
 
-  const exportProducts = async (format = "json") => {
+  const exportProducts = async (format = "csv") => {
     try {
       setIsExporting(true);
       const response = await exportAdminProducts({ ...params, format });
@@ -313,8 +335,11 @@ export default function AdminProductsPage() {
     if (!permissions.canCreate) return toast.error("You do not have permission to import products.");
     try {
       setIsImporting(true);
-      await importAdminProducts(file);
-      toast.success("Products imported.");
+      setImportResult(null);
+      const response = await importAdminProducts(file);
+      const summary = response?.data || response || {};
+      setImportResult(summary);
+      toast.success("Products import completed.");
       invalidateProducts();
     } catch (error) {
       toast.error(normalizeErrorMessage(error, "Failed to import products."));
@@ -334,8 +359,8 @@ export default function AdminProductsPage() {
     }
 
     if (action === "delete") {
-      const confirmed = window.confirm(`Delete ${ids.length} selected product(s)? This action cannot be undone.`);
-      if (!confirmed) return;
+      setDeleteDialog({ mode: "bulk", ids });
+      return;
     }
 
     bulkMutation.mutate({ action, ids });
@@ -375,6 +400,19 @@ export default function AdminProductsPage() {
       onImportFile={importProducts}
       onBulkAction={runBulkAction}
       onPageChange={setPage}
+      deleteDialog={deleteDialog}
+      onCloseDeleteDialog={() => setDeleteDialog(null)}
+      onConfirmDelete={confirmDeleteDialog}
+      revisionDialog={revisionDialog}
+      onCloseRevisionDialog={() => setRevisionDialog(null)}
+      onConfirmRevision={confirmRevisionDialog}
+      importDialogOpen={importDialogOpen}
+      importResult={importResult}
+      onOpenImportDialog={() => {
+        setImportResult(null);
+        setImportDialogOpen(true);
+      }}
+      onCloseImportDialog={() => setImportDialogOpen(false)}
     />
   );
 }

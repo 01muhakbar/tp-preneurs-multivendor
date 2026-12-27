@@ -1,4 +1,5 @@
 import {
+  Eye,
   Heart,
   MapPin,
   Star,
@@ -16,6 +17,7 @@ export default function ShopProductListItem2026({
   isWishlisted,
   onToggleWishlist,
   onAdd,
+  onQuickView,
 }) {
   const { i18n } = useTranslation();
 
@@ -230,8 +232,23 @@ export default function ShopProductListItem2026({
           </div>
         </div>
 
-        {card.isPurchasable && (
-          <div className="tp-shopee-list-item__actions">
+        <div className="tp-shopee-list-item__actions flex items-center gap-2">
+          {typeof onQuickView === "function" ? (
+            <button
+              type="button"
+              className="tp-shopee-card__quick-cart"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onQuickView(card);
+              }}
+              title={isIndo ? "Lihat Cepat" : "Quick View"}
+              aria-label={isIndo ? "Lihat Cepat" : "Quick View"}
+            >
+              <Eye className="w-3.5 h-3.5" />
+            </button>
+          ) : null}
+          {card.isPurchasable && (
             <button
               type="button"
               className="tp-shopee-btn-apply inline-flex items-center justify-center gap-1.5"
@@ -254,8 +271,8 @@ export default function ShopProductListItem2026({
                 </>
               )}
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </Link>
     </article>
   );

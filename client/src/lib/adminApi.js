@@ -39,6 +39,7 @@ const normalizeProductsMeta = (payload, params = {}) => {
     limit,
     total,
     totalPages,
+    stats: meta?.stats && typeof meta.stats === "object" ? meta.stats : undefined,
     reviewQueue:
       meta?.reviewQueue && typeof meta.reviewQueue === "object" ? meta.reviewQueue : undefined,
   };
@@ -226,17 +227,25 @@ export const createAdminProduct = async (payload) => {
 
 export const exportAdminProducts = async (params = {}) => {
   const queryParams = new URLSearchParams();
-  const categoryIds = Array.isArray(params?.categoryIds)
+  const rawCategoryIds = Array.isArray(params?.categoryIds)
     ? params.categoryIds
-        .map((value) => Number(value))
-        .filter((value) => Number.isInteger(value) && value > 0)
-    : [];
+    : typeof params?.categoryIds === "string"
+      ? params.categoryIds.split(",")
+      : typeof params?.categoryIds === "number"
+        ? [params.categoryIds]
+        : [];
+  const categoryIds = rawCategoryIds
+    .map((value) => Number(value))
+    .filter((value) => Number.isInteger(value) && value > 0);
 
   if (params?.q) queryParams.set("q", String(params.q));
   if (params?.categoryId) queryParams.set("categoryId", String(params.categoryId));
   categoryIds.forEach((categoryId) => {
     queryParams.append("categoryIds", String(categoryId));
   });
+  if (params?.productType && params.productType !== "all") {
+    queryParams.set("productType", String(params.productType));
+  }
   if (params?.sellerSubmissionStatus) {
     queryParams.set("sellerSubmissionStatus", String(params.sellerSubmissionStatus));
   }

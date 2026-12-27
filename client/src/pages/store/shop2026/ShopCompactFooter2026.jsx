@@ -27,7 +27,7 @@ const socialIcons = [
 
 export default function ShopCompactFooter2026({ footerConfig, brandingLogoUrl, brandingName = "TP PRENEURS" }) {
   const logo = resolveAssetUrl(brandingLogoUrl) || resolveAssetUrl(footerConfig?.block4?.footerLogoDataUrl);
-  const phone = String(footerConfig?.bottomContact?.contactNumber || footerConfig?.block4?.phone || "+65 9988 7766");
+  const phone = String(footerConfig?.bottomContact?.contactNumber || footerConfig?.block4?.phone || "+62 821-8866-824");
   const email = String(footerConfig?.block4?.email || "support@tppreneurs.com");
   const socials = footerConfig?.socialLinks || {};
 
