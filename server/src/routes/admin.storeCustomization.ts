@@ -12,6 +12,7 @@ import {
   sanitizeStoreCustomization as sanitizeCustomization,
   WHATSAPP_LINK_ERROR_MESSAGE,
 } from "../services/sharedContracts/storeCustomizationSanitizer.js";
+import { syncAboutUsMediaFromIndonesian } from "../services/sharedContracts/aboutUsMediaSync.js";
 import { isMissingUploadAsset } from "../utils/uploadAsset.js";
 
 const router = Router();
@@ -2645,9 +2646,19 @@ router.get("/", async (req, res, next) => {
       await upsertInitialCustomization(lang, initialPayload);
       existing = await getCustomizationRow(lang);
     }
-    const payload = existing
+    let payload = existing
       ? applySeoMissingUploadFallbacks(sanitizeCustomization(getCustomizationDraftPayload(existing), lang))
       : initialPayload;
+
+    if (lang === "en") {
+      const idRow = await getCustomizationRow("id");
+      if (idRow) {
+        const idDraftPayload = sanitizeCustomization(getCustomizationDraftPayload(idRow), "id");
+        payload = syncAboutUsMediaFromIndonesian(payload, idDraftPayload, {
+          mirrorClears: false,
+        });
+      }
+    }
 
     return res.json({
       success: true,
@@ -2754,6 +2765,38 @@ const validateWritableCustomizationPayload = (rawPayload: Record<string, any>) =
   return { ok: true, message: "" };
 };
 
+const syncIndonesianAboutUsMediaToEnglishRow = async (
+  idPayload: Record<string, any>,
+  mode: "draft" | "publish",
+  actorUserId: number | null
+) => {
+  if (!isPlainObject(idPayload?.aboutUs)) return;
+  const enRow = await getCustomizationRow("en");
+  const enBasePayload = enRow
+    ? sanitizeCustomization(
+        mode === "publish"
+          ? getCustomizationLivePayload(enRow)
+          : getCustomizationDraftPayload(enRow),
+        "en"
+      )
+    : sanitizeCustomization({}, "en");
+
+  const nextEnPayload = ensureAboutUsImagesPersistedInDb(
+    sanitizeCustomization(
+      syncAboutUsMediaFromIndonesian(enBasePayload, idPayload, {
+        mirrorClears: true,
+      }),
+      "en"
+    )
+  );
+
+  if (mode === "publish") {
+    await upsertPublishedCustomization("en", nextEnPayload, actorUserId);
+  } else {
+    await upsertDraftCustomization("en", nextEnPayload, actorUserId);
+  }
+};
+
 const saveCustomizationDraft = async (req: any, res: any, next: any) => {
   try {
     await ensureStoreCustomizationsTable();
@@ -2784,7 +2827,11 @@ const saveCustomizationDraft = async (req: any, res: any, next: any) => {
     const payload = ensureAboutUsImagesPersistedInDb(
       sanitizeCustomization(applySeoMissingUploadFallbacks(mergedPayload), lang)
     );
-    await upsertDraftCustomization(lang, payload, getActorUserId(req));
+    const actorUserId = getActorUserId(req);
+    await upsertDraftCustomization(lang, payload, actorUserId);
+    if (lang === "id" && isPlainObject(rawPayload.aboutUs)) {
+      await syncIndonesianAboutUsMediaToEnglishRow(payload, "draft", actorUserId);
+    }
     const updatedRow = await getCustomizationRow(lang);
 
     return res.json({
@@ -2842,7 +2889,11 @@ const publishCustomizationDraft = async (req: any, res: any, next: any) => {
       )
     );
 
-    await upsertPublishedCustomization(lang, payload, getActorUserId(req));
+    const actorUserId = getActorUserId(req);
+    await upsertPublishedCustomization(lang, payload, actorUserId);
+    if (lang === "id") {
+      await syncIndonesianAboutUsMediaToEnglishRow(payload, "publish", actorUserId);
+    }
     const updatedRow = await getCustomizationRow(lang);
 
     return res.json({

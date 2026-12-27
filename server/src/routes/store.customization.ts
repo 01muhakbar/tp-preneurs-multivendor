@@ -14,6 +14,10 @@ import {
   parseStoredCustomization,
   sanitizeStoreCustomization,
 } from "../services/sharedContracts/storeCustomizationSanitizer.js";
+import {
+  findMatchingMemberByName,
+  syncAboutUsMediaFromIndonesian,
+} from "../services/sharedContracts/aboutUsMediaSync.js";
 import { buildPublicOffersCustomization } from "../services/offersReadModel.js";
 import { isMissingUploadAsset } from "../utils/uploadAsset.js";
 import { createNotification } from "../services/notification.service.js";
@@ -475,8 +479,15 @@ const mergeAboutUsMediaFallback = (
           .map((member: any, index: number) => {
             const fallbackMember = fallbackMembers[index];
             const localizedImage = toText(member?.imageDataUrl ?? member?.image);
+            const matchedFallbackByName = findMatchingMemberByName(
+              fallbackMembers,
+              member?.title
+            );
             const fallbackImage = toText(
-              fallbackMember?.imageDataUrl ?? fallbackMember?.image
+              (matchedFallbackByName ?? (isLegacyAboutUsMember(member) ? fallbackMember : null))
+                ?.imageDataUrl ??
+                (matchedFallbackByName ?? (isLegacyAboutUsMember(member) ? fallbackMember : null))
+                  ?.image
             );
             const shouldUseFallbackMemberText =
               fallbackHasCustomTeamMembers &&
@@ -970,7 +981,7 @@ router.get("/", async (req, res, next) => {
           )
         : sanitizeStoreCustomization({}, lang);
     const sanitizedSource = sanitizeStoreCustomization(sourcePayload, lang);
-    const sanitized = applySeoMissingUploadFallbacks(
+    let sanitized = applySeoMissingUploadFallbacks(
       fallbackRow
         ? mergeCustomizationMediaFallback(
             sanitizedSource,
@@ -981,6 +992,21 @@ router.get("/", async (req, res, next) => {
           )
         : sanitizedSource
     );
+
+    // Sync About Us uploaded images & team photos from Indonesian (`id`) into English (`en`)
+    // so both language modes always share the latest uploaded visuals from ID mode.
+    if (lang === "en" && includeAboutUs) {
+      const idRow = await getCustomizationRow("id");
+      if (hasPublishedCustomization(idRow)) {
+        const idSanitized = sanitizeStoreCustomization(
+          parseStoredCustomization(getPublishedCustomizationRaw(idRow), "id"),
+          "id"
+        );
+        sanitized = syncAboutUsMediaFromIndonesian(sanitized, idSanitized, {
+          mirrorClears: false,
+        });
+      }
+    }
     const customization: Record<string, unknown> = {};
 
     if (includeHome) {

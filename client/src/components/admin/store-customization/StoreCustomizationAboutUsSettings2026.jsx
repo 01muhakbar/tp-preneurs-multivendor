@@ -586,6 +586,16 @@ export default function StoreCustomizationAboutUsSettings2026({
               ? "Kelola cerita, 3 pilar nilai, visi-misi, dan profil tim pada halaman Tentang Kami. Semua konten & gambar tersimpan permanen di database."
               : "Configure story, core pillars, vision-mission, and team profiles on About Us. All content & images are stored persistently in the database."}
           </p>
+          <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-[#034c85]/10 px-2.5 py-1 text-[11px] font-semibold text-[#034c85] dark:bg-sky-500/15 dark:text-sky-300">
+            <Globe className="h-3.5 w-3.5 shrink-0" />
+            {currentLangCode === "id"
+              ? isId
+                ? "Sinkronisasi Gambar Aktif: Gambar & foto tim yang diunggah pada mode Indonesia (ID) otomatis disinkronkan ke mode Inggris (EN)."
+                : "Image Sync Active: Images & team photos uploaded in Indonesian (ID) mode automatically sync to English (EN) mode."
+              : isId
+                ? "Mode Bahasa Inggris (EN): Gambar & foto tim otomatis mengikuti aset terbaru yang diunggah di mode Bahasa Indonesia (ID)."
+                : "English (EN) Mode: Images & team photos automatically stay in sync with assets uploaded in Indonesian (ID) mode."}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

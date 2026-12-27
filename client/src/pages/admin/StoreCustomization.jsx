@@ -4449,7 +4449,7 @@ export default function StoreCustomizationPage() {
         }
       );
       await queryClient.invalidateQueries({
-        queryKey: ["admin-store-customization", lang],
+        queryKey: ["admin-store-customization"],
       });
       await queryClient.invalidateQueries({
         queryKey: ["admin", "store-customization"],
