@@ -240,9 +240,24 @@ export default function StoreCartVoucherModal({
                   {appliedCoupon.code}
                 </span>
                 <span className="store-cart-voucher-current-text">
-                  {isIndo
-                    ? `Hemat ${formatMoney(appliedCoupon.discountAmount)}`
-                    : `Save ${formatMoney(appliedCoupon.discountAmount)}`}
+                  {(() => {
+                    const discountType = String(appliedCoupon.discountType || "").toLowerCase();
+                    const val = Number(appliedCoupon.discountValue ?? appliedCoupon.amount ?? 0);
+                    let saving = Number(appliedCoupon.discountAmount || 0);
+                    if (discountType === "percent" || discountType === "percentage") {
+                      saving = Math.round((storeSubtotal * val) / 100);
+                      const maxDiscount = Number(appliedCoupon.maxDiscount);
+                      if (Number.isFinite(maxDiscount) && maxDiscount > 0) {
+                        saving = Math.min(saving, maxDiscount);
+                      }
+                    } else if (val > 0) {
+                      saving = val;
+                    }
+                    saving = Math.min(storeSubtotal, Math.max(0, saving));
+                    return isIndo
+                      ? `Hemat ${formatMoney(saving)}`
+                      : `Save ${formatMoney(saving)}`;
+                  })()}
                 </span>
               </div>
               <button

@@ -11,14 +11,26 @@ export type {
 export const createMultiStoreCheckoutOrder = async (payload?: {
   cartId?: number;
   shippingAddressId?: number;
+  selectedCartItemIds?: number[] | null;
+  selectedLineIds?: string[] | null;
   checkoutRequestKey?: string | null;
   useDefaultShipping?: boolean;
   customer?: { name?: string; phone?: string; address?: string; notes?: string };
-  shippingDetails?: StoreShippingDetails;
+  shippingDetails?: StoreShippingDetails & {
+    latitude?: number | null;
+    longitude?: number | null;
+  };
   couponCode?: string | null;
   groupCoupons?: Array<{
     storeId: number;
     couponCode: string;
+  }> | null;
+  groupShipping?: Array<{
+    storeId: number;
+    courierCode: string;
+    courierService: string;
+    shippingFee?: number;
+    totalWeight?: number;
   }> | null;
   paymentMethod?: "DUITKU" | "IPAYMU" | "PLATFORM_DIRECT" | "QRIS" | string | null;
   duitkuPaymentMethod?: string | null;
@@ -35,13 +47,19 @@ export const createMultiStoreCheckoutOrder = async (payload?: {
 export const previewCheckoutByStore = async (payload?: {
   cartId?: number;
   shippingAddressId?: number;
+  selectedCartItemIds?: number[] | null;
+  selectedLineIds?: string[] | null;
   city?: string;
   province?: string;
   district?: string;
+  lat?: number | null;
+  lng?: number | null;
   destination?: {
     city?: string;
     province?: string;
     district?: string;
+    lat?: number | null;
+    lng?: number | null;
   };
 }) => {
   const response = await api.post<StoreCheckoutPreviewResponse>(

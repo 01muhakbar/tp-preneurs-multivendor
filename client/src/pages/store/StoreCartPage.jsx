@@ -519,7 +519,15 @@ export default function StoreCartPage() {
       return;
     }
 
-    // Pass applied store & platform coupons to checkout
+    // Pass applied store & platform coupons and selective checkout item ids
+    const isPartialCheckout = selectedItems.length < enrichedItems.length;
+    const selectedCartItemIds = selectedItems
+      .map((it) => Number(it.cartItemId))
+      .filter((id) => Number.isInteger(id) && id > 0);
+    const selectedLineIdList = selectedItems
+      .map((it) => String(it.lineId || "").trim())
+      .filter(Boolean);
+
     const groupCouponCodes = {};
     Object.values(appliedStoreCoupons).forEach((c) => {
       if (c?.storeId && c?.code) {
@@ -534,16 +542,24 @@ export default function StoreCartPage() {
         appliedPlatformCoupon,
         platformCouponCode: appliedPlatformCoupon?.code || null,
         totalPlatformDiscount,
+        isPartialCheckout,
+        selectedLineIds: isPartialCheckout ? selectedLineIdList : null,
+        selectedCartItemIds:
+          isPartialCheckout && selectedCartItemIds.length > 0
+            ? selectedCartItemIds
+            : null,
+        checkoutSyncNonce: Date.now(),
       },
     });
   }, [
     appliedPlatformCoupon,
     appliedStoreCoupons,
     canProceedToCheckout,
+    enrichedItems.length,
     hasCheckoutPreflightInvalidItems,
     isIndo,
     navigate,
-    selectedItems.length,
+    selectedItems,
     totalPlatformDiscount,
   ]);
 

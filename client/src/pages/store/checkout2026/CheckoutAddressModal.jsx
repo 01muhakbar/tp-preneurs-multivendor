@@ -256,6 +256,15 @@ export default function CheckoutAddressModal({
     [province, city, district]
   );
 
+  // Reset form sub-view whenever modal closes so reopening always lands on address list
+  useEffect(() => {
+    if (!isOpen) {
+      setIsAddingNew(false);
+      setEditingAddress(null);
+      setErrorMessage("");
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const isFormOpen = isAddingNew || Boolean(editingAddress);
@@ -322,6 +331,12 @@ export default function CheckoutAddressModal({
       setProvince(nearestMatch.province);
       setCity(nearestMatch.city);
       setDistrict(nearestMatch.district);
+    } else {
+      toast(
+        isIndo
+          ? "Koordinat GPS terkunci. Silakan pilih Provinsi, Kota/Kabupaten, dan Kecamatan secara manual."
+          : "GPS coordinates locked. Please select your Province, City, and Subdistrict manually."
+      );
     }
   };
 
@@ -368,7 +383,15 @@ export default function CheckoutAddressModal({
       return;
     }
 
-    const resolvedPostal = postalCode.trim() || "90224";
+    const resolvedPostal = postalCode.trim();
+    if (!resolvedPostal) {
+      setErrorMessage(
+        isIndo
+          ? "Kode pos wajib diisi (5 digit angka) agar perhitungan ongkir & resi kurir akurat."
+          : "Postal code is required (5 digits) for accurate shipping rates and courier labels."
+      );
+      return;
+    }
     if (!/^\d{5}$/.test(resolvedPostal)) {
       setErrorMessage(
         isIndo
@@ -490,6 +513,7 @@ export default function CheckoutAddressModal({
                         addr.streetName,
                         addr.houseNumber && addr.houseNumber !== "-" ? `No. ${addr.houseNumber}` : null,
                         addr.building,
+                        addr.otherDetails,
                         addr.district,
                         addr.city,
                         addr.province,
@@ -694,14 +718,17 @@ export default function CheckoutAddressModal({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="co26-form-label">
-                    {isIndo ? "Kode Pos" : "Postal Code"}
+                    {isIndo ? "Kode Pos *" : "Postal Code *"}
                   </label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    maxLength={5}
                     className="co26-form-input"
-                    placeholder="90224"
+                    placeholder={isIndo ? "Contoh: 90224" : "e.g. 90224"}
                     value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value)}
+                    onChange={(e) => setPostalCode(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                    required
                   />
                 </div>
                 <div>

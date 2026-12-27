@@ -291,7 +291,13 @@ export function StoreCartDrawer2026({
     return viewModel.items.filter((it) => selectedLineIds.has(it.lineId));
   }, [selectedLineIds, viewModel.items]);
 
-  const selectedCount = selectedItems.length;
+  const selectedLineCount = selectedItems.length;
+  const selectedCount = useMemo(() => {
+    return selectedItems.reduce(
+      (acc, it) => acc + Math.max(1, Number(it.quantity || it.qty || 1)),
+      0
+    );
+  }, [selectedItems]);
 
   const selectedSubtotal = useMemo(() => {
     return selectedItems.reduce((acc, it) => acc + (it.lineTotal || 0), 0);
@@ -308,16 +314,35 @@ export function StoreCartDrawer2026({
     [selectedLineIds, viewModel.groups]
   );
 
+  const computeCouponSaving = useCallback((coupon, storeSub) => {
+    if (!coupon || storeSub <= 0) return 0;
+    const minSpend = Number(coupon.minSpend || 0);
+    if (minSpend > 0 && storeSub < minSpend) return 0;
+    const discountType = String(coupon.discountType || "").toLowerCase();
+    const val = Number(coupon.discountValue ?? coupon.amount ?? 0);
+    let saving = 0;
+    if (discountType === "percent" || discountType === "percentage") {
+      saving = Math.round((storeSub * val) / 100);
+      const maxDiscount = Number(coupon.maxDiscount);
+      if (Number.isFinite(maxDiscount) && maxDiscount > 0) {
+        saving = Math.min(saving, maxDiscount);
+      }
+    } else {
+      saving = Number(
+        coupon.discountAmount ?? coupon.discountValue ?? coupon.amount ?? 0
+      );
+    }
+    return Math.min(storeSub, Math.max(0, saving));
+  }, []);
+
   const totalStoreDiscount = useMemo(() => {
     let discount = 0;
     Object.entries(appliedStoreCoupons).forEach(([storeKey, coupon]) => {
       const storeSub = getStoreSelectedSubtotal(storeKey);
-      if (storeSub > 0 && coupon?.discountAmount) {
-        discount += Math.min(storeSub, Number(coupon.discountAmount) || 0);
-      }
+      discount += computeCouponSaving(coupon, storeSub);
     });
     return discount;
-  }, [appliedStoreCoupons, getStoreSelectedSubtotal]);
+  }, [appliedStoreCoupons, getStoreSelectedSubtotal, computeCouponSaving]);
 
   const selectedFinalTotal = Math.max(0, selectedSubtotal - totalStoreDiscount);
 
@@ -391,7 +416,7 @@ export function StoreCartDrawer2026({
   };
 
   const handleCheckout = () => {
-    if (selectedCount === 0) {
+    if (selectedLineCount === 0) {
       toast.error(
         isIndo
           ? "Pilih minimal 1 produk untuk checkout."
@@ -403,19 +428,50 @@ export function StoreCartDrawer2026({
       onCheckout();
       return;
     }
+    const isPartialCheckout = selectedLineCount < viewModel.items.length;
+    const selectedStoreIds = new Set(
+      selectedItems
+        .map((it) => Number(it.storeId))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    );
+    const filteredStoreCoupons = {};
     const groupCouponCodes = {};
-    Object.values(appliedStoreCoupons).forEach((c) => {
-      if (c?.storeId && c?.code) {
+    Object.entries(appliedStoreCoupons).forEach(([storeKey, c]) => {
+      if (!c?.code) return;
+      const storeSub = getStoreSelectedSubtotal(storeKey);
+      if (storeSub <= 0) return;
+      if (c.storeId && selectedStoreIds.size > 0 && !selectedStoreIds.has(Number(c.storeId))) {
+        return;
+      }
+      const recalculatedDiscount = computeCouponSaving(c, storeSub);
+      filteredStoreCoupons[storeKey] = {
+        ...c,
+        discountAmount: recalculatedDiscount,
+      };
+      if (c.storeId) {
         groupCouponCodes[String(c.storeId)] = c.code;
       }
     });
 
+    const selectedCartItemIds = selectedItems
+      .map((it) => Number(it.cartItemId))
+      .filter((id) => Number.isInteger(id) && id > 0);
+    const selectedLineIdList = selectedItems
+      .map((it) => String(it.lineId || "").trim())
+      .filter(Boolean);
+
     closeDrawer();
     navigate("/checkout", {
       state: {
-        appliedStoreCoupons,
+        appliedStoreCoupons: filteredStoreCoupons,
         groupCouponCodes,
-        selectedLineIds: Array.from(selectedLineIds),
+        isPartialCheckout,
+        selectedLineIds: isPartialCheckout ? selectedLineIdList : null,
+        selectedCartItemIds:
+          isPartialCheckout && selectedCartItemIds.length > 0
+            ? selectedCartItemIds
+            : null,
+        checkoutSyncNonce: Date.now(),
       },
     });
   };
@@ -497,7 +553,9 @@ export function StoreCartDrawer2026({
                       </button>
 
                       <div className="sc26-shopee-store-meta">
-                        <span className="sc26-shopee-pill-store">Star</span>
+                        <span className="sc26-shopee-pill-store">
+                          {isIndo ? "Toko" : "Store"}
+                        </span>
                         <Link
                           to={
                             group.storeSlug
@@ -632,9 +690,16 @@ export function StoreCartDrawer2026({
                           {appliedStoreCoupons[group.key].code}
                         </span>
                         <span className="sc26-shopee-voucher-discount-text">
-                          {isIndo
-                            ? `Hemat ${rupiah(appliedStoreCoupons[group.key].discountAmount)}`
-                            : `Saved ${rupiah(appliedStoreCoupons[group.key].discountAmount)}`}
+                          {(() => {
+                            const storeSub = getStoreSelectedSubtotal(group.key);
+                            const saving = computeCouponSaving(
+                              appliedStoreCoupons[group.key],
+                              storeSub
+                            );
+                            return isIndo
+                              ? `Hemat ${rupiah(saving)}`
+                              : `Saved ${rupiah(saving)}`;
+                          })()}
                         </span>
                         <div className="sc26-shopee-voucher-actions ml-auto flex items-center gap-2">
                           <button

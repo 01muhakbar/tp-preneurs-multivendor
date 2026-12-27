@@ -27,6 +27,8 @@ import CheckoutAddressModal from "./CheckoutAddressModal.jsx";
 import CheckoutShippingModal from "./CheckoutShippingModal.jsx";
 import StoreCartVoucherModal from "../cart2026/StoreCartVoucherModal.jsx";
 import StoreCartPlatformVoucherModal from "../cart2026/StoreCartPlatformVoucherModal.jsx";
+import { FALLBACK_PRODUCT_IMAGE } from "../cart2026/storeCart2026Adapter.js";
+import { resolveProductImageUrl } from "../../../utils/productImage.js";
 import CheckoutPaymentRedirectScreen from "./CheckoutPaymentRedirectScreen.jsx";
 import "./checkout2026.css";
 
@@ -70,6 +72,11 @@ export default function Checkout2026View({
   onRemoveStoreCoupon,
   selectedStoreShipping = {},
   onSelectStoreShipping,
+  onDecrease,
+  onIncrease,
+  onSetItemQty,
+  onRemove,
+  onReselectVariant,
   onSubmit,
   onBackToCart,
 }) {
@@ -236,6 +243,7 @@ export default function Checkout2026View({
         activeAddress.streetName,
         activeAddress.houseNumber && activeAddress.houseNumber !== "-" ? `No. ${activeAddress.houseNumber}` : null,
         activeAddress.building,
+        activeAddress.otherDetails,
         activeAddress.district,
         activeAddress.city,
         activeAddress.province,
@@ -290,14 +298,23 @@ export default function Checkout2026View({
     }, 0);
   }, [safeGroups, safeAppliedStoreCoupons]);
 
-  // Dynamic platform discount
+  const totalStoreDiscount = calculatedStoreDiscount;
+  const netSubtotalAfterStoreCoupons = Math.max(0, subtotal - totalStoreDiscount);
+
+  // Dynamic platform discount (computed on remaining net subtotal after store coupons to match backend)
   const calculatedPlatformDiscount = useMemo(() => {
-    if (!appliedPlatformCoupon) return Number(totalPlatformDiscount || 0);
+    if (!appliedPlatformCoupon) {
+      return Math.min(netSubtotalAfterStoreCoupons, Number(totalPlatformDiscount || 0));
+    }
+    const minSpend = Number(appliedPlatformCoupon.minSpend || 0);
+    if (minSpend > 0 && netSubtotalAfterStoreCoupons < minSpend) {
+      return 0;
+    }
     const discountType = String(appliedPlatformCoupon.discountType || "").toLowerCase();
     const val = Number(appliedPlatformCoupon.discountValue ?? appliedPlatformCoupon.amount ?? 0);
     let disc = 0;
     if (discountType === "percent" || discountType === "percentage") {
-      disc = Math.round((subtotal * val) / 100);
+      disc = Math.round((netSubtotalAfterStoreCoupons * val) / 100);
       const maxDiscount = Number(appliedPlatformCoupon.maxDiscount);
       if (Number.isFinite(maxDiscount) && maxDiscount > 0) {
         disc = Math.min(disc, maxDiscount);
@@ -310,19 +327,46 @@ export default function Checkout2026View({
           0
       );
     }
-    return Math.min(subtotal, Math.max(0, disc));
-  }, [appliedPlatformCoupon, subtotal, totalPlatformDiscount]);
+    return Math.min(netSubtotalAfterStoreCoupons, Math.max(0, disc));
+  }, [appliedPlatformCoupon, netSubtotalAfterStoreCoupons, totalPlatformDiscount]);
 
-  const totalStoreDiscount = calculatedStoreDiscount;
-  const platformDiscount = Math.max(
-    calculatedPlatformDiscount,
-    Number(totalPlatformDiscount || 0)
-  );
+  const platformDiscount = calculatedPlatformDiscount;
   const totalDiscount = Math.max(
     totalStoreDiscount + platformDiscount,
     Number(viewModel?.amounts?.discount || 0)
   );
   const grandTotal = Math.max(0, subtotal + shipping - totalDiscount);
+
+  const safeInvalidItems = Array.isArray(viewModel?.invalidItems)
+    ? viewModel.invalidItems
+    : [];
+
+  const handleActivateKey = (e, action) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      action();
+    }
+  };
+
+  const handleGuideMissingStep = () => {
+    if (safeInvalidItems.length > 0) {
+      const issueEl = document.querySelector('[data-checkout-invalid-summary="true"]');
+      if (issueEl) {
+        issueEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      return;
+    }
+    if (viewModel?.needsShippingAddress && !activeAddress) {
+      const addrBox = document.querySelector(".co26-shopee-address-box");
+      if (addrBox) addrBox.scrollIntoView({ behavior: "smooth", block: "center" });
+      setIsAddressModalOpen(true);
+      return;
+    }
+    const paymentEl = document.getElementById("checkout-payment-section");
+    if (paymentEl) {
+      paymentEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
 
   const busy = Boolean(status?.submitting || status?.cartSyncing);
 
@@ -476,10 +520,119 @@ export default function Checkout2026View({
           </div>
         )}
 
+        {/* Realtime Stock / Variant Issue Recovery Panel */}
+        {safeInvalidItems.length > 0 && (
+          <section
+            data-checkout-invalid-summary="true"
+            className="mb-3.5 rounded-2xl border border-amber-300 dark:border-amber-500/40 bg-amber-50/90 dark:bg-amber-950/30 p-3.5 sm:p-4"
+            role="alert"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-[#fe6f05] shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0">
+                <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-amber-200">
+                  {isIndo
+                    ? `${safeInvalidItems.length} Produk Perlu Disesuaikan Sebelum Memesan`
+                    : `${safeInvalidItems.length} Item(s) Need Attention Before Checkout`}
+                </h2>
+                <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                  {isIndo
+                    ? "Stok atau status produk baru saja diperbarui di database. Sesuaikan jumlah atau hapus item bermasalah di bawah ini."
+                    : "Product stock or availability changed in real time. Adjust quantity or remove affected items below."}
+                </p>
+
+                <div className="mt-2.5 space-y-2">
+                  {safeInvalidItems.map((inv) => {
+                    const invCode = String(inv?.code || inv?.reason || "").toUpperCase();
+                    const availableStock = Number(inv?.available);
+                    const matchedCartItem =
+                      (Array.isArray(viewModel?.cartItems) ? viewModel.cartItems : []).find(
+                        (ci) =>
+                          (inv?.cartItemId && Number(ci?.cartItemId) === Number(inv.cartItemId)) ||
+                          (Number(ci?.productId) === Number(inv?.productId) &&
+                            String(ci?.variantKey || "") === String(inv?.variantKey || ""))
+                      ) || {
+                        productId: inv?.productId,
+                        cartItemId: inv?.cartItemId,
+                        lineId: inv?.lineId,
+                        variantKey: inv?.variantKey,
+                        name: inv?.productName,
+                      };
+                    const canReduceToStock =
+                      invCode === "PRODUCT_STOCK_REDUCED" &&
+                      Number.isFinite(availableStock) &&
+                      availableStock > 0;
+                    const canReselect = [
+                      "PRODUCT_VARIANT_REQUIRED",
+                      "PRODUCT_VARIANT_MISSING",
+                      "VARIANT_NOT_AVAILABLE",
+                    ].includes(invCode);
+
+                    return (
+                      <div
+                        key={inv?.lineId || `${inv?.productId}-${invCode}`}
+                        data-checkout-invalid-item="true"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-amber-200 dark:border-amber-500/30 bg-white dark:bg-slate-900/80 p-2.5"
+                      >
+                        <div className="min-w-0">
+                          <strong className="text-xs font-bold text-slate-900 dark:text-slate-100 block truncate">
+                            {inv?.productName || `Produk #${inv?.productId}`}
+                          </strong>
+                          <span className="text-[11px] text-amber-700 dark:text-amber-300 block mt-0.5">
+                            {inv?.message}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                          {canReduceToStock && (onSetItemQty || onDecrease) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (onSetItemQty) {
+                                  onSetItemQty(matchedCartItem, availableStock);
+                                } else {
+                                  onDecrease?.(matchedCartItem);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[#034c85] text-white text-[11px] font-semibold hover:opacity-90 transition"
+                            >
+                              {isIndo
+                                ? `Sesuaikan ke ${availableStock}`
+                                : `Set Qty to ${availableStock}`}
+                            </button>
+                          )}
+                          {canReselect && onReselectVariant && (
+                            <button
+                              type="button"
+                              onClick={() => onReselectVariant(matchedCartItem, inv)}
+                              className="px-2.5 py-1 rounded-lg bg-[#fe6f05] text-white text-[11px] font-semibold hover:opacity-90 transition"
+                            >
+                              {isIndo ? "Pilih Ulang Varian" : "Reselect Variant"}
+                            </button>
+                          )}
+                          {onRemove && (
+                            <button
+                              type="button"
+                              onClick={() => onRemove(matchedCartItem)}
+                              className="px-2.5 py-1 rounded-lg border border-rose-300 dark:border-rose-500/40 text-rose-600 dark:text-rose-300 text-[11px] font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
+                            >
+                              {isIndo ? "Hapus Item" : "Remove"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* 1. Delivery Address Card (Shopee Style - Images 1, 3, 4, 5) */}
         <section
           className="co26-shopee-address-box cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/90 transition"
           onClick={() => setIsAddressModalOpen(true)}
+          onKeyDown={(e) => handleActivateKey(e, () => setIsAddressModalOpen(true))}
           role="button"
           tabIndex={0}
         >
@@ -612,7 +765,9 @@ export default function Checkout2026View({
               <article key={storeKey} className="co26-shopee-store-card">
                 {/* Store Header */}
                 <div className="co26-shopee-store-header">
-                  <span className="co26-shopee-store-badge">STAR+</span>
+                  <span className="co26-shopee-store-badge">
+                    {isIndo ? "TOKO" : "STORE"}
+                  </span>
                   <Link
                     to={group.storeSlug ? `/store/${group.storeSlug}` : "#"}
                     className="co26-shopee-store-name hover:text-[#fe6f05] transition"
@@ -624,14 +779,20 @@ export default function Checkout2026View({
 
                 {/* Products List in this Store */}
                 <div className="co26-shopee-product-list">
-                  {groupItems.map((item) => (
+                  {groupItems.map((item) => {
+                    const resolvedImg = resolveProductImageUrl(item?.image) || item?.image || "";
+                    return (
                     <div key={item?.lineId || item?.cartItemId || item?.productId || Math.random()} className="co26-shopee-product-item">
                       <div className="co26-shopee-product-thumb">
-                        {item?.image ? (
+                        {resolvedImg ? (
                           <img
-                            src={item.image}
+                            src={resolvedImg}
                             alt={item.name || "Product"}
                             className="w-full h-full object-contain"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = FALLBACK_PRODUCT_IMAGE;
+                            }}
                           />
                         ) : (
                           <ShoppingBag className="w-6 h-6 text-slate-500 m-auto" />
@@ -687,13 +848,15 @@ export default function Checkout2026View({
                         </div>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
 
                 {/* Voucher Toko Row */}
                 <div
                   className="co26-shopee-row-interactive"
                   onClick={() => setVoucherModalStore(group)}
+                  onKeyDown={(e) => handleActivateKey(e, () => setVoucherModalStore(group))}
                   role="button"
                   tabIndex={0}
                 >
@@ -844,6 +1007,7 @@ export default function Checkout2026View({
                     <div
                       className="co26-shopee-shipping-box cursor-pointer hover:border-[#fe6f05]/50 transition"
                       onClick={() => setShippingModalStore(group)}
+                      onKeyDown={(e) => handleActivateKey(e, () => setShippingModalStore(group))}
                       role="button"
                       tabIndex={0}
                     >
@@ -896,9 +1060,15 @@ export default function Checkout2026View({
                 {/* Store Subtotal Footer */}
                 <div className="co26-shopee-store-footer">
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    {typeof T?.totalProductCount === "function"
-                      ? T.totalProductCount(groupItems.length)
-                      : `Total ${groupItems.length} Produk:`}
+                    {(() => {
+                      const groupTotalQty = groupItems.reduce(
+                        (acc, it) => acc + Math.max(1, Number(it?.quantity || 1)),
+                        0
+                      );
+                      return typeof T?.totalProductCount === "function"
+                        ? T.totalProductCount(groupTotalQty)
+                        : `Total ${groupTotalQty} Produk:`;
+                    })()}
                   </span>
                   <strong className="text-sm font-bold text-[#fe6f05]">
                     {formatMoney(Math.max(0, groupSubtotal + groupShippingFee - storeDiscountAmount))}
@@ -913,6 +1083,7 @@ export default function Checkout2026View({
         <section
           className="co26-shopee-platform-voucher cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/90 transition mt-3.5"
           onClick={() => setIsPlatformVoucherModalOpen(true)}
+          onKeyDown={(e) => handleActivateKey(e, () => setIsPlatformVoucherModalOpen(true))}
           role="button"
           tabIndex={0}
         >
@@ -1214,12 +1385,15 @@ export default function Checkout2026View({
                                       className={`co26-shopee-channel-btn ${isChannelSelected ? "is-selected" : ""}`}
                                     >
                                       {channel.logo ? (
-                                        <span className="w-8 h-5 rounded bg-white border border-slate-200 flex items-center justify-center p-0.5 shrink-0 overflow-hidden">
+                                        <span className="co26-payment-logo-chip">
                                           <img
                                             src={channel.logo}
                                             alt={channel.label}
                                             className="max-w-full max-h-full object-contain"
                                             loading="lazy"
+                                            onError={(e) => {
+                                              e.currentTarget.style.display = "none";
+                                            }}
                                           />
                                         </span>
                                       ) : (
@@ -1355,9 +1529,13 @@ export default function Checkout2026View({
               )}
             </button>
             {status?.submitDisabled && status?.submitMessage && !busy && (
-              <span className="text-[11px] text-amber-400 font-medium mt-1 max-w-[220px] text-right line-clamp-1">
-                {status.submitMessage}
-              </span>
+              <button
+                type="button"
+                onClick={handleGuideMissingStep}
+                className="text-[11px] text-amber-500 dark:text-amber-400 hover:text-[#fe6f05] underline decoration-dotted underline-offset-2 font-medium mt-1 max-w-[240px] text-right line-clamp-1 cursor-pointer bg-transparent border-0 p-0"
+              >
+                {status.submitMessage} ↓
+              </button>
             )}
           </div>
         </div>
@@ -1411,7 +1589,7 @@ export default function Checkout2026View({
       <StoreCartPlatformVoucherModal
         isOpen={isPlatformVoucherModalOpen}
         onClose={() => setIsPlatformVoucherModalOpen(false)}
-        cartSubtotal={subtotal}
+        cartSubtotal={netSubtotalAfterStoreCoupons}
         appliedCoupon={appliedPlatformCoupon}
         onApplyCoupon={(couponData) => {
           onApplyPlatformCoupon?.(couponData);

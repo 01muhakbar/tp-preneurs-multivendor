@@ -1486,6 +1486,16 @@ export default function CheckoutPage() {
   const [sellerNotes, setSellerNotes] = useState({});
   const [selectedStoreShipping, setSelectedStoreShipping] = useState({});
   const [selectedAddressId, setSelectedAddressId] = useState(null);
+  const [selectedLineIdsFilter, setSelectedLineIdsFilter] = useState(() =>
+    location.state?.isPartialCheckout && Array.isArray(location.state?.selectedLineIds)
+      ? location.state.selectedLineIds.map((id) => String(id || "").trim().toLowerCase()).filter(Boolean)
+      : null
+  );
+  const [selectedCartItemIdsFilter, setSelectedCartItemIdsFilter] = useState(() =>
+    location.state?.isPartialCheckout && Array.isArray(location.state?.selectedCartItemIds)
+      ? location.state.selectedCartItemIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0)
+      : null
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paymentRedirectUrl, setPaymentRedirectUrl] = useState("");
   const [createdOrderInfo, setCreatedOrderInfo] = useState(null);
@@ -1606,7 +1616,90 @@ export default function CheckoutPage() {
     void refreshCart(false);
   }, [hasCheckoutAuthHint, hasHydrated, refreshCart, user]);
 
-  const hasItems = items.length > 0;
+  // Reactively synchronize selection & vouchers if user interacts with Cart Drawer while already on /checkout
+  const lastSyncNonceRef = useRef(location.state?.checkoutSyncNonce ?? null);
+  useEffect(() => {
+    const incomingNonce = location.state?.checkoutSyncNonce ?? null;
+    if (!incomingNonce || incomingNonce === lastSyncNonceRef.current) return;
+    lastSyncNonceRef.current = incomingNonce;
+
+    const isPartial = Boolean(location.state?.isPartialCheckout);
+    const nextLineIds =
+      isPartial && Array.isArray(location.state?.selectedLineIds)
+        ? location.state.selectedLineIds
+            .map((id) => String(id || "").trim().toLowerCase())
+            .filter(Boolean)
+        : null;
+    const nextCartItemIds =
+      isPartial && Array.isArray(location.state?.selectedCartItemIds)
+        ? location.state.selectedCartItemIds
+            .map((id) => Number(id))
+            .filter((id) => Number.isInteger(id) && id > 0)
+        : null;
+    setSelectedLineIdsFilter(nextLineIds && nextLineIds.length > 0 ? nextLineIds : null);
+    setSelectedCartItemIdsFilter(
+      nextCartItemIds && nextCartItemIds.length > 0 ? nextCartItemIds : null
+    );
+
+    if (
+      location.state?.appliedStoreCoupons &&
+      typeof location.state.appliedStoreCoupons === "object"
+    ) {
+      setAppliedStoreCoupons(location.state.appliedStoreCoupons);
+      const nextGroupCodes = {};
+      const nextGroupStates = {};
+      Object.entries(location.state.appliedStoreCoupons).forEach(([storeKey, c]) => {
+        if (c && c.code) {
+          const idKey = String(c.storeId || storeKey.replace(/^id:/, ""));
+          nextGroupCodes[idKey] = c.code;
+          nextGroupStates[idKey] = {
+            status: "applied",
+            message: "Voucher toko diterapkan",
+            appliedMeta: {
+              code: c.code,
+              discount: Number(c.discountAmount || 0),
+              ...c,
+            },
+            baseline: null,
+          };
+        }
+      });
+      setGroupCouponCodes(nextGroupCodes);
+      setGroupCouponStates(nextGroupStates);
+    }
+
+    if (location.state && "appliedPlatformCoupon" in location.state) {
+      setAppliedPlatformCoupon(location.state.appliedPlatformCoupon || null);
+      setCouponCode(location.state.platformCouponCode || location.state.appliedPlatformCoupon?.code || "");
+      setTotalPlatformDiscount(Number(location.state.totalPlatformDiscount || 0));
+      setDiscount(Number(location.state.totalPlatformDiscount || 0));
+    }
+  }, [location.state]);
+
+  const isSelectiveCheckout = Boolean(
+    (Array.isArray(selectedCartItemIdsFilter) && selectedCartItemIdsFilter.length > 0) ||
+      (Array.isArray(selectedLineIdsFilter) && selectedLineIdsFilter.length > 0)
+  );
+
+  const activeCartItems = useMemo(() => {
+    if (!isSelectiveCheckout) return items;
+    const idSet = new Set(selectedCartItemIdsFilter || []);
+    const lineSet = new Set(selectedLineIdsFilter || []);
+    const filtered = items.filter((item) => {
+      const cId = Number(item?.cartItemId);
+      if (Number.isInteger(cId) && cId > 0 && idSet.has(cId)) return true;
+      const lineId = String(
+        item.lineId ||
+          `${Number(item.productId ?? item.id)}:${String(item.variantKey || "base")}`
+      )
+        .trim()
+        .toLowerCase();
+      return lineSet.has(lineId);
+    });
+    return filtered;
+  }, [items, isSelectiveCheckout, selectedCartItemIdsFilter, selectedLineIdsFilter]);
+
+  const hasItems = activeCartItems.length > 0;
   const isInitialCartSyncing =
     hasCheckoutAuthHint &&
     hasHydrated &&
@@ -1636,7 +1729,7 @@ export default function CheckoutPage() {
 
   const summaryItems = useMemo(
     () =>
-      items.map((item) => ({
+      activeCartItems.map((item) => ({
         lineId: item.lineId || `${Number(item.productId ?? item.id)}:${String(item.variantKey || "base")}`,
         cartItemId: Number(item.cartItemId) || null,
         productId: Number(item.productId ?? item.id),
@@ -1653,13 +1746,29 @@ export default function CheckoutPage() {
         variantSku: item.variantSku ?? null,
         variantBarcode: item.variantBarcode ?? null,
       })),
-    [items]
+    [activeCartItems]
   );
   const effectiveCity = shippingForm?.city || defaultAddress?.city || "";
   const effectiveProvince = shippingForm?.province || defaultAddress?.province || "";
   const effectiveDistrict = shippingForm?.district || defaultAddress?.district || "";
   const effectiveLat = shippingForm?.lat ?? shippingForm?.latitude ?? defaultAddress?.lat ?? defaultAddress?.latitude ?? null;
   const effectiveLng = shippingForm?.lng ?? shippingForm?.longitude ?? defaultAddress?.lng ?? defaultAddress?.longitude ?? null;
+
+  const checkoutSelectedCartItemIds = useMemo(() => {
+    if (!isSelectiveCheckout) return null;
+    const ids = summaryItems
+      .map((item) => Number(item.cartItemId))
+      .filter((id) => Number.isInteger(id) && id > 0);
+    return ids.length > 0 ? ids : selectedCartItemIdsFilter;
+  }, [isSelectiveCheckout, summaryItems, selectedCartItemIdsFilter]);
+
+  const checkoutSelectedLineIds = useMemo(() => {
+    if (!isSelectiveCheckout) return null;
+    const lines = summaryItems
+      .map((item) => String(item.lineId || "").trim())
+      .filter(Boolean);
+    return lines.length > 0 ? lines : selectedLineIdsFilter;
+  }, [isSelectiveCheckout, summaryItems, selectedLineIdsFilter]);
 
   const checkoutPreviewSignature = useMemo(
     () =>
@@ -1668,13 +1777,30 @@ export default function CheckoutPage() {
         effectiveCity,
         effectiveProvince,
         effectiveDistrict,
+        effectiveLat != null ? Number(effectiveLat).toFixed(4) : "",
+        effectiveLng != null ? Number(effectiveLng).toFixed(4) : "",
+        isSelectiveCheckout ? "selective" : "full",
       ]
         .sort()
         .join("|"),
-    [summaryItems, effectiveCity, effectiveProvince, effectiveDistrict]
+    [
+      summaryItems,
+      effectiveCity,
+      effectiveProvince,
+      effectiveDistrict,
+      effectiveLat,
+      effectiveLng,
+      isSelectiveCheckout,
+    ]
   );
   const checkoutPreviewRequestPayload = useMemo(
     () => ({
+      ...(isSelectiveCheckout && checkoutSelectedCartItemIds?.length
+        ? { selectedCartItemIds: checkoutSelectedCartItemIds }
+        : {}),
+      ...(isSelectiveCheckout && checkoutSelectedLineIds?.length
+        ? { selectedLineIds: checkoutSelectedLineIds }
+        : {}),
       city: effectiveCity,
       province: effectiveProvince,
       district: effectiveDistrict,
@@ -1688,7 +1814,16 @@ export default function CheckoutPage() {
         lng: effectiveLng,
       },
     }),
-    [effectiveCity, effectiveProvince, effectiveDistrict, effectiveLat, effectiveLng]
+    [
+      isSelectiveCheckout,
+      checkoutSelectedCartItemIds,
+      checkoutSelectedLineIds,
+      effectiveCity,
+      effectiveProvince,
+      effectiveDistrict,
+      effectiveLat,
+      effectiveLng,
+    ]
   );
   const checkoutPreviewQuery = useQuery({
     queryKey: ["checkout-preview-by-store", checkoutPreviewSignature],
@@ -1728,8 +1863,16 @@ export default function CheckoutPage() {
       houseNumber: normalizedShippingForm.houseNumber,
       otherDetails: normalizedShippingForm.otherDetails || "",
       markAs: normalizedShippingForm.markAs,
+      latitude:
+        effectiveLat != null && Number.isFinite(Number(effectiveLat))
+          ? Number(effectiveLat)
+          : null,
+      longitude:
+        effectiveLng != null && Number.isFinite(Number(effectiveLng))
+          ? Number(effectiveLng)
+          : null,
     }),
-    [fullName, phoneValue, normalizedShippingForm]
+    [fullName, phoneValue, normalizedShippingForm, effectiveLat, effectiveLng]
   );
 
   const payloadDraft = useMemo(
@@ -1891,7 +2034,8 @@ export default function CheckoutPage() {
 
   const appliedGroupCoupons = allAppliedStoreCoupons;
 
-  // Initialize and synchronize shipping options per store group
+  // Initialize and reactively synchronize shipping options per store group
+  // whenever destination address, GPS coordinates, or package weight updates server rates
   useEffect(() => {
     if (!Array.isArray(checkoutPreviewDisplayGroups) || checkoutPreviewDisplayGroups.length === 0) return;
     setSelectedStoreShipping((prev) => {
@@ -1899,12 +2043,33 @@ export default function CheckoutPage() {
       const next = { ...prev };
       checkoutPreviewDisplayGroups.forEach((group) => {
         const storeKey = String(group.storeId);
-        if (!next[storeKey]) {
-          const defaultRate =
-            group.defaultShippingOption ||
-            (Array.isArray(group.availableShippingRates) && group.availableShippingRates[0]) ||
-            null;
-          const weightKg = Number(group.totalPackageWeightKg || 1);
+        const availableRates = Array.isArray(group.availableShippingRates)
+          ? group.availableShippingRates
+          : [];
+        const defaultRate = group.defaultShippingOption || availableRates[0] || null;
+        const weightKg = Number(group.totalPackageWeightKg || 1);
+
+        if (group.isStoreNonPhysical) {
+          const prevEntry = next[storeKey];
+          if (!prevEntry || prevEntry.shippingFee !== 0) {
+            next[storeKey] = {
+              storeId: Number(group.storeId),
+              courierCode: group.courierCode || (group.isStoreService ? "SERVICE" : "DIGITAL"),
+              courierName: group.isStoreService ? "Layanan Langsung" : "Akses Digital",
+              courierService: group.courierService || (group.isStoreService ? "DIRECT" : "INSTANT"),
+              serviceName: group.isStoreService ? "Koordinasi Layanan" : "Akses Instan",
+              shippingFee: 0,
+              totalWeight: 0,
+              estimate: "Instan",
+              estimateEn: "Instant",
+            };
+            changed = true;
+          }
+          return;
+        }
+
+        const existing = next[storeKey];
+        if (!existing) {
           if (defaultRate) {
             next[storeKey] = {
               storeId: Number(group.storeId),
@@ -1917,7 +2082,6 @@ export default function CheckoutPage() {
               estimate: defaultRate.estimate || "2 - 3 Hari",
               estimateEn: defaultRate.estimateEn || "2 - 3 Business Days",
             };
-            changed = true;
           } else {
             next[storeKey] = {
               storeId: Number(group.storeId),
@@ -1930,7 +2094,45 @@ export default function CheckoutPage() {
               estimate: "2 - 3 Hari",
               estimateEn: "2 - 3 Business Days",
             };
-            changed = true;
+          }
+          changed = true;
+          return;
+        }
+
+        if (availableRates.length > 0) {
+          const matchingFreshRate = availableRates.find(
+            (r) =>
+              String(r.courierCode || "").toUpperCase() ===
+                String(existing.courierCode || "").toUpperCase() &&
+              String(r.serviceCode || "").toUpperCase() ===
+                String(existing.courierService || "").toUpperCase()
+          );
+          const targetRate = matchingFreshRate || defaultRate;
+          if (targetRate) {
+            const nextFee = Number(targetRate.shippingFee ?? 0);
+            const nextCode = targetRate.courierCode || "JNE";
+            const nextService = targetRate.serviceCode || "REG";
+            const nextEstimate = targetRate.estimate || "2 - 3 Hari";
+            if (
+              existing.courierCode !== nextCode ||
+              existing.courierService !== nextService ||
+              Number(existing.shippingFee) !== nextFee ||
+              Number(existing.totalWeight) !== weightKg ||
+              existing.estimate !== nextEstimate
+            ) {
+              next[storeKey] = {
+                storeId: Number(group.storeId),
+                courierCode: nextCode,
+                courierName: targetRate.courierName || nextCode,
+                courierService: nextService,
+                serviceName: targetRate.serviceName || nextService,
+                shippingFee: nextFee,
+                totalWeight: weightKg,
+                estimate: nextEstimate,
+                estimateEn: targetRate.estimateEn || "2 - 3 Business Days",
+              };
+              changed = true;
+            }
           }
         }
       });
@@ -1999,13 +2201,25 @@ export default function CheckoutPage() {
     });
   }, [checkoutPreviewDisplayGroups, selectedStoreShipping]);
 
+  const groupDiscountValue = appliedGroupCoupons.reduce(
+    (sum, entry) => sum + Number(entry?.discount || 0),
+    0
+  );
+  const netSubtotalAfterStoreCoupons = Math.max(0, subtotalValue - groupDiscountValue);
+
   const effectivePlatformDiscount = useMemo(() => {
-    if (!appliedPlatformCoupon) return Number(totalPlatformDiscount || discount || 0);
+    if (!appliedPlatformCoupon) {
+      return Math.min(netSubtotalAfterStoreCoupons, Number(totalPlatformDiscount || discount || 0));
+    }
+    const minSpend = Number(appliedPlatformCoupon.minSpend || 0);
+    if (minSpend > 0 && netSubtotalAfterStoreCoupons < minSpend) {
+      return 0;
+    }
     const discountType = String(appliedPlatformCoupon.discountType || "").toLowerCase();
     const val = Number(appliedPlatformCoupon.discountValue ?? appliedPlatformCoupon.amount ?? 0);
     let calculated = 0;
     if (discountType === "percent" || discountType === "percentage") {
-      calculated = Math.round((subtotalValue * val) / 100);
+      calculated = Math.round((netSubtotalAfterStoreCoupons * val) / 100);
       const maxDiscount = Number(appliedPlatformCoupon.maxDiscount);
       if (Number.isFinite(maxDiscount) && maxDiscount > 0) {
         calculated = Math.min(calculated, maxDiscount);
@@ -2018,13 +2232,9 @@ export default function CheckoutPage() {
           0
       );
     }
-    return Math.min(subtotalValue, Math.max(0, calculated));
-  }, [appliedPlatformCoupon, subtotalValue, totalPlatformDiscount, discount]);
+    return Math.min(netSubtotalAfterStoreCoupons, Math.max(0, calculated));
+  }, [appliedPlatformCoupon, netSubtotalAfterStoreCoupons, totalPlatformDiscount, discount]);
 
-  const groupDiscountValue = appliedGroupCoupons.reduce(
-    (sum, entry) => sum + Number(entry?.discount || 0),
-    0
-  );
   const discountValue = effectivePlatformDiscount + groupDiscountValue;
   const taxValue = 0;
   const total = Math.max(0, subtotalValue + shippingCost - discountValue);
@@ -2696,11 +2906,10 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (!appliedCouponMeta || !couponBaseline) return;
     const hasSubtotalChanged = Number(couponBaseline.subtotal) !== Number(subtotalValue);
-    const hasShippingChanged = Number(couponBaseline.shipping) !== Number(shippingCost);
-    if (!hasSubtotalChanged && !hasShippingChanged) return;
+    if (!hasSubtotalChanged) return;
 
     clearAppliedCoupon("Cart updated. Please re-apply coupon.", "idle");
-  }, [appliedCouponMeta, couponBaseline, subtotalValue, shippingCost]);
+  }, [appliedCouponMeta, couponBaseline, subtotalValue]);
 
   useEffect(() => {
     if (!appliedCouponMeta?.code) return;
@@ -2738,10 +2947,8 @@ export default function CheckoutPage() {
         }
 
         const baselineSubtotal = Number(state?.baseline?.subtotal || 0);
-        const baselineShipping = Number(state?.baseline?.shipping || 0);
         const currentSubtotal = Number(group?.subtotalAmount || 0);
-        const currentShipping = Number(group?.shippingAmount || 0);
-        if (baselineSubtotal === currentSubtotal && baselineShipping === currentShipping) {
+        if (baselineSubtotal === currentSubtotal) {
           return;
         }
 
@@ -2831,7 +3038,7 @@ export default function CheckoutPage() {
     const val = Number(couponData.discountValue ?? couponData.amount ?? 0);
     let calculated = 0;
     if (discountType === "percent" || discountType === "percentage") {
-      calculated = Math.round((subtotalValue * val) / 100);
+      calculated = Math.round((netSubtotalAfterStoreCoupons * val) / 100);
       const maxDiscount = Number(couponData.maxDiscount);
       if (Number.isFinite(maxDiscount) && maxDiscount > 0) {
         calculated = Math.min(calculated, maxDiscount);
@@ -2839,7 +3046,7 @@ export default function CheckoutPage() {
     } else {
       calculated = Number(couponData.discountAmount ?? couponData.discountValue ?? couponData.amount ?? 0);
     }
-    calculated = Math.min(subtotalValue, Math.max(0, calculated));
+    calculated = Math.min(netSubtotalAfterStoreCoupons, Math.max(0, calculated));
 
     setAppliedPlatformCoupon(couponData);
     setTotalPlatformDiscount(calculated);
@@ -3169,7 +3376,7 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (items.length === 0) {
+    if (activeCartItems.length === 0) {
       const emptyMsg = isIndo ? "Keranjang belanja Anda kosong." : "Your cart is empty.";
       setError(emptyMsg);
       toast.error(emptyMsg);
@@ -3227,6 +3434,12 @@ export default function CheckoutPage() {
           : null;
 
       const submitPayload = {
+        ...(isSelectiveCheckout && checkoutSelectedCartItemIds?.length
+          ? { selectedCartItemIds: checkoutSelectedCartItemIds }
+          : {}),
+        ...(isSelectiveCheckout && checkoutSelectedLineIds?.length
+          ? { selectedLineIds: checkoutSelectedLineIds }
+          : {}),
         customer: {
           ...parsedCustomer.data,
           notes: customerNotes || parsedCustomer.data.notes || undefined,
@@ -3371,7 +3584,11 @@ export default function CheckoutPage() {
         createdAt: result?.createdAt || new Date(),
       };
       clearCheckoutRequestKeyForSignature(checkoutRequestSignature);
-      clearCart();
+      if (isSelectiveCheckout) {
+        void refreshCart(false);
+      } else {
+        clearCart();
+      }
       queryClient.setQueryData(["account", "order", "payment", resolvedOrderId], response);
       if (result?.directSession) {
         queryClient.setQueryData(["account", "order", "direct-session", resolvedOrderId], {
@@ -3624,6 +3841,7 @@ export default function CheckoutPage() {
         onToggleSavedAddress={handleToggleDefaultShipping}
         onDecrease={(item) => handleQtyDecrement(item.raw || item)}
         onIncrease={(item) => handleQtyIncrement(item.raw || item)}
+        onSetItemQty={(item, nextQty) => updateCartItem(item.raw || item, nextQty)}
         onRemove={(item) => removeCartItem(item.raw || item)}
         onReselectVariant={(item, invalidItem) =>
           handleReselectVariant(item.raw || item, invalidItem)

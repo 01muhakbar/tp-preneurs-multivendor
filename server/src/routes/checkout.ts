@@ -137,9 +137,15 @@ const router = Router();
 const previewRequestSchema = z.object({
   cartId: z.number().int().positive().optional(),
   shippingAddressId: z.number().int().positive().optional(),
+  selectedCartItemIds: z.array(z.number().int().positive()).max(100).optional().nullable(),
+  selectedLineIds: z.array(z.string().trim().min(1).max(160)).max(100).optional().nullable(),
   city: z.string().optional(),
   province: z.string().optional(),
   district: z.string().optional(),
+  lat: z.number().nullable().optional(),
+  lng: z.number().nullable().optional(),
+  latitude: z.number().nullable().optional(),
+  longitude: z.number().nullable().optional(),
   destination: z
     .object({
       city: z.string().nullable().optional(),
@@ -165,6 +171,10 @@ const shippingDetailsSchema = z.object({
   houseNumber: z.string(),
   otherDetails: z.string().nullable().optional(),
   markAs: z.enum(["HOME", "OFFICE"]).optional(),
+  latitude: z.number().nullable().optional(),
+  longitude: z.number().nullable().optional(),
+  lat: z.number().nullable().optional(),
+  lng: z.number().nullable().optional(),
 });
 
 const CHECKOUT_REQUEST_KEY_SOURCE = "CHECKOUT_REQUEST_KEY";
@@ -198,6 +208,8 @@ const sendCheckoutRouteError = (res: any, error: any, fallbackMessage: string, d
 const createMultiStoreSchema = z.object({
   cartId: z.number().int().positive().optional(),
   shippingAddressId: z.number().int().positive().optional(),
+  selectedCartItemIds: z.array(z.number().int().positive()).max(100).optional().nullable(),
+  selectedLineIds: z.array(z.string().trim().min(1).max(160)).max(100).optional().nullable(),
   checkoutRequestKey: z
     .string()
     .trim()
@@ -1004,6 +1016,16 @@ const normalizeUploadsUrl = (value?: string | null) => {
 const normalizeShippingDetails = (raw: any): ShippingDetailsSnapshot | null => {
   if (!raw || typeof raw !== "object") return null;
   const source = raw as Record<string, any>;
+  const rawLat = source.latitude ?? source.lat;
+  const rawLng = source.longitude ?? source.lng;
+  const parsedLat =
+    rawLat !== null && rawLat !== undefined && rawLat !== "" && Number.isFinite(Number(rawLat))
+      ? Number(rawLat)
+      : null;
+  const parsedLng =
+    rawLng !== null && rawLng !== undefined && rawLng !== "" && Number.isFinite(Number(rawLng))
+      ? Number(rawLng)
+      : null;
   const normalized = {
     fullName: String(source.fullName || "").trim(),
     phoneNumber: String(source.phoneNumber || "").trim(),
@@ -1016,9 +1038,51 @@ const normalizeShippingDetails = (raw: any): ShippingDetailsSnapshot | null => {
     houseNumber: String(source.houseNumber || "").trim(),
     otherDetails: String(source.otherDetails || "").trim() || null,
     markAs: source.markAs === "OFFICE" ? "OFFICE" : "HOME",
+    latitude: parsedLat,
+    longitude: parsedLng,
   };
   const parsed = shippingDetailsSchema.safeParse(normalized);
   return parsed.success ? parsed.data : null;
+};
+
+const filterSelectedCheckoutCartProducts = (
+  cartItems: any[],
+  selection?: {
+    selectedCartItemIds?: number[] | null;
+    selectedLineIds?: string[] | null;
+  }
+) => {
+  const idSet = new Set(
+    (Array.isArray(selection?.selectedCartItemIds) ? selection!.selectedCartItemIds : [])
+      .map((id) => Number(id))
+      .filter((id) => Number.isInteger(id) && id > 0)
+  );
+  const lineSet = new Set(
+    (Array.isArray(selection?.selectedLineIds) ? selection!.selectedLineIds : [])
+      .map((line) => String(line || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  if (idSet.size === 0 && lineSet.size === 0) {
+    return {
+      isSelective: false,
+      items: Array.isArray(cartItems) ? cartItems : [],
+    };
+  }
+
+  const filtered = (Array.isArray(cartItems) ? cartItems : []).filter((product: any) => {
+    const cartItemId = toNumber(product?.CartItem?.id, 0);
+    if (cartItemId > 0 && idSet.has(cartItemId)) return true;
+    const productId = toNumber(getAttr(product, "id"), 0);
+    const variantKey = String(product?.CartItem?.variantKey || "").trim() || null;
+    const lineId = buildCheckoutLineId(productId, variantKey).toLowerCase();
+    return lineSet.has(lineId);
+  });
+
+  return {
+    isSelective: true,
+    items: filtered,
+  };
 };
 
 const resolveCheckoutInvalidItemMessage = (
@@ -3030,12 +3094,19 @@ router.post("/preview", checkoutPreviewRateLimit, async (req, res) => {
     }
 
     const cart = await findCartForUser(authUser.id, parsed.data.cartId);
-    const cartItems = Array.isArray((cart as any)?.Products) ? (cart as any).Products : [];
+    const allCartItems = Array.isArray((cart as any)?.Products) ? (cart as any).Products : [];
+    const { isSelective: isPreviewSelective, items: cartItems } =
+      filterSelectedCheckoutCartProducts(allCartItems, {
+        selectedCartItemIds: parsed.data.selectedCartItemIds,
+        selectedLineIds: parsed.data.selectedLineIds,
+      });
     if (!cart || cartItems.length === 0) {
       return res.status(400).json({
         success: false,
-        message: "Cart is empty.",
-        code: "CART_EMPTY",
+        message: isPreviewSelective
+          ? "No selected cart items were found for checkout."
+          : "Cart is empty.",
+        code: isPreviewSelective ? "CHECKOUT_SELECTED_ITEMS_EMPTY" : "CART_EMPTY",
       });
     }
 
@@ -3329,7 +3400,12 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
     const tx = await sequelize.transaction();
     try {
       const cart = await findCartForUser(authUser.id, parsed.data.cartId, tx, true);
-      const cartItems = Array.isArray((cart as any)?.Products) ? (cart as any).Products : [];
+      const allCartItems = Array.isArray((cart as any)?.Products) ? (cart as any).Products : [];
+      const { isSelective: isSelectiveCheckout, items: cartItems } =
+        filterSelectedCheckoutCartProducts(allCartItems, {
+          selectedCartItemIds: parsed.data.selectedCartItemIds,
+          selectedLineIds: parsed.data.selectedLineIds,
+        });
       if (!cart || cartItems.length === 0) {
         await tx.rollback();
         if (idempotentInvoiceNo) {
@@ -3354,8 +3430,10 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         }
         return res.status(400).json({
           success: false,
-          message: "Cart is empty.",
-          code: "CART_EMPTY",
+          message: isSelectiveCheckout
+            ? "No selected cart items were found for checkout."
+            : "Cart is empty.",
+          code: isSelectiveCheckout ? "CHECKOUT_SELECTED_ITEMS_EMPTY" : "CART_EMPTY",
         });
       }
 
@@ -3457,6 +3535,10 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             city: shippingDetails?.city || null,
             province: shippingDetails?.province || null,
             district: shippingDetails?.district || null,
+            lat: shippingDetails?.latitude ?? shippingDetails?.lat ?? null,
+            lng: shippingDetails?.longitude ?? shippingDetails?.lng ?? null,
+            latitude: shippingDetails?.latitude ?? shippingDetails?.lat ?? null,
+            longitude: shippingDetails?.longitude ?? shippingDetails?.lng ?? null,
           },
           platformGovernance,
         }
@@ -3566,47 +3648,8 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         );
       }
 
-      if (normalizedCouponCode && normalizedGroupCoupons.length > 0) {
-        await tx.rollback();
-        return res.status(400).json({
-          success: false,
-          message: "Use either an order-level coupon or store-group coupons, not both.",
-        });
-      }
-
       let appliedCouponQuote: Awaited<ReturnType<typeof quoteCoupon>> | null = null;
       const groupCouponQuotes = new Map<number, Awaited<ReturnType<typeof quoteCoupon>>>();
-      if (normalizedCouponCode) {
-        if (prepared.groups.length !== 1) {
-          await tx.rollback();
-          return res.status(400).json({
-            success: false,
-            message:
-              "Order-level coupon only supports single-store checkout. Use store-group coupons instead.",
-          });
-        }
-
-        const scopedGroup = prepared.groups[0];
-        appliedCouponQuote = await quoteCoupon(
-          normalizedCouponCode,
-          prepared.summary.subtotalAmount,
-          prepared.summary.shippingAmount,
-          { storeId: scopedGroup.storeId, policySurface: "MODERN_ORDER" }
-        );
-
-        if (!appliedCouponQuote.valid) {
-          await tx.rollback();
-          return res.status(409).json({
-            success: false,
-            message:
-              appliedCouponQuote.message ||
-              "Coupon is not valid for the current single-store checkout.",
-            data: {
-              coupon: appliedCouponQuote,
-            },
-          });
-        }
-      }
 
       if (normalizedGroupCoupons.length > 0) {
         const groupsByStoreId = new Map(
@@ -3649,7 +3692,7 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
             return res.status(409).json({
               success: false,
               message:
-                "Store-group coupons must be store-scoped. Platform coupons are not open in split checkout yet.",
+                "Voucher grup toko hanya menerima kupon khusus toko. Gunakan kolom Voucher Diskon Platform untuk kupon platform.",
               data: {
                 storeId: scopedGroup.storeId,
                 coupon: quoted,
@@ -3661,13 +3704,110 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         }
       }
 
-      const orderLevelDiscountAmount = Math.max(0, Number(appliedCouponQuote?.discount || 0));
       const groupDiscountAmount = Array.from(groupCouponQuotes.values()).reduce(
         (sum, quoted) => sum + Math.max(0, Number(quoted?.discount || 0)),
         0
       );
+      const netSubtotalAfterStoreCoupons = Math.max(
+        0,
+        prepared.summary.subtotalAmount - groupDiscountAmount
+      );
+
+      if (normalizedCouponCode) {
+        const checkoutStoreIds = prepared.groups
+          .map((group: any) => toNumber(group.storeId, 0))
+          .filter((id: number) => id > 0);
+        appliedCouponQuote = await quoteCoupon(
+          normalizedCouponCode,
+          netSubtotalAfterStoreCoupons,
+          prepared.summary.shippingAmount,
+          {
+            storeId: prepared.groups.length === 1 ? checkoutStoreIds[0] : undefined,
+            storeIds: checkoutStoreIds,
+            policySurface: "MODERN_ORDER",
+          }
+        );
+
+        if (!appliedCouponQuote.valid) {
+          await tx.rollback();
+          return res.status(409).json({
+            success: false,
+            message:
+              appliedCouponQuote.message ||
+              "Coupon is not valid for the current checkout.",
+            data: {
+              coupon: appliedCouponQuote,
+            },
+          });
+        }
+
+        const orderCouponScope = String(appliedCouponQuote.scopeType || "").toUpperCase();
+        if (orderCouponScope === "STORE" && normalizedGroupCoupons.length > 0) {
+          await tx.rollback();
+          return res.status(400).json({
+            success: false,
+            message: "Hanya satu voucher toko yang dapat digunakan untuk toko yang sama.",
+          });
+        }
+        if (orderCouponScope === "STORE" && prepared.groups.length !== 1) {
+          await tx.rollback();
+          return res.status(400).json({
+            success: false,
+            message:
+              "Voucher khusus toko harus diterapkan pada toko terkait dalam checkout multi-toko.",
+          });
+        }
+      }
+
+      const orderLevelDiscountAmount = Math.min(
+        netSubtotalAfterStoreCoupons,
+        Math.max(0, Number(appliedCouponQuote?.discount || 0))
+      );
       const discountAmount = orderLevelDiscountAmount + groupDiscountAmount;
       const discountedGrandTotal = Math.max(0, prepared.summary.grandTotal - discountAmount);
+
+      // Distribute order-level (platform) discount proportionally across suborders
+      // based on each store's remaining net subtotal after store vouchers so that
+      // sum(suborder.totalAmount) === parentOrder.totalAmount with zero rounding drift.
+      const orderLevelDiscountByStoreId = new Map<number, number>();
+      if (orderLevelDiscountAmount > 0 && prepared.groups.length > 0) {
+        if (prepared.groups.length === 1) {
+          orderLevelDiscountByStoreId.set(
+            toNumber(prepared.groups[0].storeId),
+            orderLevelDiscountAmount
+          );
+        } else {
+          const groupNetSubtotals = prepared.groups.map((group: any) => {
+            const storeDisc = Math.max(
+              0,
+              Number(groupCouponQuotes.get(group.storeId)?.discount || 0)
+            );
+            return {
+              storeId: toNumber(group.storeId),
+              netSubtotal: Math.max(0, toNumber(group.subtotalAmount, 0) - storeDisc),
+            };
+          });
+          const totalNetWeight = groupNetSubtotals.reduce(
+            (sum: number, entry: any) => sum + entry.netSubtotal,
+            0
+          );
+          let allocated = 0;
+          groupNetSubtotals.forEach((entry: any, idx: number) => {
+            const isLast = idx === groupNetSubtotals.length - 1;
+            const share = isLast
+              ? Math.max(0, orderLevelDiscountAmount - allocated)
+              : totalNetWeight > 0
+                ? Math.min(
+                    entry.netSubtotal,
+                    Math.round((orderLevelDiscountAmount * entry.netSubtotal) / totalNetWeight)
+                  )
+                : 0;
+            const clampedShare = Math.min(entry.netSubtotal, Math.max(0, share));
+            orderLevelDiscountByStoreId.set(entry.storeId, clampedShare);
+            allocated += clampedShare;
+          });
+        }
+      }
       const invoiceNo = idempotentInvoiceNo || buildInvoiceNo();
       const parentOrder = await Order.create(
         {
@@ -3785,11 +3925,10 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         const paymentProfile = group.paymentProfile;
         const suborderNumber = buildSuborderNumber(invoiceNo, index);
         const orderLevelGroupDiscount =
-          appliedCouponQuote && prepared.groups.length === 1 ? orderLevelDiscountAmount : 0;
+          orderLevelDiscountByStoreId.get(toNumber(group.storeId)) || 0;
         const appliedGroupCouponQuote =
-          appliedCouponQuote && prepared.groups.length === 1
-            ? appliedCouponQuote
-            : groupCouponQuotes.get(group.storeId) || null;
+          groupCouponQuotes.get(group.storeId) ||
+          (orderLevelGroupDiscount > 0 ? appliedCouponQuote : null);
         const appliedCouponAttribution = buildAppliedCouponAttribution(appliedGroupCouponQuote);
         const scopedGroupDiscount = Math.max(
           0,
@@ -3963,10 +4102,23 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
 
       const cartId = toNumber(getAttr(cart, "id"), 0);
       if (cartId > 0) {
-        await CartItem.destroy({
-          where: { cartId },
-          transaction: tx,
-        });
+        const checkedOutCartItemIds = cartItems
+          .map((item: any) => toNumber(item?.CartItem?.id, 0))
+          .filter((id: number) => id > 0);
+        if (isSelectiveCheckout && checkedOutCartItemIds.length > 0) {
+          await CartItem.destroy({
+            where: {
+              cartId,
+              id: { [Op.in]: checkedOutCartItemIds },
+            } as any,
+            transaction: tx,
+          });
+        } else {
+          await CartItem.destroy({
+            where: { cartId },
+            transaction: tx,
+          });
+        }
       }
 
       await recalculateParentOrderPaymentStatus(Number(parentOrder.id), tx);
@@ -4598,22 +4750,43 @@ router.post("/create-multi-store", checkoutSubmitRateLimit, async (req, res) => 
         });
       }
       console.error("[checkout/create-multi-store] error", error);
-      const _debugMsg = (error as any)?.message || "";
-      const _debugName = (error as any)?.name || "";
-      const _debugStack = String((error as any)?.stack || "").split("\n").slice(0, 6).join(" | ");
+      const debugPayload =
+        process.env.NODE_ENV !== "production"
+          ? {
+              _debugMsg: (error as any)?.message || "",
+              _debugName: (error as any)?.name || "",
+              _debugStack: String((error as any)?.stack || "")
+                .split("\n")
+                .slice(0, 6)
+                .join(" | "),
+            }
+          : undefined;
       return sendCheckoutRouteError(
         res,
         error,
         (error as any)?.message || "Failed to create multi-store checkout.",
-        { _debugMsg, _debugName, _debugStack }
+        debugPayload
       );
     }
   } catch (error) {
     console.error("[checkout/create-multi-store] fatal error", error);
-    const _debugMsg2 = (error as any)?.message || "";
-    const _debugName2 = (error as any)?.name || "";
-    const _debugStack2 = String((error as any)?.stack || "").split("\n").slice(0, 6).join(" | ");
-    return sendCheckoutRouteError(res, error, "Failed to create multi-store checkout.", { _debugMsg: _debugMsg2, _debugName: _debugName2, _debugStack: _debugStack2 });
+    const debugPayload =
+      process.env.NODE_ENV !== "production"
+        ? {
+            _debugMsg: (error as any)?.message || "",
+            _debugName: (error as any)?.name || "",
+            _debugStack: String((error as any)?.stack || "")
+              .split("\n")
+              .slice(0, 6)
+              .join(" | "),
+          }
+        : undefined;
+    return sendCheckoutRouteError(
+      res,
+      error,
+      "Failed to create multi-store checkout.",
+      debugPayload
+    );
   }
 });
 
