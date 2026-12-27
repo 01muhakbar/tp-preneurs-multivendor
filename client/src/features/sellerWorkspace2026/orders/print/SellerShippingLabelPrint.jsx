@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, Loader2, Printer, X } from "lucide-react";
+import { Download, Loader2, Printer, Scissors, X } from "lucide-react";
 import toast from "react-hot-toast";
 import useStoreBranding from "../../../../hooks/useStoreBranding.js";
 import { getCachedClientLogoUrl, getClientLogoUrl } from "../../../../lib/branding.js";
@@ -119,6 +119,20 @@ function ShippingLabelSheet({ vm, logoSrc, barcodeUrl, qrDataUrl, isIndo }) {
         <div className={`slabel-meta-strip__note ${vm.isCod ? "is-cod" : ""}`}>
           {vm.cashNote}
         </div>
+      </div>
+
+      {/* CUT LINE: Privacy separator between shipping details & item packing list */}
+      <div className="slabel-cut-line" aria-hidden="true">
+        <span className="slabel-cut-line__dash" />
+        <span className="slabel-cut-line__label">
+          <Scissors size={10} />
+          <span>
+            {isIndo
+              ? "Potong / lipat daftar produk (privasi)"
+              : "Cut / fold item list (privacy)"}
+          </span>
+        </span>
+        <span className="slabel-cut-line__dash" />
       </div>
 
       {/* ZONE 5: Compact Product Table (Monospace SKU, Conditional Variasi) */}

@@ -293,11 +293,12 @@
 }
 
 .slabel-pickup-box {
-  border: 1.5px solid #034c85;
+  border: 1.5px solid #000000;
   border-radius: 2.5px;
   padding: 1mm 1.2mm;
   text-align: center;
-  background: #f8fafc;
+  background: #000000;
+  color: #ffffff;
 }
 
 .slabel-pickup-box span {
@@ -305,7 +306,7 @@
   font-size: 5.5pt;
   font-weight: 700;
   letter-spacing: 0.05em;
-  color: #475569;
+  color: #e2e8f0;
 }
 
 .slabel-pickup-box strong {
@@ -315,7 +316,7 @@
   font-size: 14pt;
   line-height: 1.05;
   font-weight: 900;
-  color: #0f172a;
+  color: #ffffff;
 }
 
 /* ZONE 2: Sortation Route + Barcode */
@@ -331,14 +332,14 @@
   align-items: center;
   justify-content: center;
   min-height: 9mm;
-  border: 1.2px solid #0f172a;
-  background: #f8fafc;
+  border: 1.5px solid #000000;
+  background: #000000;
   padding: 1mm 1.5mm;
   text-align: center;
   font-size: 10pt;
   line-height: 1.1;
   font-weight: 900;
-  color: #0f172a;
+  color: #ffffff;
 }
 
 .slabel-barcode {
@@ -448,12 +449,12 @@
   padding: 0.5mm;
 }
 
-/* ZONE 4: Meta Strip */
+/* ZONE 4: Meta Strip (High-contrast SLA & Cashless border) */
 .slabel-meta-strip {
-  margin: 2mm 0;
-  padding: 1.6mm 2mm;
-  background: #f8fafc;
-  border: 1px solid #cbd5e1;
+  margin: 2mm 0 1.5mm;
+  padding: 1.8mm 2.2mm;
+  background: #ffffff;
+  border: 1.5px solid #000000;
   border-radius: 2px;
 }
 
@@ -463,33 +464,65 @@
   justify-content: space-between;
   gap: 2mm;
   font-size: 7.2pt;
-  color: #0f172a;
+  color: #000000;
 }
 
 .slabel-meta-strip__note {
   margin-top: 1mm;
+  padding-top: 1mm;
+  border-top: 0.8px solid #000000;
   font-size: 6.8pt;
-  font-style: italic;
-  color: #475569;
+  font-weight: 700;
+  color: #000000;
 }
 
 .slabel-meta-strip__note.is-cod {
-  color: #c2410c;
-  font-weight: 700;
+  color: #000000;
+  font-weight: 900;
   font-style: normal;
+}
+
+/* CUT LINE SEPARATOR FOR ITEM PRIVACY */
+.slabel-cut-line {
+  display: flex;
+  align-items: center;
+  gap: 1.5mm;
+  margin: 2mm -1mm 1.5mm;
+}
+
+.slabel-cut-line__dash {
+  flex: 1;
+  border-top: 1.2px dashed #000000;
+}
+
+.slabel-cut-line__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 1mm;
+  font-size: 5.8pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #000000;
+  white-space: nowrap;
 }
 
 /* ZONE 5: Compact Product Table */
 .slabel-items {
   width: 100%;
   border-collapse: collapse;
-  margin-top: 1.5mm;
+  margin-top: 1mm;
   table-layout: fixed;
 }
 
 .slabel-items thead tr {
-  background: #034c85;
+  background: #000000;
   color: #ffffff;
+}
+
+.slabel-items tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .slabel-items th,
@@ -565,6 +598,35 @@
     width: 100mm;
     min-height: 150mm;
     margin: 0;
+    padding: 3mm 3.5mm;
     border: 0;
+    color: #000000;
+    background: #ffffff;
+  }
+
+  body.tp-printing-shipping-label .slabel-accent-bar__navy,
+  body.tp-printing-shipping-label .slabel-accent-bar__orange,
+  body.tp-printing-shipping-label .slabel-priority-badge,
+  body.tp-printing-shipping-label .slabel-pickup-box,
+  body.tp-printing-shipping-label .slabel-destination strong,
+  body.tp-printing-shipping-label .slabel-items thead tr {
+    background: #000000 !important;
+    color: #ffffff !important;
+  }
+
+  body.tp-printing-shipping-label .slabel-service-pill,
+  body.tp-printing-shipping-label .slabel-header,
+  body.tp-printing-shipping-label .slabel-parties,
+  body.tp-printing-shipping-label .slabel-barcode,
+  body.tp-printing-shipping-label .slabel-items td {
+    border-color: #000000 !important;
+    color: #000000 !important;
+  }
+
+  body.tp-printing-shipping-label .slabel-party__eyebrow,
+  body.tp-printing-shipping-label .slabel-party__address,
+  body.tp-printing-shipping-label .slabel-order-ref,
+  body.tp-printing-shipping-label .slabel-note {
+    color: #000000 !important;
   }
 }

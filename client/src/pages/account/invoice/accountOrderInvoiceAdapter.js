@@ -45,16 +45,41 @@ const titleCase = (str) => {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 };
 
+const getShortTimezoneLabel = (date) => {
+  const offsetMinutes = -date.getTimezoneOffset();
+  if (offsetMinutes === 420) return "WIB";
+  if (offsetMinutes === 480) return "WITA";
+  if (offsetMinutes === 540) return "WIT";
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const absHours = Math.floor(Math.abs(offsetMinutes) / 60);
+  return `UTC${sign}${absHours}`;
+};
+
 const formatDateTime = (value, isIndo = false) => {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-US", {
-    day: "numeric",
+  const datePart = new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-GB", {
+    day: "2-digit",
     month: "short",
     year: "numeric",
+  }).format(date);
+  const timePart = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
+  }).format(date);
+  return `${datePart}, ${timePart} ${getShortTimezoneLabel(date)}`;
+};
+
+const formatShortDate = (value, isIndo = false) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
   }).format(date);
 };
 
@@ -111,6 +136,7 @@ const INVOICE_LABELS = {
     docTitleUnpaid: "PROFORMA INVOICE",
     docTitleCancelled: "CANCELLATION RECEIPT",
     docTitleRefunded: "REFUND RECEIPT",
+    docTitlePackingSlip: "PACKING SLIP",
     invoiceNo: "Order / Invoice No.",
     issuedDate: "Issued",
     paymentDate: "Paid",
@@ -121,6 +147,7 @@ const INVOICE_LABELS = {
     billingAddress: "Billing Address",
     shippingAddress: "Shipping Address",
     paymentAndDelivery: "Payment & Shipment Details",
+    paymentOnlyTitle: "Payment Details",
     paymentMethod: "Payment Method",
     paymentStatus: "Payment Status",
     transactionRef: "Gateway Ref",
@@ -130,7 +157,11 @@ const INVOICE_LABELS = {
     merchant: "Merchant / Store",
     courier: "Courier",
     trackingNo: "Tracking No.",
+    shipmentRef: "Shipment Ref",
+    shipBy: "Ship By (SLA)",
     buyerNote: "Buyer Note",
+    packingSlipNote: "Packing slip without prices (gift / dropship mode).",
+    totalQtySummary: "Total Package Items",
     colItem: "Item Description",
     colVariation: "Variation",
     colQty: "Qty",
@@ -211,6 +242,7 @@ const INVOICE_LABELS = {
     docTitleUnpaid: "INVOICE PEMBAYARAN",
     docTitleCancelled: "BUKTI PEMBATALAN",
     docTitleRefunded: "BUKTI PENGEMBALIAN DANA",
+    docTitlePackingSlip: "SLIP KEMAS (PACKING SLIP)",
     invoiceNo: "No. Pesanan / Faktur",
     issuedDate: "Terbit",
     paymentDate: "Dibayar",
@@ -221,6 +253,7 @@ const INVOICE_LABELS = {
     billingAddress: "Alamat Penagihan",
     shippingAddress: "Alamat Pengiriman",
     paymentAndDelivery: "Detail Pembayaran & Pengiriman",
+    paymentOnlyTitle: "Detail Pembayaran",
     paymentMethod: "Metode Pembayaran",
     paymentStatus: "Status Pembayaran",
     transactionRef: "Ref. Gateway",
@@ -230,7 +263,11 @@ const INVOICE_LABELS = {
     merchant: "Toko / Penjual",
     courier: "Kurir",
     trackingNo: "No. Resi",
+    shipmentRef: "Ref. Pengiriman",
+    shipBy: "Batas Kirim (SLA)",
     buyerNote: "Catatan Pembeli",
+    packingSlipNote: "Slip kemas tanpa harga (mode hadiah / dropship).",
+    totalQtySummary: "Total Barang dalam Paket",
     colItem: "Produk",
     colVariation: "Varian",
     colQty: "Jml",
@@ -453,6 +490,7 @@ export const buildAccountOrderInvoiceModel = ({
   const recipientCandidate = text(
     source.recipientName ||
       source.shippingDetails?.fullName ||
+      source.shipping?.fullName ||
       detail.shippingAddress?.name ||
       ""
   );
@@ -566,12 +604,17 @@ export const buildAccountOrderInvoiceModel = ({
         .join(" / ") ||
       text(item.variantLabel || item.variant || item.variantKey, "");
 
+    const rawSku = text(
+      item.sku || item.skuSnapshot || item.product?.sku,
+      ""
+    );
     return {
       id: item.id || item.productId || `item-${idx}`,
       name: text(
         item.name || item.productName || item.product?.name,
         isIndo ? "Produk" : "Product"
       ),
+      sku: isPlaceholderValue(rawSku) ? "" : rawSku,
       variation:
         !variantRaw || /^standard(\s+option|\s+item)?$/i.test(variantRaw)
           ? labels.standardOption
@@ -662,20 +705,27 @@ export const buildAccountOrderInvoiceModel = ({
   const gatewayReference =
     !isDuplicateOrderRef && !isPlaceholderValue(rawGatewayRef) ? rawGatewayRef : "";
 
-  // Shipment (conditional — hide empty placeholders!)
+  // Shipment (complete for physical orders; hide noise for digital/cancelled)
+  const isPhysicalOrder = !source.isNonPhysicalOrder;
   const shipments = asArray(grouped.shipments || source.shipments);
   const primaryShipment = shipments[0] ? asObject(shipments[0]) : {};
-  const rawCourier = [
+  const courierParts = [
     text(primaryShipment.courierCode || source.courierCode),
     text(primaryShipment.courierService || source.courierService),
-  ]
-    .filter((v) => !isPlaceholderValue(v))
-    .join(" ");
+  ].filter((v) => !isPlaceholderValue(v));
+  const dedupedCourierParts = courierParts.filter(
+    (part, index) =>
+      index === 0 ||
+      part.toUpperCase() !== courierParts[index - 1].toUpperCase()
+  );
+  const rawCourier = dedupedCourierParts.join(" - ");
   const courierDisplay =
-    rawCourier ||
-    (!isPlaceholderValue(detail.shippingInfo?.courier)
-      ? text(detail.shippingInfo?.courier)
-      : "");
+    !isPhysicalOrder
+      ? ""
+      : rawCourier ||
+        (!isPlaceholderValue(detail.shippingInfo?.courier)
+          ? text(detail.shippingInfo?.courier)
+          : "");
   const persistedTracking = text(
     primaryShipment.trackingNumber || source.trackingNumber,
     ""
@@ -684,6 +734,31 @@ export const buildAccountOrderInvoiceModel = ({
     ? persistedTracking
     : persistedTracking || text(detail.shippingInfo?.trackingNumber, "");
   const trackingNo = isPlaceholderValue(rawTracking) ? "" : rawTracking;
+  const rawShipmentRef = text(source.shipmentRef || "", "");
+  const shipmentRef =
+    !isPhysicalOrder || trackingNo || isCancelled
+      ? ""
+      : !isPlaceholderValue(rawShipmentRef)
+        ? rawShipmentRef
+        : `${orderNo}-S01`;
+  const shipByRaw =
+    source.shipByDeadline ||
+    (!isCancelled && !isCompleted && isPhysicalOrder && realPaidAt
+      ? new Date(new Date(realPaidAt).getTime() + 48 * 3600 * 1000).toISOString()
+      : null);
+  const shipBy = isPhysicalOrder && !isCancelled && !isCompleted && shipByRaw
+    ? formatShortDate(shipByRaw, isIndo)
+    : "";
+
+  const storeLocation = text(
+    source.storeLocation ||
+      [source.store?.city, source.store?.province].filter(Boolean).join(", "),
+    ""
+  );
+  const storePhone = text(
+    source.storePhone || source.store?.phone || source.store?.whatsapp,
+    ""
+  );
 
   const rawBuyerNote = text(
     source.note || source.buyerNote || detail.orderMeta?.sellerNote,
@@ -738,10 +813,18 @@ export const buildAccountOrderInvoiceModel = ({
       isSameAddress,
     },
     primaryStoreName: storeBreakdown[0]?.name || "TP PRENEURS",
+    merchant: {
+      name: storeBreakdown[0]?.name || "TP PRENEURS",
+      location: storeLocation,
+      phone: isPlaceholderValue(storePhone) ? "" : storePhone,
+    },
     storeBreakdown,
     shipment: {
+      isPhysical: isPhysicalOrder,
       courier: courierDisplay,
       trackingNo,
+      shipmentRef,
+      shipBy,
     },
     items: itemsList,
     payment: {

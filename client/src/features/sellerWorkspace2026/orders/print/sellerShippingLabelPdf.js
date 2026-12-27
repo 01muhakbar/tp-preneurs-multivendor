@@ -240,7 +240,7 @@ export async function downloadSellerShippingLabelPdf(label, { logoUrl = "", isIn
   doc.setTextColor(...MUTED);
   doc.text(`${isIndo ? "No. Pesanan" : "Order No"}: ${vm.orderNo}`, margin, y + 13.8);
 
-  // Right side: Priority Badge (CASHLESS / COD) + Large Pickup Code
+  // Right side: Priority Badge (CASHLESS / COD) + High-Contrast Inverted Pickup Code
   doc.setFillColor(...ORANGE);
   doc.roundedRect(rightX, y - 0.8, rightW, 5.2, 1, 1, "F");
   doc.setFont("helvetica", "bold");
@@ -248,37 +248,39 @@ export async function downloadSellerShippingLabelPdf(label, { logoUrl = "", isIn
   doc.setTextColor(255, 255, 255);
   doc.text(vm.cashBadge, rightX + rightW / 2, y + 2.8, { align: "center" });
 
-  doc.setDrawColor(...NAVY);
+  // Inverted black pickup code box for rapid thermal courier sorting
+  doc.setFillColor(0, 0, 0);
+  doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.4);
-  doc.roundedRect(rightX, y + 5.2, rightW, 9.8, 1, 1, "S");
-  doc.setFont("helvetica", "normal");
+  doc.roundedRect(rightX, y + 5.2, rightW, 9.8, 1, 1, "FD");
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(5.5);
-  doc.setTextColor(...MUTED);
+  doc.setTextColor(226, 232, 240);
   doc.text(isIndo ? "KODE PENGAMBILAN" : "PICKUP CODE", rightX + rightW / 2, y + 8.0, { align: "center" });
   doc.setFont("courier", "bold");
   doc.setFontSize(13.5);
-  doc.setTextColor(...INK);
+  doc.setTextColor(255, 255, 255);
   doc.text(vm.pickupCode, rightX + rightW / 2, y + 13.6, { align: "center" });
 
   y += 16.5;
 
   // Divider
-  doc.setDrawColor(...NAVY);
-  doc.setLineWidth(0.35);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.45);
   doc.line(margin, y, pageW - margin, y);
   y += 2;
 
-  // ZONE 2A: SORTATION ROUTE BOXES
+  // ZONE 2A: INVERTED HIGH-CONTRAST SORTATION ROUTE BOXES (#000000 bg, #FFFFFF text)
   const halfW = (contentW - 2) / 2;
-  doc.setFillColor(...SOFT_BG);
-  doc.setDrawColor(...INK);
-  doc.setLineWidth(0.35);
+  doc.setFillColor(0, 0, 0);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.4);
   doc.rect(margin, y, halfW, 9.5, "FD");
   doc.rect(margin + halfW + 2, y, halfW, 9.5, "FD");
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
-  doc.setTextColor(...INK);
+  doc.setTextColor(255, 255, 255);
   const cityLines = doc.splitTextToSize(vm.city, halfW - 3).slice(0, 2);
   doc.text(cityLines, margin + halfW / 2, y + (cityLines.length > 1 ? 4.0 : 6.0), { align: "center" });
 
@@ -374,27 +376,53 @@ export async function downloadSellerShippingLabelPdf(label, { logoUrl = "", isIn
   doc.line(margin, y, pageW - margin, y);
   y += 2;
 
-  // ZONE 4: META STRIP (Weight | Ship-By SLA | Payment Note)
-  doc.setFillColor(...SOFT_BG);
-  doc.setDrawColor(...BORDER);
-  doc.setLineWidth(0.2);
+  // ZONE 4: HIGH-CONTRAST META STRIP (Weight | Ship-By SLA | Payment Note) — pure white bg + bold black border
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.5);
   doc.rect(margin, y, contentW, 11.5, "FD");
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
-  doc.setTextColor(...INK);
+  doc.setTextColor(0, 0, 0);
   doc.text(`${isIndo ? "Berat" : "Weight"}: ${vm.weightLabel}`, margin + 2, y + 4);
-  doc.text(`${isIndo ? "Batas Kirim" : "Ship By"}: ${vm.deadlineLabel}`, margin + 32, y + 4);
+  doc.text(`${isIndo ? "Batas Kirim" : "Ship By"}: ${vm.deadlineLabel}`, margin + 31, y + 4);
   doc.text(`Qty: ${vm.totalQty}`, pageW - margin - 2, y + 4, { align: "right" });
 
-  doc.setFont("helvetica", "italic");
-  doc.setFontSize(6.8);
-  doc.setTextColor(vm.isCod ? ORANGE[0] : MUTED[0], vm.isCod ? ORANGE[1] : MUTED[1], vm.isCod ? ORANGE[2] : MUTED[2]);
-  doc.text(vm.cashNote, margin + 2, y + 9.0);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.25);
+  doc.line(margin + 1.5, y + 5.7, pageW - margin - 1.5, y + 5.7);
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6.6);
+  doc.setTextColor(0, 0, 0);
+  doc.text(vm.cashNote, margin + 2, y + 9.4);
   y += 13.5;
 
-  // ZONE 5: COMPACT PRODUCT TABLE (no raw |, monospace SKU, conditional Variasi column)
-  doc.setFillColor(...NAVY);
+  // CUT LINE: Dashed separator so seller can fold/cut item list for buyer privacy
+  if (typeof doc.setLineDashPattern === "function") {
+    doc.setLineDashPattern([1.6, 1.2], 0);
+  }
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.35);
+  doc.line(margin, y + 1.2, pageW - margin, y + 1.2);
+  if (typeof doc.setLineDashPattern === "function") {
+    doc.setLineDashPattern([], 0);
+  }
+  const cutLabel = isIndo
+    ? "POTONG / LIPAT DAFTAR PRODUK (PRIVASI)"
+    : "CUT / FOLD ITEM LIST (PRIVACY)";
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(5.4);
+  const cutLabelW = doc.getTextWidth(cutLabel) + 4;
+  doc.setFillColor(255, 255, 255);
+  doc.rect(pageW / 2 - cutLabelW / 2, y - 0.5, cutLabelW, 3.2, "F");
+  doc.setTextColor(0, 0, 0);
+  doc.text(cutLabel, pageW / 2, y + 1.9, { align: "center" });
+  y += 4.2;
+
+  // ZONE 5: COMPACT PRODUCT TABLE (pure black thermal header, monospace SKU, conditional Variasi)
+  doc.setFillColor(0, 0, 0);
   doc.rect(margin, y, contentW, 5.2, "F");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(6.8);

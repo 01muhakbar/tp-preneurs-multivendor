@@ -95,6 +95,7 @@ export default function Seller2026LiveSuborderDetailPage() {
   const [shippingLabel, setShippingLabel] = useState(null);
   const [isShippingLabelOpen, setIsShippingLabelOpen] = useState(false);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
+  const [includeInvoicePrices, setIncludeInvoicePrices] = useState(true);
   const [printingLabelId, setPrintingLabelId] = useState(null);
   const { branding } = useStoreBranding({ enabled: Boolean(isInvoiceModalOpen || isShippingLabelOpen) });
   const [fulfillmentDraft, setFulfillmentDraft] = useState({
@@ -160,15 +161,26 @@ export default function Seller2026LiveSuborderDetailPage() {
       sub?.store?.name ||
       orderDetail2026.storeName ||
       "TP PRENEURS";
+    const rawItemsById = new Map(
+      (Array.isArray(sub?.items) ? sub.items : []).map((rawIt) => [
+        String(rawIt.id ?? rawIt.productId ?? ""),
+        rawIt,
+      ])
+    );
     const items = Array.isArray(orderDetail2026.items)
       ? orderDetail2026.items.map((it) => {
           const qty = Math.max(1, Number(it.quantity ?? it.qty ?? 1));
           const price = Number(it.unitPrice ?? it.price ?? 0);
           const rawLineTotal = Number(it.subtotal ?? it.lineTotal ?? it.totalPrice ?? 0);
+          const rawMatch =
+            rawItemsById.get(String(it.id ?? "")) ||
+            rawItemsById.get(String(it.productId ?? "")) ||
+            null;
           return {
             id: it.id,
             productId: it.productId,
             productName: it.name || it.productName,
+            sku: String(it.sku || rawMatch?.sku || "").trim(),
             variantLabel: it.variant || it.variantLabel || "",
             qty,
             price,
@@ -216,18 +228,44 @@ export default function Seller2026LiveSuborderDetailPage() {
       rawDetail?.shippingDetails ||
       parent?.shippingDetails ||
       rawDetail?.shippingAddress ||
+      rawDetail?.shipping ||
       null;
     const recipientName =
-      rawShippingDetails?.fullName ||
+      rawDetail?.shipping?.fullName ||
       rawDetail?.buyer?.recipientName ||
+      rawShippingDetails?.fullName ||
       rawDetail?.recipient?.name ||
       "";
+    const storeInfo = rawDetail?.store || sellerContext?.store || {};
+    const storeCity = String(storeInfo?.city || "").trim();
+    const storeProvince = String(storeInfo?.province || "").trim();
+    const storeLocation = [storeCity, storeProvince].filter(Boolean).join(", ");
+    const storePhone = String(storeInfo?.phone || storeInfo?.whatsapp || "").trim();
+    const resolvedCourierName =
+      rawDetail?.shipping?.courierName ||
+      rawDetail?.courierCode ||
+      orderDetail2026.shipping?.courierRaw ||
+      (!orderDetail2026.isNonPhysicalOrder ? "TP LOGISTICS" : "");
+    const resolvedCourierService =
+      rawDetail?.shipping?.courierService ||
+      rawDetail?.courierService ||
+      orderDetail2026.shipping?.methodRaw ||
+      (!orderDetail2026.isNonPhysicalOrder ? "STANDARD" : "");
+    const resolvedTrackingNumber =
+      orderDetail2026.shipping?.trackingNo ||
+      rawDetail?.trackingNumber ||
+      rawDetail?.shipping?.trackingNumber ||
+      "";
+    const resolvedShipmentRef = rawDetail?.shipping?.shipmentRef || "";
+    const resolvedShipByDeadline = rawDetail?.shipping?.shipByDeadline || null;
 
     return buildAccountOrderInvoiceModel({
       order: {
         id: orderDetail2026.orderId || parent.id || orderDetail2026.id,
         invoiceNo: orderDetail2026.reference || parent.invoiceNo || sub.suborderNumber,
         storeName,
+        storeLocation,
+        storePhone,
         status: resolvedFulfillmentStatus,
         paymentStatus: resolvedPaymentStatus,
         paymentMethod: resolvedPaymentMethod,
@@ -243,17 +281,25 @@ export default function Seller2026LiveSuborderDetailPage() {
         shippingDetails: rawShippingDetails,
         customerName: orderDetail2026.customer?.name || parent.customerName,
         customerEmail: orderDetail2026.customer?.email || parent.customerEmail,
-        customerPhone: orderDetail2026.customer?.phone || parent.customerPhone,
-        customerAddress: orderDetail2026.customer?.address || parent.customerAddress,
+        customerPhone:
+          rawDetail?.shipping?.phoneNumber ||
+          orderDetail2026.customer?.phone ||
+          parent.customerPhone,
+        customerAddress:
+          rawDetail?.shipping?.address ||
+          orderDetail2026.customer?.address ||
+          parent.customerAddress,
         isNonPhysicalOrder: Boolean(orderDetail2026.isNonPhysicalOrder),
         subtotalAmount,
         shippingAmount,
         serviceFeeAmount,
         discountAmount,
         totalAmount,
-        courierCode: orderDetail2026.shipping?.courierRaw || "",
-        courierService: orderDetail2026.shipping?.methodRaw || "",
-        trackingNumber: orderDetail2026.shipping?.trackingNo || "",
+        courierCode: resolvedCourierName,
+        courierService: resolvedCourierService,
+        trackingNumber: resolvedTrackingNumber,
+        shipmentRef: resolvedShipmentRef,
+        shipByDeadline: resolvedShipByDeadline,
         note: orderDetail2026.customer?.note || parent.customerNotes || "",
         groups: [
           {
@@ -516,8 +562,14 @@ export default function Seller2026LiveSuborderDetailPage() {
             isOpen={isInvoiceModalOpen}
             onClose={() => setIsInvoiceModalOpen(false)}
             invoiceData={sellerInvoiceData}
+            allowPackingSlipToggle
+            includePrices={includeInvoicePrices}
+            onIncludePricesChange={setIncludeInvoicePrices}
           />
-          <AccountOrderInvoicePrint invoiceData={sellerInvoiceData} />
+          <AccountOrderInvoicePrint
+            invoiceData={sellerInvoiceData}
+            includePrices={includeInvoicePrices}
+          />
         </>
       ) : null}
     </>

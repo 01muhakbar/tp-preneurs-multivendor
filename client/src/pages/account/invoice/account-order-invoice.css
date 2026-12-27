@@ -177,6 +177,12 @@
   color: #475569;
 }
 
+.tp-invoice-merchant-meta {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #64748b;
+}
+
 .tp-invoice-merchant-line strong {
   color: #0f1b33;
 }
@@ -321,6 +327,8 @@
   font-size: 12px;
   color: #334155;
   line-height: 1.5;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
 }
 
 .tp-invoice-address-note {
@@ -362,12 +370,49 @@
 .tp-invoice-kv-row dt {
   color: #64748b;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .tp-invoice-kv-row dd {
   margin: 0;
   color: #0f1b33;
   font-weight: 600;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.tp-invoice-nowrap {
+  white-space: nowrap;
+}
+
+.tp-invoice-pay-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  border: 1.2px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.tp-invoice-pay-badge--paid {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #047857;
+}
+
+.tp-invoice-pay-badge--warning {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #c2410c;
+}
+
+.tp-invoice-pay-badge--danger {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #b91c1c;
 }
 
 /* 3. Scannable Items Table */
@@ -378,6 +423,12 @@
 .tp-invoice-table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.tp-invoice-table tbody tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .tp-invoice-table thead th {
@@ -398,6 +449,18 @@
   font-size: 12.5px;
   color: #0f1b33;
   vertical-align: top;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+.tp-invoice-sku {
+  display: block;
+  margin-top: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  letter-spacing: 0.02em;
 }
 
 .tp-invoice-table .tp-col-item {
@@ -412,14 +475,28 @@
 }
 
 .tp-invoice-table .tp-col-qty {
-  text-align: center;
+  text-align: right;
   width: 10%;
+  white-space: nowrap;
 }
 
 .tp-invoice-table .tp-col-num {
   text-align: right;
   width: 15%;
   white-space: nowrap;
+}
+
+.tp-invoice-table--packing .tp-col-item {
+  width: 60%;
+}
+
+.tp-invoice-table--packing .tp-col-var {
+  width: 26%;
+}
+
+.tp-invoice-table--packing .tp-col-qty {
+  width: 14%;
+  font-weight: 700;
 }
 
 .tp-invoice-table .tp-col-total {
@@ -733,6 +810,35 @@
   color: #fe6f05;
 }
 
+.tp-invoice-price-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.tp-invoice-price-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: #034c85;
+  cursor: pointer;
+}
+
+.dark .tp-invoice-price-toggle {
+  background: #132c4e;
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.32);
+}
+
 .tp-invoice-toolbar-close {
   display: inline-flex;
   align-items: center;
@@ -751,7 +857,36 @@
   color: #0f1b33;
 }
 
-.dark .tp-invoice-toolbar-close {
+.dark .tp-invoice-price-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.tp-invoice-price-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: #034c85;
+  cursor: pointer;
+}
+
+.dark .tp-invoice-price-toggle {
+  background: #132c4e;
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.32);
+}
+
+.tp-invoice-toolbar-close {
   color: #cbd5e1;
 }
 

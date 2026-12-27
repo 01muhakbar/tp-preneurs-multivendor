@@ -110,11 +110,15 @@ export async function loadInvoiceLogoAsset(url) {
 export async function downloadAccountOrderInvoicePdf(
   invoiceData,
   existingQrDataUrl = "",
-  existingLogoAsset = null
+  existingLogoAsset = null,
+  options = {}
 ) {
   if (!invoiceData) {
     throw new Error("Invoice data is not available.");
   }
+
+  const includePrices = options?.includePrices !== false;
+  const isPackingSlip = !includePrices;
 
   // Strict pre-render schema & arithmetic integrity gate
   validateInvoiceModelForRender(invoiceData);
@@ -142,7 +146,7 @@ export async function downloadAccountOrderInvoicePdf(
   const contentWidth = pageWidth - marginX * 2;
   const rightEdge = pageWidth - marginX;
   const labels = invoiceData.labels;
-  const { meta, customer, addresses, payment, shipment, items, notes, verification, footer } =
+  const { meta, customer, addresses, payment, shipment, items, notes, verification, footer, merchant } =
     invoiceData;
 
   let y = 16;
@@ -200,18 +204,27 @@ export async function downloadAccountOrderInvoicePdf(
   doc.setTextColor(...COLORS.muted);
   doc.text(labels.brandTagline, marginX, brandBottomY + 4.5);
 
-  // Merchant identity line under brand
+  // Merchant identity line + store city/phone under brand
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
   doc.setTextColor(...COLORS.ink);
   doc.text(`${labels.merchant}: ${invoiceData.primaryStoreName}`, marginX, brandBottomY + 10.5);
-  const leftHeaderBottomY = brandBottomY + 13;
+  let leftHeaderBottomY = brandBottomY + 13;
+  const merchantMetaLine = [merchant?.location, merchant?.phone].filter(Boolean).join(" | ");
+  if (merchantMetaLine) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...COLORS.muted);
+    doc.text(merchantMetaLine, marginX, brandBottomY + 15);
+    leftHeaderBottomY = brandBottomY + 17.5;
+  }
 
   // Right Column: Document Title + Invoice No + Semantic Status Badge + Dates
+  const activeDocTitle = isPackingSlip ? labels.docTitlePackingSlip : meta.documentTitle;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(14.5);
   doc.setTextColor(...COLORS.navy);
-  doc.text(meta.documentTitle, rightEdge, y + 3, { align: "right" });
+  doc.text(activeDocTitle, rightEdge, y + 3, { align: "right" });
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10.5);
@@ -328,16 +341,23 @@ export async function downloadAccountOrderInvoicePdf(
     leftY += wrappedBilling.length * 4;
   }
 
-  // Right: Payment & Shipment Metadata (conditional rendering — no empty noise)
+  // Right: Payment & Shipment Metadata (complete for physical orders; print-friendly status badge)
+  const hasShipmentInfo = Boolean(
+    shipment.courier || shipment.trackingNo || shipment.shipmentRef || shipment.shipBy
+  );
+  const detailsHeading =
+    shipment.isPhysical === false && !hasShipmentInfo
+      ? labels.paymentOnlyTitle || labels.paymentAndDelivery
+      : labels.paymentAndDelivery;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.5);
   doc.setTextColor(...COLORS.navy);
-  doc.text(labels.paymentAndDelivery.toUpperCase(), rightX, rightY);
+  doc.text(detailsHeading.toUpperCase(), rightX, rightY);
   rightY += 5;
 
   const detailRows = [
     { label: labels.paymentMethod, value: payment.method },
-    { label: labels.paymentStatus, value: payment.statusLabel },
+    { label: labels.paymentStatus, value: payment.statusLabel, isStatusBadge: true },
   ];
   if (payment.gatewayReference) {
     detailRows.push({ label: labels.transactionRef, value: payment.gatewayReference });
@@ -352,7 +372,12 @@ export async function downloadAccountOrderInvoicePdf(
     detailRows.push({ label: labels.courier, value: shipment.courier });
   }
   if (shipment.trackingNo) {
-    detailRows.push({ label: labels.trackingNo, value: shipment.trackingNo });
+    detailRows.push({ label: labels.trackingNo, value: shipment.trackingNo, isMono: true });
+  } else if (shipment.shipmentRef) {
+    detailRows.push({ label: labels.shipmentRef, value: shipment.shipmentRef, isMono: true });
+  }
+  if (shipment.shipBy) {
+    detailRows.push({ label: labels.shipBy, value: shipment.shipBy });
   }
   if (notes.buyerNote) {
     detailRows.push({ label: labels.buyerNote, value: notes.buyerNote });
@@ -365,8 +390,32 @@ export async function downloadAccountOrderInvoicePdf(
     doc.setTextColor(...COLORS.muted);
     doc.text(row.label, rightX, rightY);
 
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(8.5);
+    if (row.isStatusBadge) {
+      const payTone =
+        payment.statusCode === "PAID" || payment.statusCode === "SETTLED"
+          ? "success"
+          : payment.statusCode === "CANCELLED" ||
+              payment.statusCode === "EXPIRED" ||
+              payment.statusCode === "FAILED"
+            ? "danger"
+            : "warning";
+      const pal = getStatusPalette(payTone);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.6);
+      const valStr = String(row.value);
+      const pillW = Math.min(infoColW - labelColW, doc.getTextWidth(valStr) + 5.5);
+      doc.setFillColor(...pal.bg);
+      doc.setDrawColor(...pal.text);
+      doc.setLineWidth(0.28);
+      doc.roundedRect(rightX + labelColW, rightY - 3.3, pillW, 4.6, 1, 1, "FD");
+      doc.setTextColor(...pal.text);
+      doc.text(valStr, rightX + labelColW + 2.75, rightY);
+      rightY += 5.4;
+      return;
+    }
+
+    doc.setFont(row.isMono ? "courier" : "helvetica", "bold");
+    doc.setFontSize(row.isMono ? 8.2 : 8.5);
     doc.setTextColor(...COLORS.ink);
     const wrappedVal = doc.splitTextToSize(String(row.value), infoColW - labelColW);
     doc.text(wrappedVal, rightX + labelColW, rightY);
@@ -375,10 +424,10 @@ export async function downloadAccountOrderInvoicePdf(
 
   y = Math.max(leftY, rightY) + 6;
 
-  // === 3. CLEAN SCANNABLE ITEMS TABLE ===
+  // === 3. CLEAN SCANNABLE ITEMS TABLE (WITH MONOSPACE SKU & OPTIONAL PACKING SLIP MODE) ===
   const colItemX = marginX + 2;
-  const colVarX = marginX + 76;
-  const colQtyX = marginX + 118;
+  const colVarX = isPackingSlip ? marginX + 114 : marginX + 76;
+  const colQtyX = isPackingSlip ? rightEdge - 2 : marginX + 118;
   const colUnitX = marginX + 148;
   const colTotalX = rightEdge - 2;
 
@@ -397,19 +446,25 @@ export async function downloadAccountOrderInvoicePdf(
     doc.setTextColor(...COLORS.navy);
     doc.text(labels.colItem, colItemX, startY + 5.3);
     doc.text(labels.colVariation, colVarX, startY + 5.3);
-    doc.text(labels.colQty, colQtyX, startY + 5.3, { align: "center" });
-    doc.text(labels.colUnitPrice, colUnitX, startY + 5.3, { align: "right" });
-    doc.text(labels.colTotal, colTotalX, startY + 5.3, { align: "right" });
+    doc.text(labels.colQty, colQtyX, startY + 5.3, { align: "right" });
+    if (!isPackingSlip) {
+      doc.text(labels.colUnitPrice, colUnitX, startY + 5.3, { align: "right" });
+      doc.text(labels.colTotal, colTotalX, startY + 5.3, { align: "right" });
+    }
     return startY + 8;
   };
 
   y = drawTableHeader(y);
 
   items.forEach((item) => {
-    const nameLines = doc.splitTextToSize(item.name, 70);
-    const varLines = doc.splitTextToSize(item.variation || labels.standardOption, 34);
-    const lineCount = Math.max(nameLines.length, varLines.length);
-    const rowH = Math.max(9.5, lineCount * 4.2 + 4.5);
+    const itemNameMaxW = isPackingSlip ? 106 : 70;
+    const varMaxW = isPackingSlip ? 44 : 34;
+    const nameLines = doc.splitTextToSize(item.name, itemNameMaxW);
+    const varLines = doc.splitTextToSize(item.variation || labels.standardOption, varMaxW);
+    const skuHeight = item.sku ? 4.2 : 0;
+    const leftBlockH = nameLines.length * 4.2 + skuHeight;
+    const rightBlockH = varLines.length * 4.2;
+    const rowH = Math.max(9.5, Math.max(leftBlockH, rightBlockH) + 4.5);
 
     if (y + rowH > pageHeight - 75) {
       doc.addPage();
@@ -423,19 +478,29 @@ export async function downloadAccountOrderInvoicePdf(
     doc.setTextColor(...COLORS.ink);
     doc.text(nameLines, colItemX, textBaseY);
 
+    if (item.sku) {
+      doc.setFont("courier", "normal");
+      doc.setFontSize(7.6);
+      doc.setTextColor(...COLORS.muted);
+      doc.text(`SKU: ${item.sku}`, colItemX, textBaseY + nameLines.length * 4.1);
+    }
+
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8.5);
     doc.setTextColor(...COLORS.muted);
     doc.text(varLines, colVarX, textBaseY);
 
-    doc.setFont("helvetica", "normal");
+    doc.setFont("helvetica", isPackingSlip ? "bold" : "normal");
     doc.setFontSize(9);
     doc.setTextColor(...COLORS.ink);
-    doc.text(String(item.qty), colQtyX, textBaseY, { align: "center" });
-    doc.text(item.unitPrice, colUnitX, textBaseY, { align: "right" });
+    doc.text(String(item.qty), colQtyX, textBaseY, { align: "right" });
 
-    doc.setFont("helvetica", "bold");
-    doc.text(item.total, colTotalX, textBaseY, { align: "right" });
+    if (!isPackingSlip) {
+      doc.setFont("helvetica", "normal");
+      doc.text(item.unitPrice, colUnitX, textBaseY, { align: "right" });
+      doc.setFont("helvetica", "bold");
+      doc.text(item.total, colTotalX, textBaseY, { align: "right" });
+    }
 
     y += rowH;
     doc.setDrawColor(...COLORS.border);
@@ -451,12 +516,12 @@ export async function downloadAccountOrderInvoicePdf(
     y = 20;
   }
 
-  // === 4. SUMMARY ROW (LEFT: MULTI-STORE/TAX NOTE, RIGHT: PAYMENT SUMMARY) ===
+  // === 4. SUMMARY ROW (LEFT: MULTI-STORE/TAX NOTE, RIGHT: PAYMENT SUMMARY OR PACKING QTY) ===
   const summaryW = 82;
   const summaryX = rightEdge - summaryW;
   let leftSummaryY = y + 2;
 
-  if (meta.isMultiStore && invoiceData.storeBreakdown.length > 1) {
+  if (!isPackingSlip && meta.isMultiStore && invoiceData.storeBreakdown.length > 1) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8.5);
     doc.setTextColor(...COLORS.navy);
@@ -479,56 +544,74 @@ export async function downloadAccountOrderInvoicePdf(
   doc.setFont("helvetica", "italic");
   doc.setFontSize(7.8);
   doc.setTextColor(...COLORS.muted);
-  const taxNoteLines = doc.splitTextToSize(labels.taxFootNote, contentWidth - summaryW - 10);
+  const footNoteText = isPackingSlip ? labels.packingSlipNote : labels.taxFootNote;
+  const taxNoteLines = doc.splitTextToSize(footNoteText, contentWidth - summaryW - 10);
   doc.text(taxNoteLines, marginX, leftSummaryY);
 
-  // Payment Summary Right Box
   let sumY = y;
-  const summaryRows = [
-    {
-      label: `${labels.subtotal} (${payment.itemCount} ${labels.itemsLabel})`,
-      value: payment.subtotal,
-    },
-  ];
-  if (payment.hasShipping) {
-    summaryRows.push({ label: labels.shipping, value: payment.shipping });
-  }
-  if (payment.hasServiceFee) {
-    summaryRows.push({ label: labels.serviceFee, value: payment.serviceFee });
-  }
-  if (payment.hasTax) {
-    summaryRows.push({ label: labels.tax, value: payment.tax });
-  }
-  if (payment.hasDiscount) {
-    summaryRows.push({ label: labels.discount, value: payment.discount, accent: true });
-  }
-
-  summaryRows.forEach((row) => {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.8);
-    doc.setTextColor(...COLORS.slate);
-    doc.text(row.label, summaryX + 2, sumY + 3.5);
+  if (isPackingSlip) {
+    doc.setFillColor(...COLORS.subtleBg);
+    doc.setDrawColor(...COLORS.navy);
+    doc.setLineWidth(0.45);
+    doc.rect(summaryX, sumY, summaryW, 10, "F");
+    doc.line(summaryX, sumY, rightEdge, sumY);
 
     doc.setFont("helvetica", "bold");
-    doc.setTextColor(...(row.accent ? COLORS.orange : COLORS.ink));
-    doc.text(row.value, rightEdge - 2, sumY + 3.5, { align: "right" });
-    sumY += 6;
-  });
+    doc.setFontSize(9.5);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(labels.totalQtySummary, summaryX + 3, sumY + 6.5);
+    doc.setFontSize(10.5);
+    doc.text(`${payment.itemCount} ${labels.itemsLabel}`, rightEdge - 3, sumY + 6.5, {
+      align: "right",
+    });
+  } else {
+    // Payment Summary Right Box
+    const summaryRows = [
+      {
+        label: `${labels.subtotal} (${payment.itemCount} ${labels.itemsLabel})`,
+        value: payment.subtotal,
+      },
+    ];
+    if (payment.hasShipping) {
+      summaryRows.push({ label: labels.shipping, value: payment.shipping });
+    }
+    if (payment.hasServiceFee) {
+      summaryRows.push({ label: labels.serviceFee, value: payment.serviceFee });
+    }
+    if (payment.hasTax) {
+      summaryRows.push({ label: labels.tax, value: payment.tax });
+    }
+    if (payment.hasDiscount) {
+      summaryRows.push({ label: labels.discount, value: payment.discount, accent: true });
+    }
 
-  // Highlighted Grand Total row
-  sumY += 2;
-  doc.setFillColor(...COLORS.subtleBg);
-  doc.setDrawColor(...COLORS.navy);
-  doc.setLineWidth(0.45);
-  doc.rect(summaryX, sumY, summaryW, 10, "F");
-  doc.line(summaryX, sumY, rightEdge, sumY);
+    summaryRows.forEach((row) => {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.8);
+      doc.setTextColor(...COLORS.slate);
+      doc.text(row.label, summaryX + 2, sumY + 3.5);
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(...COLORS.navy);
-  doc.text(labels.grandTotal, summaryX + 3, sumY + 6.5);
-  doc.setFontSize(11);
-  doc.text(payment.total, rightEdge - 3, sumY + 6.5, { align: "right" });
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(...(row.accent ? COLORS.orange : COLORS.ink));
+      doc.text(row.value, rightEdge - 2, sumY + 3.5, { align: "right" });
+      sumY += 6;
+    });
+
+    // Highlighted Grand Total row
+    sumY += 2;
+    doc.setFillColor(...COLORS.subtleBg);
+    doc.setDrawColor(...COLORS.navy);
+    doc.setLineWidth(0.45);
+    doc.rect(summaryX, sumY, summaryW, 10, "F");
+    doc.line(summaryX, sumY, rightEdge, sumY);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...COLORS.navy);
+    doc.text(labels.grandTotal, summaryX + 3, sumY + 6.5);
+    doc.setFontSize(11);
+    doc.text(payment.total, rightEdge - 3, sumY + 6.5, { align: "right" });
+  }
 
   // === 5. VERIFICATION QR + STATUS-BOUND FOOTER (ANCHORED NEAR BOTTOM) ===
   const footerY = Math.max(sumY + 22, pageHeight - 48);
@@ -598,12 +681,14 @@ export async function downloadAccountOrderInvoicePdf(
 
   // Clean filename aligned with document type
   const safeOrderSlug = String(meta.orderId || "order").replace(/[^A-Za-z0-9_-]/g, "");
-  const filePrefix = meta.status.isCancelled
-    ? "Cancellation-Receipt"
-    : meta.status.isRefunded
-      ? "Refund-Receipt"
-      : meta.status.isUnpaid
-        ? "Proforma-Invoice"
-        : "Invoice";
+  const filePrefix = isPackingSlip
+    ? "Packing-Slip"
+    : meta.status.isCancelled
+      ? "Cancellation-Receipt"
+      : meta.status.isRefunded
+        ? "Refund-Receipt"
+        : meta.status.isUnpaid
+          ? "Proforma-Invoice"
+          : "Invoice";
   doc.save(`TP-PRENEURS-${filePrefix}-${safeOrderSlug}.pdf`);
 }

@@ -77,7 +77,7 @@ function InvoiceBrandLogo({ brand }) {
   );
 }
 
-export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
+export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus, includePrices = true }) {
   if (!data) return null;
   const {
     brand,
@@ -86,6 +86,7 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
     customer,
     addresses,
     primaryStoreName,
+    merchant,
     storeBreakdown,
     payment,
     shipment,
@@ -94,6 +95,25 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
     verification,
     footer,
   } = data;
+
+  const isPackingSlip = !includePrices;
+  const activeDocTitle = isPackingSlip ? labels.docTitlePackingSlip : meta.documentTitle;
+  const merchantMetaLine = [merchant?.location, merchant?.phone].filter(Boolean).join(" • ");
+  const hasShipmentInfo = Boolean(
+    shipment.courier || shipment.trackingNo || shipment.shipmentRef || shipment.shipBy
+  );
+  const detailsHeading =
+    shipment.isPhysical === false && !hasShipmentInfo
+      ? labels.paymentOnlyTitle || labels.paymentAndDelivery
+      : labels.paymentAndDelivery;
+  const paymentToneClass =
+    payment.statusCode === "PAID" || payment.statusCode === "SETTLED"
+      ? "tp-invoice-pay-badge--paid"
+      : payment.statusCode === "CANCELLED" ||
+          payment.statusCode === "EXPIRED" ||
+          payment.statusCode === "FAILED"
+        ? "tp-invoice-pay-badge--danger"
+        : "tp-invoice-pay-badge--warning";
 
   return (
     <article className="tp-invoice-page">
@@ -111,10 +131,13 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
           <p className="tp-invoice-merchant-line">
             <span>{labels.merchant}:</span> <strong>{primaryStoreName}</strong>
           </p>
+          {merchantMetaLine ? (
+            <p className="tp-invoice-merchant-meta">{merchantMetaLine}</p>
+          ) : null}
         </div>
 
         <div className="tp-invoice-header__doc">
-          <h2 className="tp-invoice-doc-title">{meta.documentTitle}</h2>
+          <h2 className="tp-invoice-doc-title">{activeDocTitle}</h2>
           <p className="tp-invoice-doc-no">#{meta.orderId}</p>
           <span className={`tp-invoice-pill tp-invoice-pill--${meta.status.tone}`}>
             {meta.status.label}
@@ -159,15 +182,19 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
         </div>
 
         <div className="tp-invoice-info-block">
-          <h3 className="tp-invoice-section-heading">{labels.paymentAndDelivery}</h3>
+          <h3 className="tp-invoice-section-heading">{detailsHeading}</h3>
           <dl className="tp-invoice-kv-list">
             <div className="tp-invoice-kv-row">
               <dt>{labels.paymentMethod}</dt>
-              <dd>{payment.method}</dd>
+              <dd className="tp-invoice-nowrap">{payment.method}</dd>
             </div>
             <div className="tp-invoice-kv-row">
               <dt>{labels.paymentStatus}</dt>
-              <dd>{payment.statusLabel}</dd>
+              <dd>
+                <span className={`tp-invoice-pay-badge ${paymentToneClass}`}>
+                  {payment.statusLabel}
+                </span>
+              </dd>
             </div>
             {payment.gatewayReference ? (
               <div className="tp-invoice-kv-row">
@@ -198,6 +225,17 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
                 <dt>{labels.trackingNo}</dt>
                 <dd className="tp-invoice-mono">{shipment.trackingNo}</dd>
               </div>
+            ) : shipment.shipmentRef ? (
+              <div className="tp-invoice-kv-row">
+                <dt>{labels.shipmentRef}</dt>
+                <dd className="tp-invoice-mono">{shipment.shipmentRef}</dd>
+              </div>
+            ) : null}
+            {shipment.shipBy ? (
+              <div className="tp-invoice-kv-row">
+                <dt>{labels.shipBy}</dt>
+                <dd className="tp-invoice-nowrap">{shipment.shipBy}</dd>
+              </div>
             ) : null}
             {notes.buyerNote ? (
               <div className="tp-invoice-kv-row">
@@ -211,14 +249,18 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
 
       {/* 3. Scannable Items Table */}
       <section className="tp-invoice-table-wrap">
-        <table className="tp-invoice-table">
+        <table className={`tp-invoice-table ${isPackingSlip ? "tp-invoice-table--packing" : ""}`}>
           <thead>
             <tr>
               <th className="tp-col-item">{labels.colItem}</th>
               <th className="tp-col-var">{labels.colVariation}</th>
               <th className="tp-col-qty">{labels.colQty}</th>
-              <th className="tp-col-num">{labels.colUnitPrice}</th>
-              <th className="tp-col-num">{labels.colTotal}</th>
+              {!isPackingSlip ? (
+                <>
+                  <th className="tp-col-num">{labels.colUnitPrice}</th>
+                  <th className="tp-col-num">{labels.colTotal}</th>
+                </>
+              ) : null}
             </tr>
           </thead>
           <tbody>
@@ -226,21 +268,28 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
               <tr key={item.id}>
                 <td className="tp-col-item">
                   <strong>{item.name}</strong>
+                  {item.sku ? (
+                    <span className="tp-invoice-sku">SKU: {item.sku}</span>
+                  ) : null}
                 </td>
                 <td className="tp-col-var">{item.variation}</td>
                 <td className="tp-col-qty tp-tabular">{item.qty}</td>
-                <td className="tp-col-num tp-tabular">{item.unitPrice}</td>
-                <td className="tp-col-num tp-tabular tp-col-total">{item.total}</td>
+                {!isPackingSlip ? (
+                  <>
+                    <td className="tp-col-num tp-tabular">{item.unitPrice}</td>
+                    <td className="tp-col-num tp-tabular tp-col-total">{item.total}</td>
+                  </>
+                ) : null}
               </tr>
             ))}
           </tbody>
         </table>
       </section>
 
-      {/* 4. Summary Section (Left: Multi-store / Tax note, Right: Payment Breakdown) */}
+      {/* 4. Summary Section (Left: Multi-store / Tax note, Right: Payment Breakdown or Packing Qty) */}
       <section className="tp-invoice-summary-grid">
         <div className="tp-invoice-summary-left">
-          {meta.isMultiStore && storeBreakdown.length > 1 ? (
+          {!isPackingSlip && meta.isMultiStore && storeBreakdown.length > 1 ? (
             <div className="tp-invoice-store-splits">
               <h3 className="tp-invoice-section-heading">{labels.merchant}</h3>
               {storeBreakdown.map((st) => (
@@ -251,45 +300,58 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
               ))}
             </div>
           ) : null}
-          <p className="tp-invoice-tax-note">{labels.taxFootNote}</p>
+          <p className="tp-invoice-tax-note">
+            {isPackingSlip ? labels.packingSlipNote : labels.taxFootNote}
+          </p>
         </div>
 
-        <div className="tp-invoice-summary-box">
-          <div className="tp-invoice-summary-row">
-            <span>
-              {labels.subtotal} ({payment.itemCount} {labels.itemsLabel})
-            </span>
-            <span className="tp-tabular">{payment.subtotal}</span>
+        {isPackingSlip ? (
+          <div className="tp-invoice-summary-box">
+            <div className="tp-invoice-summary-row tp-invoice-summary-row--grand">
+              <span>{labels.totalQtySummary}</span>
+              <strong className="tp-tabular">
+                {payment.itemCount} {labels.itemsLabel}
+              </strong>
+            </div>
           </div>
-          {payment.hasShipping ? (
+        ) : (
+          <div className="tp-invoice-summary-box">
             <div className="tp-invoice-summary-row">
-              <span>{labels.shipping}</span>
-              <span className="tp-tabular">{payment.shipping}</span>
+              <span>
+                {labels.subtotal} ({payment.itemCount} {labels.itemsLabel})
+              </span>
+              <span className="tp-tabular">{payment.subtotal}</span>
             </div>
-          ) : null}
-          {payment.hasServiceFee ? (
-            <div className="tp-invoice-summary-row">
-              <span>{labels.serviceFee}</span>
-              <span className="tp-tabular">{payment.serviceFee}</span>
+            {payment.hasShipping ? (
+              <div className="tp-invoice-summary-row">
+                <span>{labels.shipping}</span>
+                <span className="tp-tabular">{payment.shipping}</span>
+              </div>
+            ) : null}
+            {payment.hasServiceFee ? (
+              <div className="tp-invoice-summary-row">
+                <span>{labels.serviceFee}</span>
+                <span className="tp-tabular">{payment.serviceFee}</span>
+              </div>
+            ) : null}
+            {payment.hasTax ? (
+              <div className="tp-invoice-summary-row">
+                <span>{labels.tax}</span>
+                <span className="tp-tabular">{payment.tax}</span>
+              </div>
+            ) : null}
+            {payment.hasDiscount ? (
+              <div className="tp-invoice-summary-row tp-invoice-summary-row--discount">
+                <span>{labels.discount}</span>
+                <span className="tp-tabular">{payment.discount}</span>
+              </div>
+            ) : null}
+            <div className="tp-invoice-summary-row tp-invoice-summary-row--grand">
+              <span>{labels.grandTotal}</span>
+              <strong className="tp-tabular">{payment.total}</strong>
             </div>
-          ) : null}
-          {payment.hasTax ? (
-            <div className="tp-invoice-summary-row">
-              <span>{labels.tax}</span>
-              <span className="tp-tabular">{payment.tax}</span>
-            </div>
-          ) : null}
-          {payment.hasDiscount ? (
-            <div className="tp-invoice-summary-row tp-invoice-summary-row--discount">
-              <span>{labels.discount}</span>
-              <span className="tp-tabular">{payment.discount}</span>
-            </div>
-          ) : null}
-          <div className="tp-invoice-summary-row tp-invoice-summary-row--grand">
-            <span>{labels.grandTotal}</span>
-            <strong className="tp-tabular">{payment.total}</strong>
           </div>
-        </div>
+        )}
       </section>
 
       {/* 5. Verification QR + Status-Bound Footer */}
@@ -343,10 +405,29 @@ export function InvoiceDocumentSheet({ data, qrDataUrl, qrStatus }) {
   );
 }
 
-export function AccountOrderInvoiceModal({ isOpen, onClose, invoiceData }) {
+export function AccountOrderInvoiceModal({
+  isOpen,
+  onClose,
+  invoiceData,
+  allowPackingSlipToggle = false,
+  includePrices: controlledIncludePrices,
+  onIncludePricesChange,
+}) {
   const qrState = useDeterministicInvoiceQr(isOpen ? invoiceData?.verification?.verifyUrl : "");
   const [logoAsset, setLogoAsset] = useState(null);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [localIncludePrices, setLocalIncludePrices] = useState(true);
+  const includePrices =
+    typeof controlledIncludePrices === "boolean"
+      ? controlledIncludePrices
+      : localIncludePrices;
+  const setIncludePrices = (nextVal) => {
+    if (typeof onIncludePricesChange === "function") {
+      onIncludePricesChange(nextVal);
+    } else {
+      setLocalIncludePrices(nextVal);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -396,7 +477,9 @@ export function AccountOrderInvoiceModal({ isOpen, onClose, invoiceData }) {
     }
     try {
       setIsDownloading(true);
-      await downloadAccountOrderInvoicePdf(invoiceData, qrState.dataUrl, logoAsset);
+      await downloadAccountOrderInvoicePdf(invoiceData, qrState.dataUrl, logoAsset, {
+        includePrices,
+      });
       toast.success(
         isIndo ? "PDF dokumen berhasil diunduh." : "Document PDF downloaded."
       );
@@ -436,11 +519,31 @@ export function AccountOrderInvoiceModal({ isOpen, onClose, invoiceData }) {
       <div className="tp-invoice-modal-shell">
         <div className="tp-invoice-modal-toolbar">
           <div className="tp-invoice-modal-toolbar__title">
-            <strong>{invoiceData.meta.documentTitle}</strong>
+            <strong>
+              {includePrices ? invoiceData.meta.documentTitle : invoiceData.labels.docTitlePackingSlip}
+            </strong>
             <span>#{invoiceData.meta.orderId}</span>
           </div>
 
           <div className="tp-invoice-modal-toolbar__actions">
+            {allowPackingSlipToggle ? (
+              <label
+                className="tp-invoice-price-toggle"
+                title={
+                  isIndo
+                    ? "Matikan untuk mencetak Slip Kemas tanpa harga (cocok untuk hadiah / dropship)"
+                    : "Turn off for a price-free Packing Slip (ideal for gifts / dropship)"
+                }
+              >
+                <input
+                  type="checkbox"
+                  checked={includePrices}
+                  onChange={(e) => setIncludePrices(e.target.checked)}
+                />
+                <span>{isIndo ? "Sertakan Harga" : "Include Prices"}</span>
+              </label>
+            ) : null}
+
             <button
               type="button"
               className="tp-invoice-toolbar-btn tp-invoice-toolbar-btn--primary"
@@ -490,6 +593,7 @@ export function AccountOrderInvoiceModal({ isOpen, onClose, invoiceData }) {
               data={invoiceData}
               qrDataUrl={qrState.dataUrl}
               qrStatus={qrState.status}
+              includePrices={includePrices}
             />
           </div>
         </div>
@@ -500,7 +604,7 @@ export function AccountOrderInvoiceModal({ isOpen, onClose, invoiceData }) {
   return createPortal(modalContent, document.body);
 }
 
-export default function AccountOrderInvoicePrint({ invoiceData }) {
+export default function AccountOrderInvoicePrint({ invoiceData, includePrices = true }) {
   const qrState = useDeterministicInvoiceQr(invoiceData?.verification?.verifyUrl || "");
 
   if (!invoiceData) return null;
@@ -511,6 +615,7 @@ export default function AccountOrderInvoicePrint({ invoiceData }) {
         data={invoiceData}
         qrDataUrl={qrState.dataUrl}
         qrStatus={qrState.status}
+        includePrices={includePrices}
       />
     </div>
   );

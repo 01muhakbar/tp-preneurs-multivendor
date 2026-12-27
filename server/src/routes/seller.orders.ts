@@ -1797,6 +1797,17 @@ const serializeDetail = (suborder: any, sellerAccess: any = null) => {
       storeId: toNumber(getAttr(suborder, "storeId")),
       relationLabel: "This seller detail is scoped to one store-owned suborder.",
     },
+    store: store
+      ? {
+          id: toNumber(getAttr(store, "id")),
+          name: String(getAttr(store, "name") || "").trim() || null,
+          slug: String(getAttr(store, "slug") || "").trim() || null,
+          city: String(getAttr(store, "city") || "").trim() || null,
+          province: String(getAttr(store, "province") || "").trim() || null,
+          phone: String(getAttr(store, "phone") || getAttr(store, "whatsapp") || "").trim() || null,
+          whatsapp: String(getAttr(store, "whatsapp") || getAttr(store, "phone") || "").trim() || null,
+        }
+      : null,
     readModel,
     governance,
     contract,
@@ -1806,15 +1817,27 @@ const serializeDetail = (suborder: any, sellerAccess: any = null) => {
       name: String(
         getAttr(buyer, "name") || getAttr(order, "customerName") || "Customer"
       ),
+      recipientName:
+        String(
+          shippingLabel.recipient?.name ||
+            buildShippingSummary(order).fullName ||
+            getAttr(order, "customerName") ||
+            ""
+        ).trim() || null,
       email: getAttr(buyer, "email") ? String(getAttr(buyer, "email")) : null,
-      phone: getAttr(order, "customerPhone") ? String(getAttr(order, "customerPhone")) : null,
+      phone:
+        String(
+          buildShippingSummary(order).phoneNumber || getAttr(order, "customerPhone") || ""
+        ).trim() || null,
     },
     shipping: {
       ...buildShippingSummary(order),
       courier:
         shippingReadModel.courierCode ||
         (Array.isArray(shippingReadModel.shipments) && shippingReadModel.shipments[0]?.courierCode) ||
+        shippingLabel.courier?.name ||
         null,
+      courierName: shippingLabel.courier?.name || null,
       courierCode:
         shippingReadModel.courierCode ||
         (Array.isArray(shippingReadModel.shipments) && shippingReadModel.shipments[0]?.courierCode) ||
@@ -1822,6 +1845,7 @@ const serializeDetail = (suborder: any, sellerAccess: any = null) => {
       courierService:
         shippingReadModel.courierService ||
         (Array.isArray(shippingReadModel.shipments) && shippingReadModel.shipments[0]?.courierService) ||
+        shippingLabel.courier?.service ||
         null,
       trackingNumber:
         shippingReadModel.trackingNumber ||
@@ -1831,6 +1855,11 @@ const serializeDetail = (suborder: any, sellerAccess: any = null) => {
         shippingReadModel.trackingNumber ||
         (Array.isArray(shippingReadModel.shipments) && shippingReadModel.shipments[0]?.trackingNumber) ||
         null,
+      shipmentRef:
+        shippingLabel.shipment?.barcodeValue ||
+        shippingLabel.shipment?.trackingNumber ||
+        null,
+      shipByDeadline: shippingLabel.shipment?.shipByDeadline || null,
       shippingFee: Number(
         shippingReadModel.shippingFee ?? getAttr(suborder, "shippingAmount") ?? 0
       ),
@@ -1917,7 +1946,9 @@ const serializeDetail = (suborder: any, sellerAccess: any = null) => {
         variantKey: String(getAttr(item, "variantKey") || "").trim() || null,
         variantLabel: String(getAttr(item, "variantLabel") || "").trim() || null,
         variantSelections: normalizeVariantSelectionsSnapshot(getAttr(item, "variantSelections")),
-        sku: String(getAttr(item, "skuSnapshot") || "").trim() || null,
+        sku:
+          String(getAttr(item, "skuSnapshot") || getAttr(product, "sku") || "").trim() ||
+          `SKU-${toNumber(getAttr(item, "productId"), 0) || toNumber(getAttr(item, "id"), 0)}`,
         barcode: String(getAttr(item, "barcodeSnapshot") || "").trim() || null,
         image: String(getAttr(item, "imageSnapshot") || "").trim() || null,
         productType: productTypeMetadata.productType,

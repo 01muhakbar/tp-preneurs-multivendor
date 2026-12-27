@@ -14,6 +14,8 @@ const sellerPaidInvoice = buildAccountOrderInvoiceModel({
     id: 148,
     invoiceNo: "TP-261111-0148",
     storeName: "Crochet Manz",
+    storeLocation: "Makassar, Sulawesi Selatan",
+    storePhone: "085248221106",
     // Simulate accidental object status pass-through to verify defense-in-depth
     status: { code: "UNFULFILLED", label: "To Pack" },
     paymentStatus: { code: "PAID", label: "Paid" },
@@ -29,7 +31,10 @@ const sellerPaidInvoice = buildAccountOrderInvoiceModel({
     subtotalAmount: 0, // intentionally 0 to verify arithmetic guardrail
     shippingAmount: 0,
     totalAmount: 0, // intentionally 0 to verify arithmetic guardrail
-    courierCode: "Pending assignment",
+    courierCode: "TP LOGISTICS",
+    courierService: "STANDARD",
+    shipmentRef: "TP-261111-0148-S01",
+    shipByDeadline: "2026-11-13T15:20:00.000Z",
     groups: [
       {
         storeName: "Crochet Manz",
@@ -38,6 +43,7 @@ const sellerPaidInvoice = buildAccountOrderInvoiceModel({
           {
             id: 1,
             productName: "Crochet Manz",
+            sku: "CM-CROCHET-MANZ",
             variantLabel: "Standard",
             qty: 1,
             price: 15000,
@@ -52,17 +58,25 @@ const sellerPaidInvoice = buildAccountOrderInvoiceModel({
 
 assert.equal(validateInvoiceModelForRender(sellerPaidInvoice), true);
 assert.equal(sellerPaidInvoice.meta.documentTitle, "OFFICIAL INVOICE");
+assert.equal(sellerPaidInvoice.labels.docTitlePackingSlip, "PACKING SLIP");
 assert.equal(sellerPaidInvoice.payment.statusLabel, "Paid");
 assert.equal(sellerPaidInvoice.payment.method, "Duitku - BNI VA");
 assert.equal(sellerPaidInvoice.primaryStoreName, "Crochet Manz");
+assert.equal(sellerPaidInvoice.merchant.location, "Makassar, Sulawesi Selatan");
+assert.equal(sellerPaidInvoice.merchant.phone, "085248221106");
 assert.equal(sellerPaidInvoice.customer.name, "Muhammad Akbar Akhmad");
 assert.equal(sellerPaidInvoice.customer.email, ""); // *@local.dev stripped
-assert.equal(sellerPaidInvoice.shipment.courier, ""); // "Pending assignment" stripped
+assert.equal(sellerPaidInvoice.shipment.courier, "TP LOGISTICS - STANDARD");
+assert.equal(sellerPaidInvoice.shipment.shipmentRef, "TP-261111-0148-S01");
+assert.ok(sellerPaidInvoice.shipment.shipBy.includes("2026"));
+assert.equal(sellerPaidInvoice.items[0].sku, "CM-CROCHET-MANZ");
 assert.equal(sellerPaidInvoice.items[0].totalRaw, 15000);
 assert.equal(sellerPaidInvoice.payment.subtotalRaw, 15000);
 assert.equal(sellerPaidInvoice.payment.totalRaw, 15000);
 assert.equal(sellerPaidInvoice.payment.hasShipping, true);
-console.log("PASS: Seller Paid Invoice #148 normalized cleanly (no [Object Object], no Rp 0, no fixture email).");
+assert.equal(/\b(AM|PM)\b/i.test(sellerPaidInvoice.meta.invoiceDate), false);
+assert.ok(/(WIB|WITA|WIT|UTC)/i.test(sellerPaidInvoice.meta.invoiceDate));
+console.log("PASS: Seller Paid Invoice #148 normalized cleanly (recipient synced, SKU, Shipment Details, 24h TZ, merchant info).");
 
 console.log("=== [2] Testing Cancelled iPaymu BAG VA Order #176 ===");
 const cancelledInvoice = buildAccountOrderInvoiceModel({
