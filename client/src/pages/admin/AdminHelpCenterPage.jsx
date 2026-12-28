@@ -1,22 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   BookOpen,
   CheckCircle2,
   CircleAlert,
+  Copy,
   ExternalLink,
   Eye,
   FileText,
   FolderTree,
-  Image as ImageIcon,
-  Loader2,
   MessageSquareHeart,
   Pencil,
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
   Star,
   ThumbsDown,
   ThumbsUp,
@@ -24,7 +23,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  createAdminHelpArticle,
   createAdminHelpCategory,
   deleteAdminHelpArticle,
   deleteAdminHelpCategory,
@@ -34,15 +32,11 @@ import {
   fetchAdminHelpFeedbacks,
   fetchAdminHelpSummary,
   seedAdminHelpDefaults,
-  updateAdminHelpArticle,
   updateAdminHelpArticleStatus,
   updateAdminHelpCategory,
 } from "../../api/helpCenter.ts";
-import { uploadAdminImage } from "../../lib/adminApi.js";
-import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { prevData } from "../../lib/rq.ts";
 import { HELP_ICON_OPTIONS, resolveHelpCategoryIcon } from "../../utils/helpCenterIcons.js";
-import { sanitizeRichTextHtml } from "../../utils/sanitizeRichTextHtml.js";
 import "./AdminHelpCenter.css";
 
 const slugify = (value) =>
@@ -68,64 +62,21 @@ const EMPTY_CATEGORY_FORM = {
   isActive: true,
 };
 
-const EMPTY_ARTICLE_FORM = {
-  categoryId: "",
-  slug: "",
-  tagId: "",
-  tagEn: "",
-  titleId: "",
-  titleEn: "",
-  summaryId: "",
-  summaryEn: "",
-  contentHtmlId: "<p></p>",
-  contentHtmlEn: "<p></p>",
-  keywords: "",
-  ctaLabelId: "",
-  ctaLabelEn: "",
-  ctaUrl: "",
-  sortOrder: 0,
-  isFeatured: false,
-  status: "PUBLISHED",
-};
-
 const STATUS_BADGE = {
   PUBLISHED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
   DRAFT: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
   ARCHIVED: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
 };
 
-const HTML_SNIPPETS = [
-  { labelId: "H3", labelEn: "H3", snippet: "\n<h3>Subjudul</h3>\n" },
-  { labelId: "Paragraf", labelEn: "Paragraph", snippet: "\n<p>Tulis penjelasan di sini.</p>\n" },
-  {
-    labelId: "Langkah (OL)",
-    labelEn: "Steps (OL)",
-    snippet: "\n<ol>\n  <li>Langkah pertama</li>\n  <li>Langkah kedua</li>\n</ol>\n",
-  },
-  {
-    labelId: "Daftar (UL)",
-    labelEn: "List (UL)",
-    snippet: "\n<ul>\n  <li><strong>Poin:</strong> penjelasan</li>\n</ul>\n",
-  },
-  {
-    labelId: "Catatan",
-    labelEn: "Note",
-    snippet: "\n<blockquote><strong>Catatan Penting:</strong> Tulis informasi penting di sini.</blockquote>\n",
-  },
-  { labelId: "Tautan", labelEn: "Link", snippet: ' <a href="/auth/register">Teks Tautan</a> ' },
-];
-
 export default function AdminHelpCenterPage() {
   const { i18n } = useTranslation("admin");
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isId = !(i18n.resolvedLanguage || i18n.language || "id").toLowerCase().startsWith("en");
 
   const [activeTab, setActiveTab] = useState("articles");
   const [notice, setNotice] = useState({ type: "", text: "" });
   const [modalError, setModalError] = useState("");
-  const [uploadingArticleImage, setUploadingArticleImage] = useState(false);
-  const articleTextareaRef = useRef(null);
-  const articleImageInputRef = useRef(null);
 
   // Articles filters
   const [articleSearchInput, setArticleSearchInput] = useState("");
@@ -146,14 +97,6 @@ export default function AdminHelpCenterPage() {
   const [categoryForm, setCategoryForm] = useState(EMPTY_CATEGORY_FORM);
   const [categorySlugTouched, setCategorySlugTouched] = useState(false);
 
-  // Article modal state
-  const [articleModalOpen, setArticleModalOpen] = useState(false);
-  const [editingArticleId, setEditingArticleId] = useState(null);
-  const [articleForm, setArticleForm] = useState(EMPTY_ARTICLE_FORM);
-  const [articleSlugTouched, setArticleSlugTouched] = useState(false);
-  const [editorLang, setEditorLang] = useState("id");
-  const [previewHtml, setPreviewHtml] = useState(false);
-
   useEffect(() => {
     const timer = setTimeout(() => {
       setArticleSearch(articleSearchInput.trim());
@@ -171,17 +114,16 @@ export default function AdminHelpCenterPage() {
   }, [feedbackSearchInput]);
 
   useEffect(() => {
-    if (!categoryModalOpen && !articleModalOpen) return undefined;
+    if (!categoryModalOpen) return undefined;
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
         setCategoryModalOpen(false);
-        setArticleModalOpen(false);
         setModalError("");
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [categoryModalOpen, articleModalOpen]);
+  }, [categoryModalOpen]);
 
   const flashNotice = (type, text) => {
     setNotice({ type, text });
@@ -281,21 +223,6 @@ export default function AdminHelpCenterPage() {
     onError: (err) => flashNotice("error", getApiErrorMessage(err, "Failed to delete category.")),
   });
 
-  const saveArticleMutation = useMutation({
-    mutationFn: ({ id, payload }) =>
-      id ? updateAdminHelpArticle(id, payload) : createAdminHelpArticle(payload),
-    onSuccess: () => {
-      invalidateAll();
-      setModalError("");
-      setArticleModalOpen(false);
-      flashNotice(
-        "success",
-        isId ? "Artikel bantuan berhasil disimpan." : "Help article saved successfully."
-      );
-    },
-    onError: (err) => setModalError(getApiErrorMessage(err, "Failed to save article.")),
-  });
-
   const statusArticleMutation = useMutation({
     mutationFn: ({ id, status }) => updateAdminHelpArticleStatus(id, status),
     onSuccess: () => {
@@ -387,156 +314,16 @@ export default function AdminHelpCenterPage() {
   };
 
   const openCreateArticle = () => {
-    setModalError("");
-    setEditingArticleId(null);
-    setArticleForm({
-      ...EMPTY_ARTICLE_FORM,
-      categoryId: categories[0]?.id ? String(categories[0].id) : "",
-    });
-    setArticleSlugTouched(false);
-    setEditorLang("id");
-    setPreviewHtml(false);
-    setArticleModalOpen(true);
+    navigate("/admin/help-center/articles/new");
   };
 
   const openEditArticle = (art) => {
-    setModalError("");
-    setEditingArticleId(art.id);
-    setArticleForm({
-      categoryId: String(art.categoryId || ""),
-      slug: art.slug || "",
-      tagId: art.tagId || "",
-      tagEn: art.tagEn || "",
-      titleId: art.titleId || "",
-      titleEn: art.titleEn || "",
-      summaryId: art.summaryId || "",
-      summaryEn: art.summaryEn || "",
-      contentHtmlId: art.contentHtmlId || "",
-      contentHtmlEn: art.contentHtmlEn || "",
-      keywords: art.keywords || "",
-      ctaLabelId: art.ctaLabelId || "",
-      ctaLabelEn: art.ctaLabelEn || "",
-      ctaUrl: art.ctaUrl || "",
-      sortOrder: Number(art.sortOrder || 0),
-      isFeatured: Boolean(art.isFeatured),
-      status: art.status || "PUBLISHED",
-    });
-    setArticleSlugTouched(true);
-    setEditorLang("id");
-    setPreviewHtml(false);
-    setArticleModalOpen(true);
+    navigate(`/admin/help-center/articles/${art.id}/edit`);
   };
 
-  const handleSubmitArticle = (e) => {
-    e.preventDefault();
-    setModalError("");
-    if (!articleForm.categoryId) {
-      setModalError(
-        isId ? "Pilih kategori artikel terlebih dahulu." : "Select an article category first."
-      );
-      return;
-    }
-    if (!articleForm.titleId.trim() || !articleForm.contentHtmlId.trim()) {
-      setEditorLang("id");
-      setPreviewHtml(false);
-      setModalError(
-        isId
-          ? "Judul (ID) dan Konten HTML (ID) wajib diisi terlebih dahulu."
-          : "Indonesian Title (ID) and HTML Content (ID) are required before saving."
-      );
-      return;
-    }
-    saveArticleMutation.mutate({
-      id: editingArticleId,
-      payload: {
-        ...articleForm,
-        categoryId: Number(articleForm.categoryId),
-        slug: slugify(articleForm.slug || articleForm.titleId),
-        titleEn: articleForm.titleEn.trim() || articleForm.titleId.trim(),
-        contentHtmlEn: articleForm.contentHtmlEn.trim() || articleForm.contentHtmlId.trim(),
-        sortOrder: Number(articleForm.sortOrder || 0),
-      },
-    });
+  const openDuplicateArticle = (art) => {
+    navigate(`/admin/help-center/articles/new?duplicateFrom=${art.id}`);
   };
-
-  const insertHtmlAtCursor = (snippet) => {
-    const field = editorLang === "id" ? "contentHtmlId" : "contentHtmlEn";
-    const textarea = articleTextareaRef.current;
-    if (textarea && !previewHtml) {
-      const start = textarea.selectionStart ?? (articleForm[field] || "").length;
-      const end = textarea.selectionEnd ?? start;
-      setArticleForm((prev) => {
-        const current = prev[field] || "";
-        return {
-          ...prev,
-          [field]: `${current.slice(0, start)}${snippet}${current.slice(end)}`,
-        };
-      });
-      requestAnimationFrame(() => {
-        textarea.focus();
-        const nextPos = start + snippet.length;
-        textarea.setSelectionRange(nextPos, nextPos);
-      });
-      return;
-    }
-    setArticleForm((prev) => ({
-      ...prev,
-      [field]: `${prev[field] || ""}${snippet}`,
-    }));
-  };
-
-  const handleUploadArticleImage = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setModalError("");
-
-    const allowed = ["image/jpeg", "image/png", "image/webp"];
-    if (!allowed.includes(file.type)) {
-      setModalError(
-        isId
-          ? "Format gambar harus JPG, PNG, atau WebP."
-          : "Image format must be JPG, PNG, or WebP."
-      );
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setModalError(
-        isId ? "Ukuran gambar maksimal 5MB." : "Maximum image size is 5MB."
-      );
-      return;
-    }
-
-    setUploadingArticleImage(true);
-    try {
-      const uploaded = await uploadAdminImage(file);
-      const imageUrl = String(uploaded?.url || "").trim();
-      if (!imageUrl) {
-        throw new Error(isId ? "Gagal mendapatkan URL gambar." : "Upload did not return image URL.");
-      }
-      const altText = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Panduan TP Preneurs";
-      insertHtmlAtCursor(
-        `\n<figure>\n  <img src="${imageUrl}" alt="${altText.replace(/"/g, "&quot;")}" />\n  <figcaption>${altText}</figcaption>\n</figure>\n`
-      );
-    } catch (err) {
-      setModalError(
-        getApiErrorMessage(
-          err,
-          isId ? "Gagal mengunggah gambar panduan." : "Failed to upload guide image."
-        )
-      );
-    } finally {
-      setUploadingArticleImage(false);
-    }
-  };
-
-  const previewSanitizedHtml = useMemo(() => {
-    const raw = editorLang === "id" ? articleForm.contentHtmlId : articleForm.contentHtmlEn;
-    const safe = sanitizeRichTextHtml(raw || "");
-    return safe.replace(/<img([^>]*?)src="(\/[^"]+)"([^>]*?)>/gi, (_m, before, src, after) => {
-      return `<img${before}src="${resolveAssetUrl(src)}"${after}>`;
-    });
-  }, [editorLang, articleForm.contentHtmlId, articleForm.contentHtmlEn]);
 
   return (
     <div className="mx-auto w-full max-w-[1280px] space-y-6 pb-10">
@@ -875,6 +662,14 @@ export default function AdminHelpCenterPage() {
                                 <ExternalLink className="h-3.5 w-3.5" />
                               </a>
                             ) : null}
+                            <button
+                              type="button"
+                              onClick={() => openDuplicateArticle(art)}
+                              title={isId ? "Duplikat artikel" : "Duplicate article"}
+                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 transition hover:border-[#fe6f05] hover:text-[#fe6f05] dark:border-slate-700 dark:text-slate-300"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => openEditArticle(art)}
@@ -1357,410 +1152,6 @@ export default function AdminHelpCenterPage() {
                     : isId
                     ? "Simpan Kategori"
                     : "Save Category"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      ) : null}
-
-      {/* MODAL: ARTICLE CREATE / EDIT */}
-      {articleModalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
-              <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                {editingArticleId
-                  ? isId
-                    ? "Edit Artikel Bantuan"
-                    : "Edit Help Article"
-                  : isId
-                  ? "Tambah Artikel Bantuan Baru"
-                  : "Create Help Article"}
-              </h2>
-              <button type="button" onClick={() => setArticleModalOpen(false)}>
-                <X className="h-5 w-5 text-slate-500" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitArticle} className="mt-4 space-y-5">
-              {modalError ? (
-                <div className="hc-notice-error flex items-center justify-between gap-2 rounded-lg px-3.5 py-2.5 text-xs font-semibold">
-                  <div className="flex items-center gap-2">
-                    <CircleAlert className="h-4 w-4 shrink-0" />
-                    <span>{modalError}</span>
-                  </div>
-                  <button type="button" onClick={() => setModalError("")}>
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ) : null}
-
-              {/* Meta row */}
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {isId ? "Kategori *" : "Category *"}
-                  </label>
-                  <select
-                    required
-                    value={articleForm.categoryId}
-                    onChange={(e) => setArticleForm((p) => ({ ...p, categoryId: e.target.value }))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  >
-                    <option value="">{isId ? "-- Pilih Kategori --" : "-- Select Category --"}</option>
-                    {categories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {isId ? cat.nameId : cat.nameEn || cat.nameId}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Slug URL *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={articleForm.slug}
-                    onChange={(e) => {
-                      setArticleSlugTouched(true);
-                      setArticleForm((p) => ({ ...p, slug: e.target.value }));
-                    }}
-                    placeholder="cara-membuat-akun-tp-preneurs"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                      Status
-                    </label>
-                    <select
-                      value={articleForm.status}
-                      onChange={(e) => setArticleForm((p) => ({ ...p, status: e.target.value }))}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    >
-                      <option value="PUBLISHED">PUBLISHED</option>
-                      <option value="DRAFT">DRAFT</option>
-                      <option value="ARCHIVED">ARCHIVED</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                      {isId ? "Urutan" : "Order"}
-                    </label>
-                    <input
-                      type="number"
-                      value={articleForm.sortOrder}
-                      onChange={(e) => setArticleForm((p) => ({ ...p, sortOrder: e.target.value }))}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Language Switcher for Bilingual Content */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100 p-1.5 dark:bg-slate-800">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setEditorLang("id")}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                      editorLang === "id"
-                        ? "hc-lang-pill-active shadow-xs"
-                        : "text-slate-600 dark:text-slate-300"
-                    }`}
-                  >
-                    Bahasa Indonesia (ID) *
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditorLang("en")}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                      editorLang === "en"
-                        ? "hc-lang-pill-active shadow-xs"
-                        : "text-slate-600 dark:text-slate-300"
-                    }`}
-                  >
-                    English (EN)
-                  </button>
-                </div>
-
-                <label className="mr-2 flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
-                  <input
-                    type="checkbox"
-                    checked={articleForm.isFeatured}
-                    onChange={(e) =>
-                      setArticleForm((p) => ({ ...p, isFeatured: e.target.checked }))
-                    }
-                    className="h-4 w-4 rounded border-slate-300 text-[#fe6f05]"
-                  />
-                  <Sparkles className="h-3.5 w-3.5 text-[#fe6f05]" />
-                  <span>{isId ? "Tampilkan di Artikel Populer" : "Feature on Help Home"}</span>
-                </label>
-              </div>
-
-              {/* Tag & Title */}
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {isId
-                      ? editorLang === "id"
-                        ? "Tag Prefix (ID)"
-                        : "Tag Prefix (EN)"
-                      : editorLang === "id"
-                        ? "Tag Prefix (ID)"
-                        : "Tag Prefix (EN)"}
-                  </label>
-                  <input
-                    type="text"
-                    value={editorLang === "id" ? articleForm.tagId : articleForm.tagEn}
-                    onChange={(e) =>
-                      setArticleForm((p) => ({
-                        ...p,
-                        [editorLang === "id" ? "tagId" : "tagEn"]: e.target.value,
-                      }))
-                    }
-                    placeholder={editorLang === "id" ? "Akun Saya" : "My Account"}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {isId
-                      ? editorLang === "id"
-                        ? "Judul Artikel (ID) *"
-                        : "Judul Artikel (EN)"
-                      : editorLang === "id"
-                        ? "Article Title (ID) *"
-                        : "Article Title (EN)"}
-                  </label>
-                  <input
-                    type="text"
-                    required={editorLang === "id"}
-                    value={editorLang === "id" ? articleForm.titleId : articleForm.titleEn}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setArticleForm((p) => ({
-                        ...p,
-                        [editorLang === "id" ? "titleId" : "titleEn"]: val,
-                        ...(editorLang === "id" && !articleSlugTouched
-                          ? { slug: slugify(val) }
-                          : {}),
-                      }));
-                    }}
-                    placeholder={
-                      editorLang === "id"
-                        ? "Bagaimana cara membuat akun TP Preneurs?"
-                        : "How do I create a TP Preneurs account?"
-                    }
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              {/* Summary */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {isId
-                    ? editorLang === "id"
-                      ? "Ringkasan Singkat (ID)"
-                      : "Ringkasan Singkat (EN)"
-                    : editorLang === "id"
-                      ? "Short Summary (ID)"
-                      : "Short Summary (EN)"}
-                </label>
-                <textarea
-                  rows={2}
-                  value={editorLang === "id" ? articleForm.summaryId : articleForm.summaryEn}
-                  onChange={(e) =>
-                    setArticleForm((p) => ({
-                      ...p,
-                      [editorLang === "id" ? "summaryId" : "summaryEn"]: e.target.value,
-                    }))
-                  }
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                />
-              </div>
-
-              {/* HTML Body + Snippet Toolbar + DB Image Upload + Preview */}
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {isId
-                      ? editorLang === "id"
-                        ? "Konten Artikel HTML (ID) *"
-                        : "Konten Artikel HTML (EN)"
-                      : editorLang === "id"
-                        ? "Article HTML Content (ID) *"
-                        : "Article HTML Content (EN)"}
-                  </label>
-                  <div className="flex flex-wrap items-center gap-1">
-                    {HTML_SNIPPETS.map((item) => (
-                      <button
-                        key={item.labelEn}
-                        type="button"
-                        onClick={() => insertHtmlAtCursor(item.snippet)}
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-[#034c85] hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                      >
-                        + {isId ? item.labelId : item.labelEn}
-                      </button>
-                    ))}
-                    <input
-                      ref={articleImageInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handleUploadArticleImage}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={uploadingArticleImage}
-                      onClick={() => articleImageInputRef.current?.click()}
-                      title={
-                        isId
-                          ? "Unggah gambar panduan (PNG/JPG/WebP maks. 5MB, tersimpan di database)"
-                          : "Upload guide image (PNG/JPG/WebP max 5MB, persisted to database)"
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#034c85]/40 bg-[#034c85]/10 px-2 py-1 text-[11px] font-bold text-[#034c85] hover:bg-[#034c85]/20 dark:border-sky-500/40 dark:bg-sky-950/50 dark:text-sky-300 disabled:opacity-60"
-                    >
-                      {uploadingArticleImage ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <ImageIcon className="h-3 w-3" />
-                      )}
-                      <span>
-                        {uploadingArticleImage
-                          ? isId
-                            ? "Mengunggah..."
-                            : "Uploading..."
-                          : isId
-                            ? "+ Gambar"
-                            : "+ Image"}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewHtml((v) => !v)}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                        previewHtml
-                          ? "bg-[#fe6f05] text-white"
-                          : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
-                      }`}
-                    >
-                      {previewHtml
-                        ? isId
-                          ? "Edit HTML"
-                          : "Edit HTML"
-                        : isId
-                          ? "Pratinjau"
-                          : "Preview"}
-                    </button>
-                  </div>
-                </div>
-
-                {previewHtml ? (
-                  <div
-                    className="hc-preview-html mt-2 min-h-[220px] rounded-xl border border-slate-200 bg-white p-4 text-sm leading-relaxed text-slate-800 prose prose-sm max-w-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                    dangerouslySetInnerHTML={{ __html: previewSanitizedHtml }}
-                  />
-                ) : (
-                  <textarea
-                    ref={articleTextareaRef}
-                    rows={10}
-                    required={editorLang === "id"}
-                    value={
-                      editorLang === "id" ? articleForm.contentHtmlId : articleForm.contentHtmlEn
-                    }
-                    onChange={(e) =>
-                      setArticleForm((p) => ({
-                        ...p,
-                        [editorLang === "id" ? "contentHtmlId" : "contentHtmlEn"]: e.target.value,
-                      }))
-                    }
-                    className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-xs leading-relaxed dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                )}
-              </div>
-
-              {/* CTA & Keywords */}
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {isId
-                      ? editorLang === "id"
-                        ? "Label Tombol CTA (ID)"
-                        : "Label Tombol CTA (EN)"
-                      : editorLang === "id"
-                        ? "CTA Button Label (ID)"
-                        : "CTA Button Label (EN)"}
-                  </label>
-                  <input
-                    type="text"
-                    value={editorLang === "id" ? articleForm.ctaLabelId : articleForm.ctaLabelEn}
-                    onChange={(e) =>
-                      setArticleForm((p) => ({
-                        ...p,
-                        [editorLang === "id" ? "ctaLabelId" : "ctaLabelEn"]: e.target.value,
-                      }))
-                    }
-                    placeholder={editorLang === "id" ? "Daftar Sekarang" : "Register Now"}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {isId ? "URL CTA (Opsional)" : "CTA URL (Optional)"}
-                  </label>
-                  <input
-                    type="text"
-                    value={articleForm.ctaUrl}
-                    onChange={(e) => setArticleForm((p) => ({ ...p, ctaUrl: e.target.value }))}
-                    placeholder="/auth/register"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {isId ? "Kata Kunci Pencarian" : "Search Keywords"}
-                  </label>
-                  <input
-                    type="text"
-                    value={articleForm.keywords}
-                    onChange={(e) => setArticleForm((p) => ({ ...p, keywords: e.target.value }))}
-                    placeholder={isId ? "daftar, otp, akun baru" : "register, otp, new account"}
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModalError("");
-                    setArticleModalOpen(false);
-                  }}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                >
-                  {isId ? "Batal" : "Cancel"}
-                </button>
-                <button
-                  type="submit"
-                  disabled={saveArticleMutation.isPending || uploadingArticleImage}
-                  className="hc-btn-primary rounded-xl px-5 py-2 text-xs font-bold text-white disabled:opacity-50"
-                >
-                  {saveArticleMutation.isPending
-                    ? isId
-                      ? "Menyimpan..."
-                      : "Saving..."
-                    : isId
-                    ? "Simpan Artikel"
-                    : "Save Article"}
                 </button>
               </div>
             </form>

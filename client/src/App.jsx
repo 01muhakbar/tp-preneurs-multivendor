@@ -239,6 +239,9 @@ const AdminBugReportsPage = lazy(() =>
 const AdminHelpCenterPage = lazy(() =>
   import("./pages/admin/AdminHelpCenterPage.jsx")
 );
+const AdminHelpArticleEditorPage = lazy(() =>
+  import("./pages/admin/AdminHelpArticleEditorPage.jsx")
+);
 
 function LegacyAccountOrderDetailRedirect() {
   const { id } = useParams();
@@ -1230,6 +1233,22 @@ export default function App() {
                 element={
                   <RequirePerm perm="SETTINGS_MANAGE">
                     <AdminHelpCenterPage />
+                  </RequirePerm>
+                }
+              />
+              <Route
+                path="help-center/articles/new"
+                element={
+                  <RequirePerm perm="SETTINGS_MANAGE">
+                    <AdminHelpArticleEditorPage />
+                  </RequirePerm>
+                }
+              />
+              <Route
+                path="help-center/articles/:id/edit"
+                element={
+                  <RequirePerm perm="SETTINGS_MANAGE">
+                    <AdminHelpArticleEditorPage />
                   </RequirePerm>
                 }
               />
