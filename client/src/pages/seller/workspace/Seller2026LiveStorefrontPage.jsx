@@ -230,6 +230,16 @@ export default function Seller2026LiveStorefrontPage() {
   const [form, setForm] = useState(null);
   const [notice, setNotice] = useState(null);
   const [uploading, setUploading] = useState("");
+  const [activeSection, setActiveSection] = useState("media");
+  const [mediaLoadErrors, setMediaLoadErrors] = useState({ logo: false, banner: false });
+
+  useEffect(() => {
+    setMediaLoadErrors((prev) => ({ ...prev, logo: false }));
+  }, [form?.logoUrl, profileQuery.data?.logoUrl]);
+
+  useEffect(() => {
+    setMediaLoadErrors((prev) => ({ ...prev, banner: false }));
+  }, [form?.bannerUrl, profileQuery.data?.bannerUrl]);
 
   useEffect(() => {
     if (profileQuery.data?.form && (!editing || !form)) {
@@ -257,6 +267,7 @@ export default function Seller2026LiveStorefrontPage() {
   useEffect(() => {
     if (!editing || !location.hash) return;
     const targetId = location.hash === "#shipping-setup" ? "shipping" : location.hash.replace("#", "");
+    setActiveSection(targetId || "media");
     const timer = window.setTimeout(
       () => document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth" }),
       100
@@ -325,6 +336,12 @@ export default function Seller2026LiveStorefrontPage() {
     try {
       const url = await uploadSellerStoreProfileImage(file);
       setForm((current) => ({ ...current, [`${kind}Url`]: url }));
+      setNotice({
+        type: "success",
+        text: isId
+          ? `${kind === "logo" ? "Logo" : "Banner"} berhasil diunggah ke database. Klik Simpan untuk menerapkan perubahan.`
+          : `${kind === "logo" ? "Logo" : "Banner"} uploaded to database. Click Save to apply changes.`,
+      });
     } catch (error) {
       setNotice({ type: "error", text: error?.message || (isId ? "Gagal mengunggah gambar." : "Image upload failed.") });
     } finally {
@@ -491,15 +508,27 @@ export default function Seller2026LiveStorefrontPage() {
           <div className="seller2026-profile__admin-note"><Info size={15} />{isId ? "Nama toko, slug, dan status dikelola oleh admin." : "Store name, slug, and status are managed by admin."}</div>
           <nav className="seller2026-profile__tabs" aria-label={isId ? "Bagian profil" : "Profile sections"}>
             {[
-              ["Media", isId ? "Media" : "Media"],
-              ["Store Identity", isId ? "Identitas Toko" : "Store Identity"],
-              ["Owner Information", isId ? "Informasi Pemilik" : "Owner Information"],
-              ["Business Details", isId ? "Detail Bisnis" : "Business Details"],
-              ["Contact", isId ? "Kontak" : "Contact"],
-              ["Address", isId ? "Alamat" : "Address"],
-              ["Shipping", isId ? "Pengiriman" : "Shipping"],
-            ].map(([idLabel, label]) => (
-              <a key={idLabel} href={`#${idLabel.toLowerCase().replace(/ /g, "-")}`}>{label}</a>
+              ["media", isId ? "Media" : "Media"],
+              ["store-identity", isId ? "Identitas Toko" : "Store Identity"],
+              ["owner-information", isId ? "Informasi Pemilik" : "Owner Information"],
+              ["business-details", isId ? "Detail Bisnis" : "Business Details"],
+              ["contact", isId ? "Kontak" : "Contact"],
+              ["address", isId ? "Alamat" : "Address"],
+              ["shipping", isId ? "Pengiriman" : "Shipping"],
+            ].map(([sectionId, label]) => (
+              <a
+                key={sectionId}
+                href={`#${sectionId}`}
+                className={activeSection === sectionId ? "is-active" : ""}
+                aria-current={activeSection === sectionId ? "true" : undefined}
+                onClick={(event) => {
+                  event.preventDefault();
+                  setActiveSection(sectionId);
+                  document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }}
+              >
+                {label}
+              </a>
             ))}
           </nav>
 
@@ -571,8 +600,14 @@ export default function Seller2026LiveStorefrontPage() {
                 </div>
 
                 <div className={`seller2026-profile__media-preview seller2026-profile__media-preview--${mediaItem.kind}`}>
-                  {mediaItem.value ? (
-                    <img src={resolveAssetUrl(mediaItem.value)} alt={`${data.name} ${mediaItem.kind}`} />
+                  {mediaItem.value && !mediaLoadErrors[mediaItem.kind] ? (
+                    <img
+                      src={resolveAssetUrl(mediaItem.value)}
+                      alt={`${data.name} ${mediaItem.kind}`}
+                      onError={() =>
+                        setMediaLoadErrors((prev) => ({ ...prev, [mediaItem.kind]: true }))
+                      }
+                    />
                   ) : (
                     <mediaItem.Icon size={28} />
                   )}
@@ -629,7 +664,17 @@ export default function Seller2026LiveStorefrontPage() {
                   ))}
                 </select>
               </Field>
-              <Field required label={isId ? "Deskripsi Singkat" : "Short Description"} multiline rows={4} maxLength={200} value={form.description} onChange={setValue("description")} placeholder={isId ? "Jelaskan toko, produk, dan apa yang membuat brand Anda istimewa." : "Describe your store, products, and what makes your brand special."} />
+              <Field
+                required
+                label={isId ? "Deskripsi Singkat" : "Short Description"}
+                multiline
+                rows={4}
+                maxLength={1000}
+                value={form.description}
+                onChange={setValue("description")}
+                hint={`${String(form.description || "").length} / 1000`}
+                placeholder={isId ? "Jelaskan toko, produk, dan apa yang membuat brand Anda istimewa." : "Describe your store, products, and what makes your brand special."}
+              />
             </section>
             <section className="seller2026-card seller2026-profile__form-card" id="contact">
               <h2>{isId ? "Kontak" : "Contact"}</h2>
@@ -891,15 +936,53 @@ export default function Seller2026LiveStorefrontPage() {
               <section className="seller2026-card seller2026-profile__buyer">
                 <h2><Eye size={17} />{isId ? "Tampilan di Mata Pembeli" : "What Buyers See"}</h2>
                 <div className="seller2026-profile__banner">
-                  {data.bannerUrl ? <img src={resolveAssetUrl(data.bannerUrl)} alt={`${data.name} banner`} /> : <div><Image size={30} />{isId ? "Tambahkan gambar banner" : "Add a banner image"}</div>}
+                  {data.bannerUrl && !mediaLoadErrors.banner ? (
+                    <img
+                      src={resolveAssetUrl(data.bannerUrl)}
+                      alt={`${data.name} banner`}
+                      onError={() => setMediaLoadErrors((prev) => ({ ...prev, banner: true }))}
+                    />
+                  ) : (
+                    <div><Image size={30} />{isId ? "Tambahkan gambar banner" : "Add a banner image"}</div>
+                  )}
                 </div>
                 <div className="seller2026-profile__identity">
-                  <div className="seller2026-profile__logo">{data.logoUrl ? <img src={resolveAssetUrl(data.logoUrl)} alt={`${data.name} logo`} /> : <Store size={24} />}</div>
-                  <div><h3>{data.name} <Pill tone="success">{isId ? "Publik Siap" : "Public Ready"}</Pill></h3><a href={data.websiteUrl || data.publicUrl || "#"} target="_blank" rel="noreferrer">{display(data.websiteUrl, data.slug, isId)} <ExternalLink size={13} /></a></div>
+                  <div className="seller2026-profile__logo">
+                    {data.logoUrl && !mediaLoadErrors.logo ? (
+                      <img
+                        src={resolveAssetUrl(data.logoUrl)}
+                        alt={`${data.name} logo`}
+                        onError={() => setMediaLoadErrors((prev) => ({ ...prev, logo: true }))}
+                      />
+                    ) : (
+                      <Store size={24} />
+                    )}
+                  </div>
+                  <div>
+                    <h3>{data.name} <Pill tone="success">{isId ? "Publik Siap" : "Public Ready"}</Pill></h3>
+                    <a
+                      href={
+                        data.websiteUrl
+                          ? /^https?:\/\//i.test(data.websiteUrl)
+                            ? data.websiteUrl
+                            : `https://${data.websiteUrl}`
+                          : data.publicUrl || "#"
+                      }
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {display(data.websiteUrl, data.slug, isId)} <ExternalLink size={13} />
+                    </a>
+                  </div>
                   {data.publicUrl ? <a className="seller2026-profile-button seller2026-profile-button--primary" href={data.publicUrl} target="_blank" rel="noreferrer">{isId ? "Lihat Etalase" : "View Storefront"} <ExternalLink size={14} /></a> : null}
                 </div>
                 <div className="seller2026-profile__buyer-details">
-                  <div><strong><Mail size={15} />{isId ? "Kontak" : "Contact"}</strong><span>{display(data.contact.email, null, isId)}</span><span>{display(data.contact.phone, null, isId)}</span><span>{display(data.contact.whatsapp, null, isId)}</span></div>
+                  <div>
+                    <strong><Mail size={15} />{isId ? "Kontak" : "Contact"}</strong>
+                    <span><strong>{isId ? "Email:" : "Email:"}</strong> {display(data.contact.email, null, isId)}</span>
+                    <span><strong>{isId ? "Telepon:" : "Phone:"}</strong> {display(data.contact.phone, null, isId)}</span>
+                    <span><strong>WhatsApp:</strong> {display(data.contact.whatsapp, null, isId)}</span>
+                  </div>
                   <div><strong><MapPin size={15} />{isId ? "Lokasi" : "Location"}</strong><span>{display(data.address.formatted, null, isId)}</span></div>
                 </div>
               </section>

@@ -7,9 +7,12 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  ExternalLink,
   Eye,
+  Globe,
   Headset,
   Heart,
+  Instagram,
   Mail,
   MapPin,
   MessageCircleMore,
@@ -71,8 +74,9 @@ function MicrositeProductCard({ product, isIndo = true }) {
   }, [productId, productSlug, product?.productHref]);
 
   const productName = product?.name || product?.title || (isIndo ? "Produk" : "Product");
-  const ratingValue = Number(product?.rating ?? product?.averageRating ?? 0);
-  const safeRating = Number.isFinite(ratingValue) && ratingValue > 0 ? ratingValue : 4.5;
+  const ratingValue = Number(product?.ratingAvg ?? product?.rating ?? product?.averageRating ?? 0);
+  const reviewCount = Math.max(0, Number(product?.reviewCount ?? 0) || 0);
+  const hasRealRating = Number.isFinite(ratingValue) && ratingValue > 0 && reviewCount > 0;
   const price = Number(product?.price ?? product?.salePrice ?? 0);
   const originalPrice = Number(product?.originalPrice ?? 0);
   const discountPercent = Number(product?.discountPercent ?? 0);
@@ -189,10 +193,19 @@ function MicrositeProductCard({ product, isIndo = true }) {
 
             {/* Rating */}
             <div className="ms-product-rating">
-              <span className="text-[#f59e0b] font-black text-xs">★</span>
-              <span className="font-semibold text-slate-700 dark:text-slate-300">
-                {safeRating.toFixed(1)}
-              </span>
+              {hasRealRating ? (
+                <>
+                  <span className="text-[#f59e0b] font-black text-xs">★</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    {ratingValue.toFixed(1)}
+                  </span>
+                  <span className="text-[11px] text-slate-400">({reviewCount})</span>
+                </>
+              ) : (
+                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                  {isIndo ? "Produk Baru" : "New"}
+                </span>
+              )}
             </div>
 
             {/* Price and Cart Action */}
@@ -217,7 +230,7 @@ function MicrositeProductCard({ product, isIndo = true }) {
                 className="ms-product-btn-cart"
               >
                 {!isPurchasable ? (
-                  <span className="text-[10px] font-bold">Habis</span>
+                  <span className="text-[10px] font-bold">{isIndo ? "Habis" : "Sold"}</span>
                 ) : isAdding ? (
                   <Check size={16} className="text-white animate-pulse" />
                 ) : (
@@ -449,12 +462,14 @@ export default function StoreMicrosite2026View({
   error,
   activeTab,
   searchValue,
+  activeSearchQuery = "",
   sortValue,
   isFollowed,
   onRetry,
   onTabChange,
   onSearchChange,
   onSearchSubmit,
+  onSearchClear,
   onSortChange,
   onFollowToggle,
   onChat,
@@ -463,18 +478,49 @@ export default function StoreMicrosite2026View({
   onShare,
 }) {
   const { i18n } = useTranslation();
-  const currentLang = String(i18n.language || "").toLowerCase();
-  const isIndo =
-    currentLang === "id" ||
-    currentLang === "id-id" ||
-    currentLang.startsWith("id") ||
-    (typeof window !== "undefined" &&
-      (localStorage.getItem("store_language") === "Indonesia" ||
-        localStorage.getItem("store_language") === "id"));
+  const [activeLang, setActiveLang] = useState(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "Bahasa Indonesia" || stored === "id") return "id";
+      if (stored === "English" || stored === "en") return "en";
+      const i18nLng = localStorage.getItem("i18nextLng");
+      if (i18nLng?.startsWith("id")) return "id";
+    }
+    return i18n.language || "id";
+  });
+
+  useEffect(() => {
+    const handleLanguageChanged = (lng) => setActiveLang(lng);
+    const handleCustomLang = (event) => {
+      if (event?.detail?.isoCode) setActiveLang(event.detail.isoCode);
+      else if (event?.detail?.name === "Indonesia" || event?.detail?.name === "Bahasa Indonesia") setActiveLang("id");
+      else if (event?.detail?.name === "English") setActiveLang("en");
+    };
+    const handleStorage = () => {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "Bahasa Indonesia" || stored === "id") setActiveLang("id");
+      else if (stored === "English" || stored === "en") setActiveLang("en");
+      else setActiveLang(i18n.language || "id");
+    };
+    i18n.on("languageChanged", handleLanguageChanged);
+    window.addEventListener("store_language_changed", handleCustomLang);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      i18n.off("languageChanged", handleLanguageChanged);
+      window.removeEventListener("store_language_changed", handleCustomLang);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [i18n]);
+
+  const isIndo = String(activeLang || "").toLowerCase().startsWith("id");
 
   const { store, products, featuredProducts, showcases = [], richAboutHtml } = vm;
 
   const [selectedShowcaseSlug, setSelectedShowcaseSlug] = useState("all");
+
+  useEffect(() => {
+    setSelectedShowcaseSlug("all");
+  }, [store.slug]);
 
   const showcaseChips = useMemo(() => {
     if (Array.isArray(showcases) && showcases.length > 0) {
@@ -694,11 +740,15 @@ export default function StoreMicrosite2026View({
       <p className="mt-1 text-xs sm:text-sm text-slate-500 max-w-xs">
         {desc || T.noProductsDesc}
       </p>
-      {searchValue && (
+      {(activeSearchQuery || searchValue) && (
         <button
+          type="button"
           onClick={() => {
-            onSearchChange?.("");
-            onSearchSubmit?.(new Event("submit"));
+            if (onSearchClear) {
+              onSearchClear();
+            } else {
+              onSearchChange?.("");
+            }
           }}
           className="mt-4 inline-flex h-9 items-center justify-center rounded-full border border-slate-300 bg-white px-5 text-xs font-bold text-[#034c85] hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-blue-400"
         >
@@ -844,9 +894,15 @@ export default function StoreMicrosite2026View({
                     )}
                   </section>
 
-                  {/* Render Sections for each Showcase / Category */}
+                  {/* Render Sections for each Showcase / Category (skip duplicating identical single-category list) */}
                   {showcaseChips
-                    .filter((chip) => chip.products && chip.products.length > 0)
+                    .filter((chip) => {
+                      if (!chip.products || chip.products.length === 0) return false;
+                      if (!chip.isCustom && showcaseChips.length === 1 && chip.products.length === featuredProducts.length) {
+                        return false;
+                      }
+                      return true;
+                    })
                     .map((chip) => (
                       <section key={chip.slug || chip.id} className="ms-card-section">
                         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
@@ -978,17 +1034,29 @@ export default function StoreMicrosite2026View({
                     </div>
                   )}
 
-                  <div className="relative flex-1 sm:w-56">
-                    <form onSubmit={onSearchSubmit}>
-                      <input
-                        type="text"
-                        name="q"
-                        placeholder={T.searchPlaceholder}
-                        value={searchValue}
-                        onChange={(e) => onSearchChange?.(e.target.value)}
-                        className="ms-search-input"
-                      />
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                  <div className="relative flex-1 sm:w-64">
+                    <form onSubmit={onSearchSubmit} className="flex items-center gap-1.5">
+                      <div className="relative flex-1">
+                        <input
+                          type="search"
+                          name="q"
+                          placeholder={T.searchPlaceholder}
+                          value={searchValue}
+                          onChange={(e) => onSearchChange?.(e.target.value)}
+                          className="ms-search-input w-full"
+                        />
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                      </div>
+                      {activeSearchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => onSearchClear?.()}
+                          className="h-9 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          title={isIndo ? "Hapus pencarian" : "Clear search"}
+                        >
+                          <RotateCcw size={13} />
+                        </button>
+                      )}
                     </form>
                   </div>
 
@@ -1031,7 +1099,7 @@ export default function StoreMicrosite2026View({
               ) : (
                 renderEmptyProducts(
                   T.noSearchTitle,
-                  searchValue ? T.noSearchDesc(searchValue) : T.noProductsDesc
+                  activeSearchQuery ? T.noSearchDesc(activeSearchQuery) : T.noProductsDesc
                 )
               )}
             </section>
@@ -1150,6 +1218,60 @@ export default function StoreMicrosite2026View({
                           </div>
                           <ChevronRight size={14} className="text-slate-400" />
                         </button>
+                      )}
+
+                      {/* Website */}
+                      {store.websiteUrl && (
+                        <a
+                          href={/^https?:\/\//i.test(store.websiteUrl) ? store.websiteUrl : `https://${store.websiteUrl}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ms-contact-row w-full text-left"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Globe size={16} className="text-[#034c85] dark:text-sky-400 shrink-0" />
+                            <span className="text-xs sm:text-sm font-semibold truncate">
+                              {store.websiteUrl.replace(/^https?:\/\//i, "")}
+                            </span>
+                          </div>
+                          <ExternalLink size={14} className="text-slate-400 shrink-0" />
+                        </a>
+                      )}
+
+                      {/* Instagram */}
+                      {store.instagramUrl && (
+                        <a
+                          href={/^https?:\/\//i.test(store.instagramUrl) ? store.instagramUrl : `https://${store.instagramUrl}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ms-contact-row w-full text-left"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Instagram size={16} className="text-pink-500 shrink-0" />
+                            <span className="text-xs sm:text-sm font-semibold truncate">
+                              Instagram
+                            </span>
+                          </div>
+                          <ExternalLink size={14} className="text-slate-400 shrink-0" />
+                        </a>
+                      )}
+
+                      {/* TikTok */}
+                      {store.tiktokUrl && (
+                        <a
+                          href={/^https?:\/\//i.test(store.tiktokUrl) ? store.tiktokUrl : `https://${store.tiktokUrl}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ms-contact-row w-full text-left"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <ExternalLink size={16} className="text-slate-700 dark:text-slate-200 shrink-0" />
+                            <span className="text-xs sm:text-sm font-semibold truncate">
+                              TikTok
+                            </span>
+                          </div>
+                          <ExternalLink size={14} className="text-slate-400 shrink-0" />
+                        </a>
                       )}
                     </div>
                   </div>

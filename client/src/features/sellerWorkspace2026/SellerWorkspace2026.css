@@ -1463,7 +1463,7 @@ body.dark .seller2026-dashboard,
   border-color: rgba(254, 111, 5, 0.4);
 }
 
-.seller2026-profile__tabs a:first-child {
+.seller2026-profile__tabs a.is-active {
   border-color: #fe6f05;
   color: #fe6f05;
 }

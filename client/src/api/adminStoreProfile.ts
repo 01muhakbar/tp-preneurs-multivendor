@@ -68,8 +68,42 @@ const normalizeShippingSetupMeta = (value: unknown) => {
   };
 };
 
+const normalizeShippingSetupValues = (value: unknown) => {
+  const source = value && typeof value === "object" ? (value as Record<string, any>) : {};
+  const lat = source.originLatitude != null && source.originLatitude !== "" ? Number(source.originLatitude) : null;
+  const lng = source.originLongitude != null && source.originLongitude !== "" ? Number(source.originLongitude) : null;
+  return {
+    shippingEnabled:
+      typeof source.shippingEnabled === "boolean" ? source.shippingEnabled : true,
+    explicitShippingEnabled:
+      typeof source.explicitShippingEnabled === "boolean"
+        ? source.explicitShippingEnabled
+        : null,
+    originContactName: textOrNull(source.originContactName),
+    originPhone: textOrNull(source.originPhone),
+    originAddressLine1: textOrNull(source.originAddressLine1),
+    originAddressLine2: textOrNull(source.originAddressLine2),
+    originDistrict: textOrNull(source.originDistrict),
+    originCity: textOrNull(source.originCity),
+    originProvince: textOrNull(source.originProvince),
+    originPostalCode: textOrNull(source.originPostalCode),
+    originCountry: textOrNull(source.originCountry),
+    pickupNotes: textOrNull(source.pickupNotes),
+    originLatitude: lat != null && Number.isFinite(lat) ? lat : null,
+    originLongitude: lng != null && Number.isFinite(lng) ? lng : null,
+    enabledCouriers: Array.isArray(source.enabledCouriers)
+      ? source.enabledCouriers.map((item: unknown) => String(item || "").trim().toUpperCase()).filter(Boolean)
+      : undefined,
+    enabledCategories: Array.isArray(source.enabledCategories)
+      ? source.enabledCategories.map((item: unknown) => String(item || "").trim().toLowerCase()).filter(Boolean)
+      : undefined,
+  };
+};
+
 const normalizeShippingSetupSummary = (value: unknown) => {
   const source = value && typeof value === "object" ? (value as Record<string, any>) : {};
+  const lat = source.originLatitude != null && source.originLatitude !== "" ? Number(source.originLatitude) : null;
+  const lng = source.originLongitude != null && source.originLongitude !== "" ? Number(source.originLongitude) : null;
   return {
     shippingEnabled:
       typeof source.shippingEnabled === "boolean" ? source.shippingEnabled : true,
@@ -77,6 +111,14 @@ const normalizeShippingSetupSummary = (value: unknown) => {
     originPhone: textOrNull(source.originPhone),
     originAddressLine: textOrNull(source.originAddressLine),
     pickupNotes: textOrNull(source.pickupNotes),
+    originLatitude: lat != null && Number.isFinite(lat) ? lat : null,
+    originLongitude: lng != null && Number.isFinite(lng) ? lng : null,
+    enabledCouriers: Array.isArray(source.enabledCouriers)
+      ? source.enabledCouriers.map((item: unknown) => String(item || "").trim().toUpperCase()).filter(Boolean)
+      : undefined,
+    enabledCategories: Array.isArray(source.enabledCategories)
+      ? source.enabledCategories.map((item: unknown) => String(item || "").trim().toLowerCase()).filter(Boolean)
+      : undefined,
     usesStoreProfileFallback: Boolean(source.usesStoreProfileFallback),
     fallbackFields: normalizeMissingFields(source.fallbackFields),
   };
@@ -149,6 +191,7 @@ const normalizeStoreProfileSnapshot = (payload: any) => {
       description: textOrNull(completeness?.description),
       missingFields,
     },
+    shippingSetup: normalizeShippingSetupValues(payload?.shippingSetup),
     shippingSetupStatus: normalizeShippingSetupStatus(payload?.shippingSetupStatus),
     shippingSetupMeta: normalizeShippingSetupMeta(payload?.shippingSetupMeta),
     isShippingReady: Boolean(payload?.isShippingReady),

@@ -19,6 +19,7 @@ import { fetchStoreShowcases } from "../../api/storeShowcases.ts";
 import { getStoreMicrositeRichAboutBySlug } from "../../api/public/storeCustomizationPublic.ts";
 import { getStorePublicIdentityBySlug } from "../../api/public/storePublicIdentity.ts";
 import { toPreferredWhatsAppLink } from "../../utils/storePublicIdentity.ts";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { buildStoreMicrosite2026ViewModel } from "./microsite2026/storeMicrosite2026Adapter.js";
 import StoreMicrosite2026View from "./microsite2026/StoreMicrosite2026View.jsx";
 import StoreMicrositeShell from "../../components/store/StoreMicrositeShell.jsx";
@@ -63,14 +64,42 @@ export default function StoreMicrositePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
   const { i18n } = useTranslation();
-  const currentLang = String(i18n.language || "").toLowerCase();
-  const isIndo =
-    currentLang === "id" ||
-    currentLang === "id-id" ||
-    currentLang.startsWith("id") ||
-    (typeof window !== "undefined" &&
-      (localStorage.getItem("store_language") === "Indonesia" ||
-        localStorage.getItem("store_language") === "id"));
+  const [activeLang, setActiveLang] = useState(() => {
+    if (typeof window !== "undefined") {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "Bahasa Indonesia" || stored === "id") return "id";
+      if (stored === "English" || stored === "en") return "en";
+      const i18nLng = localStorage.getItem("i18nextLng");
+      if (i18nLng?.startsWith("id")) return "id";
+    }
+    return i18n.language || "id";
+  });
+
+  useEffect(() => {
+    const handleLanguageChanged = (lng) => setActiveLang(lng);
+    const handleCustomLang = (event) => {
+      if (event?.detail?.isoCode) setActiveLang(event.detail.isoCode);
+      else if (event?.detail?.name === "Indonesia" || event?.detail?.name === "Bahasa Indonesia") setActiveLang("id");
+      else if (event?.detail?.name === "English") setActiveLang("en");
+    };
+    const handleStorage = () => {
+      const stored = localStorage.getItem("store_language");
+      if (stored === "Indonesia" || stored === "Bahasa Indonesia" || stored === "id") setActiveLang("id");
+      else if (stored === "English" || stored === "en") setActiveLang("en");
+      else setActiveLang(i18n.language || "id");
+    };
+    i18n.on("languageChanged", handleLanguageChanged);
+    window.addEventListener("store_language_changed", handleCustomLang);
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      i18n.off("languageChanged", handleLanguageChanged);
+      window.removeEventListener("store_language_changed", handleCustomLang);
+      window.removeEventListener("storage", handleStorage);
+    };
+  }, [i18n]);
+
+  const isIndo = String(activeLang || "").toLowerCase().startsWith("id");
+  const lang = isIndo ? "id" : "en";
 
   const activeTabFromQuery = toText(searchParams.get("view"), "home").toLowerCase();
   const activeSearchQuery = toText(
@@ -79,14 +108,27 @@ export default function StoreMicrositePage() {
   const sortValue = toText(searchParams.get("sort"), "relevance").toLowerCase();
 
   const [activeTab, setActiveTab] = useState(activeTabFromQuery);
+  const [searchInput, setSearchInput] = useState(activeSearchQuery);
   const [isFollowed, setIsFollowed] = useState(() => isStoreFollowed(safeSlug));
+  const [inactiveLogoError, setInactiveLogoError] = useState(false);
+
+  useEffect(() => {
+    setSearchInput(activeSearchQuery);
+  }, [activeSearchQuery]);
+
+  useEffect(() => {
+    setIsFollowed(isStoreFollowed(safeSlug));
+    setInactiveLogoError(false);
+  }, [safeSlug]);
 
   // 1. Unconditional React Queries
   const micrositeQuery = useQuery({
     queryKey: ["store-public-identity", "slug", safeSlug],
     queryFn: () => getStorePublicIdentityBySlug(safeSlug),
     enabled: Boolean(safeSlug),
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     retry: false,
   });
 
@@ -100,15 +142,19 @@ export default function StoreMicrositePage() {
         limit: 50,
       }),
     enabled: Boolean(safeSlug),
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 
   const richAboutQuery = useQuery({
-    queryKey: ["store-customization", "microsite-rich-about", safeSlug, "en"],
-    queryFn: () => getStoreMicrositeRichAboutBySlug(safeSlug, { lang: "en" }),
+    queryKey: ["store-customization", "microsite-rich-about", safeSlug, lang],
+    queryFn: () => getStoreMicrositeRichAboutBySlug(safeSlug, { lang }),
     enabled: Boolean(safeSlug),
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 
@@ -116,7 +162,9 @@ export default function StoreMicrositePage() {
     queryKey: ["storefront", "showcases", safeSlug],
     queryFn: () => fetchStoreShowcases(safeSlug),
     enabled: Boolean(safeSlug),
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 
@@ -228,7 +276,7 @@ export default function StoreMicrositePage() {
       products: applyProductLinks(sortedProducts),
       featuredProducts: applyProductLinks(baseVm.featuredProducts),
     };
-  }, [micrositeQuery.data, productsQuery.data, richAboutQuery.data, safeSlug, sortValue]);
+  }, [micrositeQuery.data, productsQuery.data, richAboutQuery.data, showcasesQuery.data, safeSlug, sortValue]);
 
   // Handler functions
   const handleTabChange = (tabId) => {
@@ -239,15 +287,34 @@ export default function StoreMicrositePage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleSearchChange = () => {};
+  const handleSearchChange = (value) => {
+    setSearchInput(String(value ?? ""));
+  };
+
+  const handleSearchClear = () => {
+    setSearchInput("");
+    const next = new URLSearchParams(searchParams);
+    next.delete("q");
+    next.delete("query");
+    next.delete("search");
+    setSearchParams(next, { replace: true });
+  };
 
   const handleSearchSubmit = (e) => {
     if (e && e.preventDefault) e.preventDefault();
-    const formData = new FormData(e.target);
-    const val = formData.get("q") || e.target[0].value;
+    let val = searchInput;
+    if (e?.target instanceof HTMLFormElement) {
+      const formData = new FormData(e.target);
+      const fromForm = formData.get("q");
+      if (typeof fromForm === "string") val = fromForm;
+    }
+    const trimmed = toText(val);
+    setSearchInput(trimmed);
     const next = new URLSearchParams(searchParams);
-    if (val) {
-      next.set("q", val);
+    next.delete("query");
+    next.delete("search");
+    if (trimmed) {
+      next.set("q", trimmed);
       next.set("view", "products");
     } else {
       next.delete("q");
@@ -268,6 +335,16 @@ export default function StoreMicrositePage() {
   const handleFollowToggle = () => {
     const nextState = toggleFollowStore(safeSlug);
     setIsFollowed(nextState);
+    toast.success(
+      nextState
+        ? isIndo
+          ? `Anda sekarang mengikuti ${micrositeQuery.data?.data?.name || "toko ini"}`
+          : `Now following ${micrositeQuery.data?.data?.name || "this store"}`
+        : isIndo
+          ? `Berhenti mengikuti ${micrositeQuery.data?.data?.name || "toko ini"}`
+          : `Unfollowed ${micrositeQuery.data?.data?.name || "this store"}`,
+      { id: `follow-store-${safeSlug}`, duration: 2000 }
+    );
   };
 
   const handleChat = () => {
@@ -319,6 +396,7 @@ export default function StoreMicrositePage() {
     micrositeQuery.refetch();
     productsQuery.refetch();
     richAboutQuery.refetch();
+    showcasesQuery.refetch();
   };
 
   // Operational & Error state checks
@@ -421,7 +499,7 @@ export default function StoreMicrositePage() {
   // D. Store Inactive / Needs Setup / Operational Gated
   if (isStoreInactive) {
     const storeName = storeData?.name || safeSlug;
-    const storeLogo = storeData?.logoUrl;
+    const storeLogo = storeData?.logoUrl ? resolveAssetUrl(storeData.logoUrl) : "";
     const storeWa = storeData?.whatsapp || storeData?.phone;
     const storeEmail = storeData?.email;
 
@@ -439,11 +517,12 @@ export default function StoreMicrositePage() {
               {/* Avatar overlap */}
               <div className="-mt-14 mb-4 flex items-center justify-between">
                 <div className="flex h-24 w-24 items-center justify-center rounded-2xl border-4 border-white bg-white shadow-md overflow-hidden dark:border-slate-900 dark:bg-slate-800">
-                  {storeLogo ? (
+                  {storeLogo && !inactiveLogoError ? (
                     <img
                       src={storeLogo}
                       alt={storeName}
-                      className="h-full w-full object-cover"
+                      onError={() => setInactiveLogoError(true)}
+                      className="h-full w-full object-contain p-1.5"
                     />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center bg-[#034c85]/10 text-xl font-bold text-[#034c85] dark:text-sky-400">
@@ -559,13 +638,15 @@ export default function StoreMicrositePage() {
         productsLoading={productsQuery.isLoading || productsQuery.isFetching}
         error={micrositeQuery.isError}
         activeTab={activeTab}
-        searchValue={activeSearchQuery}
+        searchValue={searchInput}
+        activeSearchQuery={activeSearchQuery}
         sortValue={sortValue}
         isFollowed={isFollowed}
         onRetry={handleRetry}
         onTabChange={handleTabChange}
         onSearchChange={handleSearchChange}
         onSearchSubmit={handleSearchSubmit}
+        onSearchClear={handleSearchClear}
         onSortChange={handleSortChange}
         onFollowToggle={handleFollowToggle}
         onChat={handleChat}

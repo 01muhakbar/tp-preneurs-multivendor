@@ -96,7 +96,8 @@ export const SERVICE_CATEGORY_DEFINITIONS = [
     estId: "1 - 8 Jam (GrabExpress)",
     estEn: "1 - 8 Hours",
     icon: Zap,
-    color: "text-emerald-400 border-emerald-500/40 bg-emerald-500/10",
+    color: "text-emerald-300 border-emerald-500/60 bg-emerald-500/15",
+    checkBg: "bg-emerald-500 border-emerald-400 text-white",
   },
   {
     code: "regular",
@@ -105,7 +106,8 @@ export const SERVICE_CATEGORY_DEFINITIONS = [
     estId: "1 - 3 Hari",
     estEn: "1 - 3 Days",
     icon: Package,
-    color: "text-blue-400 border-blue-500/40 bg-blue-500/10",
+    color: "text-blue-300 border-blue-500/60 bg-blue-500/15",
+    checkBg: "bg-blue-500 border-blue-400 text-white",
   },
   {
     code: "express",
@@ -114,7 +116,8 @@ export const SERVICE_CATEGORY_DEFINITIONS = [
     estId: "1 Hari",
     estEn: "1 Day",
     icon: Sparkles,
-    color: "text-purple-400 border-purple-500/40 bg-purple-500/10",
+    color: "text-purple-300 border-purple-500/60 bg-purple-500/15",
+    checkBg: "bg-purple-500 border-purple-400 text-white",
   },
   {
     code: "economy",
@@ -123,7 +126,8 @@ export const SERVICE_CATEGORY_DEFINITIONS = [
     estId: "3 - 6 Hari",
     estEn: "3 - 6 Days",
     icon: ShoppingBag,
-    color: "text-teal-400 border-teal-500/40 bg-teal-500/10",
+    color: "text-teal-300 border-teal-500/60 bg-teal-500/15",
+    checkBg: "bg-teal-500 border-teal-400 text-white",
   },
   {
     code: "cargo",
@@ -132,7 +136,8 @@ export const SERVICE_CATEGORY_DEFINITIONS = [
     estId: "Min. 10 kg (3 - 7 Hari)",
     estEn: "Min. 10 kg",
     icon: Boxes,
-    color: "text-amber-400 border-amber-500/40 bg-amber-500/10",
+    color: "text-amber-300 border-amber-500/60 bg-amber-500/15",
+    checkBg: "bg-amber-500 border-amber-400 text-white",
   },
 ];
 
@@ -147,12 +152,30 @@ export default function StoreShippingCourierSettings({
 }) {
   const selectedCouriers = Array.isArray(enabledCouriers) ? enabledCouriers : [];
   const selectedCategories = Array.isArray(enabledCategories) ? enabledCategories : [];
+  const mandatoryList = Array.isArray(platformMandatoryCouriers) ? platformMandatoryCouriers : [];
+
+  const withMandatory = (codes) => {
+    const merged = Array.from(new Set([...codes, ...mandatoryList]));
+    if (Array.isArray(platformCouriers) && platformCouriers.length > 0) {
+      return merged.filter((code) => platformCouriers.includes(code));
+    }
+    return merged;
+  };
+
+  const activeCourierCount = COURIER_DEFINITIONS.filter((courier) => {
+    const isPlatformDisabled =
+      Array.isArray(platformCouriers) &&
+      platformCouriers.length > 0 &&
+      !platformCouriers.includes(courier.code);
+    if (isPlatformDisabled) return false;
+    return selectedCouriers.includes(courier.code) || mandatoryList.includes(courier.code);
+  }).length;
 
   const handleToggleCourier = (code) => {
     if (Array.isArray(platformCouriers) && platformCouriers.length > 0 && !platformCouriers.includes(code)) {
       return;
     }
-    if (Array.isArray(platformMandatoryCouriers) && platformMandatoryCouriers.includes(code) && selectedCouriers.includes(code)) {
+    if (mandatoryList.includes(code) && selectedCouriers.includes(code)) {
       return;
     }
     const isSelected = selectedCouriers.includes(code);
@@ -176,24 +199,24 @@ export default function StoreShippingCourierSettings({
     onChangeCategories?.(next);
   };
 
-  // Quick Presets
+  // Quick Presets (always preserve platform mandatory couriers)
   const applyPresetCulinary = () => {
-    onChangeCouriers?.(["GRAB", "JNT"]);
+    onChangeCouriers?.(withMandatory(["GRAB", "JNT", "JNE"]));
     onChangeCategories?.(["instant", "regular"]);
   };
 
   const applyPresetRetail = () => {
-    onChangeCouriers?.(["JNT", "JNE", "SICEPAT", "POS"]);
+    onChangeCouriers?.(withMandatory(["JNT", "JNE", "SICEPAT", "POS"]));
     onChangeCategories?.(["regular", "express", "economy"]);
   };
 
   const applyPresetCargo = () => {
-    onChangeCouriers?.(["JNE", "SICEPAT", "POS", "ANTERAJA"]);
+    onChangeCouriers?.(withMandatory(["JNE", "JNT", "SICEPAT", "POS", "ANTERAJA"]));
     onChangeCategories?.(["regular", "cargo"]);
   };
 
   const applyPresetAll = () => {
-    onChangeCouriers?.(COURIER_DEFINITIONS.map((c) => c.code));
+    onChangeCouriers?.(withMandatory(COURIER_DEFINITIONS.map((c) => c.code)));
     onChangeCategories?.(SERVICE_CATEGORY_DEFINITIONS.map((c) => c.code));
   };
 
@@ -211,7 +234,7 @@ export default function StoreShippingCourierSettings({
                 ? "Pilihan Ekspedisi & Tipe Layanan Toko"
                 : "Store Couriers & Service Tiers"}
               <span className="text-xs px-2 py-0.5 rounded-full bg-[#fe6f05]/10 text-[#fe6f05] border border-[#fe6f05]/20 font-mono">
-                {selectedCouriers.length} / {COURIER_DEFINITIONS.length}
+                {activeCourierCount} / {COURIER_DEFINITIONS.length}
               </span>
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
@@ -235,7 +258,7 @@ export default function StoreShippingCourierSettings({
             }
           >
             <Zap size={12} className="text-emerald-400" />
-            <span>{isIndo ? "⚡ Kuliner / Makanan Segar" : "⚡ Fresh Food"}</span>
+            <span>{isIndo ? "Kuliner / Makanan Segar" : "Fresh Food"}</span>
           </button>
           <button
             type="button"
@@ -248,7 +271,7 @@ export default function StoreShippingCourierSettings({
             }
           >
             <Package size={12} className="text-blue-400" />
-            <span>{isIndo ? "📦 Retail & Kerajinan" : "📦 Retail / Craft"}</span>
+            <span>{isIndo ? "Retail & Kerajinan" : "Retail / Craft"}</span>
           </button>
           <button
             type="button"
@@ -261,7 +284,7 @@ export default function StoreShippingCourierSettings({
             }
           >
             <Boxes size={12} className="text-amber-400" />
-            <span>{isIndo ? "🚛 Kargo / Berat" : "🚛 Cargo"}</span>
+            <span>{isIndo ? "Kargo / Berat" : "Cargo"}</span>
           </button>
           <button
             type="button"
@@ -301,29 +324,30 @@ export default function StoreShippingCourierSettings({
               <button
                 type="button"
                 key={cat.code}
+                aria-pressed={isChecked}
                 onClick={() => handleToggleCategory(cat.code)}
-                className={`flex flex-col items-start p-2.5 rounded-xl border text-left transition-all ${
+                className={`flex flex-col items-start p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   isChecked
-                    ? `${cat.color} ring-1 ring-offset-0 ring-current`
-                    : "border-slate-800 bg-slate-950/60 text-slate-500 hover:border-slate-700 hover:text-slate-400"
+                    ? `${cat.color} ring-1 ring-offset-0 ring-current shadow-sm`
+                    : "border-slate-700/80 bg-slate-950/50 text-slate-400 opacity-70 hover:opacity-100 hover:border-slate-600"
                 }`}
               >
-                <div className="flex items-center justify-between w-full mb-1">
-                  <Icon size={14} />
-                  <div
-                    className={`h-4 w-4 rounded-full flex items-center justify-center border text-[10px] ${
+                <div className="flex items-center justify-between w-full mb-1.5">
+                  <Icon size={15} />
+                  <span
+                    className={`h-5 w-5 rounded-full flex items-center justify-center border transition-colors ${
                       isChecked
-                        ? "bg-current text-slate-950 border-transparent font-bold"
-                        : "border-slate-700"
+                        ? cat.checkBg
+                        : "border-slate-600 bg-slate-900/90 text-transparent"
                     }`}
                   >
-                    {isChecked ? "✓" : ""}
-                  </div>
+                    <Check size={12} strokeWidth={3} />
+                  </span>
                 </div>
                 <span className="text-xs font-bold leading-tight">
                   {isIndo ? cat.labelId : cat.labelEn}
                 </span>
-                <span className="text-[10px] opacity-75 mt-0.5 line-clamp-1">
+                <span className="text-[10px] opacity-80 mt-0.5 line-clamp-1">
                   {isIndo ? cat.estId : cat.estEn}
                 </span>
               </button>

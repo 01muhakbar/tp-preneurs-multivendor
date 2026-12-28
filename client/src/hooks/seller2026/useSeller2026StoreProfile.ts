@@ -31,18 +31,24 @@ export function useSeller2026StoreProfile(
     queryFn: () => getSellerStoreProfile(storeId as string | number),
     enabled,
     retry: false,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
   const readinessQuery = useQuery({
     queryKey: ["seller2026", "store-profile", "readiness", storeId],
     queryFn: () => getSellerWorkspaceReadiness(storeId as string | number),
     enabled,
     retry: false,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
   const publicIdentityQuery = useQuery({
     queryKey: ["seller2026", "store-profile", "public", normalizedSlug],
     queryFn: () => getStorePublicIdentityBySlug(normalizedSlug),
     enabled: enabled && Boolean(normalizedSlug),
     retry: false,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
   const data = useMemo(
     () =>
@@ -69,6 +75,7 @@ export function useSeller2026StoreProfile(
         queryClient.invalidateQueries({ queryKey: ["seller2026", "store-profile"] }),
         queryClient.invalidateQueries({ queryKey: ["seller2026", "dashboard"] }),
         queryClient.invalidateQueries({ queryKey: ["admin-store-profiles"] }),
+        queryClient.invalidateQueries({ queryKey: ["store-public-identity"], exact: false }),
         queryClient.invalidateQueries({ queryKey: ["storefront"], exact: false }),
       ]);
     },

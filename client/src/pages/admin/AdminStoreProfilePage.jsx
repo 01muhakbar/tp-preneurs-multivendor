@@ -43,10 +43,36 @@ import {
   getDistrictOptions,
   getProvinceOptions,
 } from "../../utils/idRegions.ts";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import "./AdminStoreProfilePage.css";
 
 const STORE_PROFILES_QUERY_KEY = ["admin-store-profiles"];
 const ITEMS_PER_SLIDE = 10;
+const MAX_UPLOAD_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/x-icon",
+  "image/vnd.microsoft.icon",
+]);
+
+const resolveAdminIsIndonesian = (i18nLanguage) => {
+  try {
+    if (typeof window !== "undefined") {
+      const raw = window.localStorage.getItem("adminLanguage");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const code = String(parsed?.isoCode || parsed?.code || parsed || "").toLowerCase();
+        if (code.startsWith("id")) return true;
+        if (code.startsWith("en")) return false;
+      }
+    }
+  } catch {
+    // ignore storage parse error
+  }
+  return String(i18nLanguage || "en").toLowerCase().startsWith("id");
+};
 
 const PROFILE_FIELDS = [
   "name",
@@ -62,7 +88,7 @@ const PROFILE_FIELDS = [
 const SHIPPING_FIELDS = [
   "originContactName",
   "originPhone",
-  "originAddressLine",
+  "originAddressLine1",
   "originCity",
   "originProvince",
   "originPostalCode",
@@ -84,10 +110,24 @@ const ISSUE_KEY_MAP = {
   originPostalCode: "originPostalCode",
 };
 
-const getErrorMessage = (error) =>
-  error?.response?.data?.message ||
-  error?.message ||
-  "";
+const getErrorMessage = (error) => {
+  const fieldErrors = error?.response?.data?.errors?.fieldErrors;
+  if (fieldErrors && typeof fieldErrors === "object") {
+    const firstFieldMsg = Object.entries(fieldErrors)
+      .flatMap(([field, messages]) =>
+        (Array.isArray(messages) ? messages : [messages])
+          .filter(Boolean)
+          .map((msg) => `${formatFieldLabel(field)}: ${msg}`)
+      )
+      .find(Boolean);
+    if (firstFieldMsg) return firstFieldMsg;
+  }
+  const formErrors = error?.response?.data?.errors?.formErrors;
+  if (Array.isArray(formErrors) && formErrors.length > 0) {
+    return String(formErrors[0]);
+  }
+  return error?.response?.data?.message || error?.message || "";
+};
 
 const textValue = (value, fallback = "") => {
   const normalized = String(value ?? "").trim();
@@ -232,8 +272,16 @@ export const getProfileScore = (entry) => {
 };
 
 export const getShippingScore = (entry) => {
-  const missing = getMissing(entry, SHIPPING_FIELDS).length;
+  const store = entry?.store || entry || {};
   const total = SHIPPING_FIELDS.length;
+  if (typeof store?.isShippingReady === "boolean" && store.isShippingReady) {
+    return { complete: total, total, missing: 0 };
+  }
+  if (Array.isArray(store?.missingShippingFields)) {
+    const missing = Math.min(total, store.missingShippingFields.length);
+    return { complete: Math.max(total - missing, 0), total, missing };
+  }
+  const missing = getMissing(entry, SHIPPING_FIELDS).length;
   return { complete: total - missing, total, missing };
 };
 
@@ -281,6 +329,30 @@ const getInitials = (name) => {
     .join("");
 };
 
+function StoreAvatarThumb({ logoUrl, name }) {
+  const resolved = useMemo(() => (logoUrl ? resolveAssetUrl(logoUrl) : ""), [logoUrl]);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [resolved]);
+
+  return (
+    <div className="asp2026-avatar">
+      {resolved && !failed ? (
+        <img
+          src={resolved}
+          alt=""
+          className="asp2026-avatar__img"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        getInitials(name)
+      )}
+    </div>
+  );
+}
+
 /* ==========================================================================
    MANAGEMENT MODAL / DRAWER COMPONENT
    ========================================================================== */
@@ -288,12 +360,14 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
   const [activeTab, setActiveTab] = useState("identity");
   const [form, setForm] = useState(null);
   const [uploading, setUploading] = useState("");
+  const [mediaErrors, setMediaErrors] = useState({ logoUrl: false, bannerUrl: false });
   const logoFileRef = useRef(null);
   const bannerFileRef = useRef(null);
 
   useEffect(() => {
     if (entry && isOpen) {
       const store = entry?.store || entry || {};
+      const shipping = store?.shippingSetup || {};
       const owner = getOwner(entry);
       setForm({
         name: getStoreName(entry),
@@ -315,7 +389,23 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
         district: textValue(readValue(entry, "district") || readValue(entry, "originDistrict")),
         postalCode: textValue(readValue(entry, "postalCode") || readValue(entry, "originPostalCode")),
         country: textValue(readValue(entry, "country"), "Indonesia"),
+        // Shipping Origin Setup
+        shippingEnabled: shipping.shippingEnabled !== false,
+        originContactName: textValue(shipping.originContactName || readValue(entry, "originContactName")),
+        originPhone: textValue(shipping.originPhone || readValue(entry, "originPhone")),
+        originAddressLine1: textValue(shipping.originAddressLine1 || readValue(entry, "addressLine1")),
+        originAddressLine2: textValue(shipping.originAddressLine2),
+        originProvince: textValue(shipping.originProvince || readValue(entry, "province")),
+        originCity: textValue(shipping.originCity || readValue(entry, "city")),
+        originDistrict: textValue(shipping.originDistrict || readValue(entry, "district")),
+        originPostalCode: textValue(shipping.originPostalCode || readValue(entry, "postalCode")),
+        originCountry: textValue(shipping.originCountry || readValue(entry, "country"), "Indonesia"),
+        pickupNotes: textValue(shipping.pickupNotes),
+        originLatitude: shipping.originLatitude ?? null,
+        originLongitude: shipping.originLongitude ?? null,
+        enabledCouriers: Array.isArray(shipping.enabledCouriers) ? shipping.enabledCouriers : [],
       });
+      setMediaErrors({ logoUrl: false, bannerUrl: false });
       setActiveTab("identity");
     }
   }, [entry, isOpen]);
@@ -329,6 +419,10 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
   const cities = getCityOptions(form.province, form.city);
   const districts = getDistrictOptions(form.province, form.city, form.district);
 
+  const originProvinces = getProvinceOptions(form.originProvince);
+  const originCities = getCityOptions(form.originProvince, form.originCity);
+  const originDistricts = getDistrictOptions(form.originProvince, form.originCity, form.originDistrict);
+
   const handleFieldChange = (field) => (e) => {
     const val = e.target.value;
     setForm((curr) => {
@@ -338,6 +432,11 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
         next.district = "";
       } else if (field === "city") {
         next.district = "";
+      } else if (field === "originProvince") {
+        next.originCity = "";
+        next.originDistrict = "";
+      } else if (field === "originCity") {
+        next.originDistrict = "";
       }
       return next;
     });
@@ -345,15 +444,32 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
 
   const handleFileUpload = async (field, file) => {
     if (!file) return;
+    const mime = String(file.type || "").toLowerCase();
+    const validExt = /\.(png|jpe?g|webp|ico)$/i.test(String(file.name || ""));
+    if (!ALLOWED_UPLOAD_MIME_TYPES.has(mime) && !validExt) {
+      toast.error(
+        isId
+          ? "Format file tidak didukung. Gunakan PNG, JPG, JPEG, atau WEBP."
+          : "Unsupported file format. Please use PNG, JPG, JPEG, or WEBP."
+      );
+      return;
+    }
+    if (file.size > MAX_UPLOAD_IMAGE_BYTES) {
+      toast.error(
+        isId ? "Ukuran gambar terlalu besar (maksimal 5MB)." : "Image is too large (max 5MB)."
+      );
+      return;
+    }
     setUploading(field);
     try {
       const url = await uploadAdminStoreProfileImage(file);
       if (url) {
+        setMediaErrors((prev) => ({ ...prev, [field]: false }));
         setForm((curr) => ({ ...curr, [field]: url }));
         toast.success(
           isId
-            ? `${field === "logoUrl" ? "Logo" : "Banner"} berhasil diunggah`
-            : `${field === "logoUrl" ? "Logo" : "Banner"} uploaded successfully`
+            ? `${field === "logoUrl" ? "Logo" : "Banner"} berhasil diunggah ke database`
+            : `${field === "logoUrl" ? "Logo" : "Banner"} uploaded to database`
         );
       }
     } catch (err) {
@@ -376,13 +492,7 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
         {/* Header */}
         <div className="asp2026-modal-header">
           <div className="asp2026-modal-header-left">
-            <div className="asp2026-avatar">
-              {form.logoUrl ? (
-                <img src={form.logoUrl} alt="" className="asp2026-avatar__img" />
-              ) : (
-                getInitials(storeName)
-              )}
-            </div>
+            <StoreAvatarThumb logoUrl={form.logoUrl} name={storeName} />
             <div>
               <h2>{storeName}</h2>
               <p>ID #{storeId} &bull; /@{form.slug}</p>
@@ -423,6 +533,14 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
           >
             <MapPin size={14} />
             {isId ? "Alamat & Wilayah" : "Address & Region"}
+          </button>
+          <button
+            type="button"
+            className={`asp2026-modal-tab ${activeTab === "shipping" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("shipping")}
+          >
+            <Truck size={14} />
+            {isId ? "Asal Pengiriman" : "Shipping Origin"}
           </button>
           <button
             type="button"
@@ -496,8 +614,13 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
               <div className="asp2026-field">
                 <label>{isId ? "Logo Toko" : "Store Logo"}</label>
                 <div className="asp2026-media-box">
-                  {form.logoUrl ? (
-                    <img src={form.logoUrl} alt="Logo" className="asp2026-media-thumb" />
+                  {form.logoUrl && !mediaErrors.logoUrl ? (
+                    <img
+                      src={resolveAssetUrl(form.logoUrl)}
+                      alt="Logo"
+                      className="asp2026-media-thumb"
+                      onError={() => setMediaErrors((prev) => ({ ...prev, logoUrl: true }))}
+                    />
                   ) : (
                     <div className="asp2026-media-thumb" style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <ImageIcon size={22} color="#94a3b8" />
@@ -508,8 +631,11 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
                       type="file"
                       ref={logoFileRef}
                       style={{ display: "none" }}
-                      accept="image/*"
-                      onChange={(e) => handleFileUpload("logoUrl", e.target.files?.[0])}
+                      accept=".png,.jpg,.jpeg,.webp,.ico,image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        handleFileUpload("logoUrl", e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
                     />
                     <button
                       type="button"
@@ -540,8 +666,14 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
               <div className="asp2026-field">
                 <label>{isId ? "Banner Toko" : "Store Banner"}</label>
                 <div className="asp2026-media-box">
-                  {form.bannerUrl ? (
-                    <img src={form.bannerUrl} alt="Banner" className="asp2026-media-thumb" style={{ width: 80 }} />
+                  {form.bannerUrl && !mediaErrors.bannerUrl ? (
+                    <img
+                      src={resolveAssetUrl(form.bannerUrl)}
+                      alt="Banner"
+                      className="asp2026-media-thumb"
+                      style={{ width: 80 }}
+                      onError={() => setMediaErrors((prev) => ({ ...prev, bannerUrl: true }))}
+                    />
                   ) : (
                     <div className="asp2026-media-thumb" style={{ width: 80, display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <ImageIcon size={22} color="#94a3b8" />
@@ -552,8 +684,11 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
                       type="file"
                       ref={bannerFileRef}
                       style={{ display: "none" }}
-                      accept="image/*"
-                      onChange={(e) => handleFileUpload("bannerUrl", e.target.files?.[0])}
+                      accept=".png,.jpg,.jpeg,.webp,.ico,image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        handleFileUpload("bannerUrl", e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
                     />
                     <button
                       type="button"
@@ -718,6 +853,137 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
             </div>
           )}
 
+          {activeTab === "shipping" && (
+            <div className="asp2026-form-grid">
+              <div className="asp2026-field">
+                <label>{isId ? "Mode Pengiriman" : "Shipping Mode"}</label>
+                <select
+                  value={form.shippingEnabled ? "enabled" : "disabled"}
+                  onChange={(e) =>
+                    setForm((curr) => ({ ...curr, shippingEnabled: e.target.value === "enabled" }))
+                  }
+                >
+                  <option value="enabled">{isId ? "Aktif" : "Enabled"}</option>
+                  <option value="disabled">{isId ? "Nonaktif" : "Disabled"}</option>
+                </select>
+              </div>
+
+              <div className="asp2026-field">
+                <label>{isId ? "Koordinat GPS & Kurir Aktif" : "GPS & Active Couriers"}</label>
+                <div style={{ fontSize: 12, color: "var(--asp-text-muted)", display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span>
+                    {form.originLatitude != null && form.originLongitude != null
+                      ? `GPS: ${Number(form.originLatitude).toFixed(4)}, ${Number(form.originLongitude).toFixed(4)}`
+                      : isId
+                        ? "GPS: Belum dikunci oleh Seller"
+                        : "GPS: Not pinned by Seller"}
+                  </span>
+                  {form.enabledCouriers?.length > 0 ? (
+                    <span>
+                      {isId ? "Kurir: " : "Couriers: "}
+                      <strong>{form.enabledCouriers.join(", ")}</strong>
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="asp2026-field">
+                <label>{isId ? "Nama Kontak Penjemputan" : "Pickup Contact Name"}</label>
+                <input
+                  type="text"
+                  value={form.originContactName}
+                  onChange={handleFieldChange("originContactName")}
+                />
+              </div>
+
+              <div className="asp2026-field">
+                <label>{isId ? "Telepon Penjemputan" : "Pickup Phone"}</label>
+                <input
+                  type="text"
+                  value={form.originPhone}
+                  onChange={handleFieldChange("originPhone")}
+                />
+              </div>
+
+              <div className="asp2026-field asp2026-form-col-full">
+                <label>{isId ? "Alamat Asal Pengiriman (Baris 1)" : "Origin Address Line 1"}</label>
+                <input
+                  type="text"
+                  value={form.originAddressLine1}
+                  onChange={handleFieldChange("originAddressLine1")}
+                />
+              </div>
+
+              <div className="asp2026-field asp2026-form-col-full">
+                <label>{isId ? "Detail Alamat Asal (Baris 2)" : "Origin Address Line 2"}</label>
+                <input
+                  type="text"
+                  value={form.originAddressLine2}
+                  onChange={handleFieldChange("originAddressLine2")}
+                  placeholder={isId ? "Opsional..." : "Optional..."}
+                />
+              </div>
+
+              <div className="asp2026-field">
+                <label>{isId ? "Provinsi Asal" : "Origin Province"}</label>
+                <select value={form.originProvince} onChange={handleFieldChange("originProvince")}>
+                  <option value="">{isId ? "-- Pilih Provinsi --" : "-- Select Province --"}</option>
+                  {originProvinces.map((prov) => (
+                    <option key={prov} value={prov}>{prov}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="asp2026-field">
+                <label>{isId ? "Kota / Kabupaten Asal" : "Origin City / Regency"}</label>
+                <select
+                  value={form.originCity}
+                  onChange={handleFieldChange("originCity")}
+                  disabled={!form.originProvince}
+                >
+                  <option value="">{isId ? "-- Pilih Kota --" : "-- Select City --"}</option>
+                  {originCities.map((city) => (
+                    <option key={city} value={city}>{city}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="asp2026-field">
+                <label>{isId ? "Kecamatan Asal" : "Origin District"}</label>
+                <select
+                  value={form.originDistrict}
+                  onChange={handleFieldChange("originDistrict")}
+                  disabled={!form.originCity}
+                >
+                  <option value="">{isId ? "-- Pilih Kecamatan --" : "-- Select District --"}</option>
+                  {originDistricts.map((dist) => (
+                    <option key={dist} value={dist}>{dist}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="asp2026-field">
+                <label>{isId ? "Kode Pos Asal" : "Origin Postal Code"}</label>
+                <input
+                  type="text"
+                  value={form.originPostalCode}
+                  onChange={handleFieldChange("originPostalCode")}
+                  placeholder="90222"
+                />
+              </div>
+
+              <div className="asp2026-field asp2026-form-col-full">
+                <label>{isId ? "Catatan Penjemputan" : "Pickup Notes"}</label>
+                <textarea
+                  rows={2}
+                  value={form.pickupNotes}
+                  onChange={handleFieldChange("pickupNotes")}
+                  placeholder={isId ? "Patokan lokasi jemput kurir..." : "Pickup landmarks or instructions..."}
+                />
+              </div>
+            </div>
+          )}
+
           {activeTab === "readiness" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -799,7 +1065,24 @@ function AdminStoreManageModal({ entry, isOpen, onClose, onSave, isSaving, isId 
 export default function AdminStoreProfilePage() {
   const { t, i18n } = useTranslation(["admin", "common"]);
   const queryClient = useQueryClient();
-  const isId = Boolean(i18n.language?.toLowerCase().startsWith("id"));
+  const [langTick, setLangTick] = useState(0);
+
+  useEffect(() => {
+    const sync = () => setLangTick((prev) => prev + 1);
+    i18n.on("languageChanged", sync);
+    window.addEventListener("adminLanguageChange", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      i18n.off("languageChanged", sync);
+      window.removeEventListener("adminLanguageChange", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [i18n]);
+
+  const isId = useMemo(
+    () => resolveAdminIsIndonesian(i18n.language),
+    [i18n.language, langTick]
+  );
 
   const [searchTerm, setSearchTerm] = useState("");
   const [activeFilter, setActiveFilter] = useState("all");
@@ -810,6 +1093,8 @@ export default function AdminStoreProfilePage() {
   const profilesQuery = useQuery({
     queryKey: STORE_PROFILES_QUERY_KEY,
     queryFn: fetchAdminStoreProfiles,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   const stores = useMemo(() => normalizeStores(profilesQuery.data), [profilesQuery.data]);
@@ -828,9 +1113,12 @@ export default function AdminStoreProfilePage() {
         { id: "admin-store-profile-saved" }
       );
       setManagingStore(null);
-      await queryClient.invalidateQueries({ queryKey: STORE_PROFILES_QUERY_KEY });
-      await queryClient.invalidateQueries({ queryKey: ["storefront"], exact: false });
-      await queryClient.invalidateQueries({ queryKey: ["seller2026"], exact: false });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: STORE_PROFILES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["store-public-identity"], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["storefront"], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["seller2026"], exact: false }),
+      ]);
     },
     onError: (error) => {
       toast.error(
@@ -904,9 +1192,19 @@ export default function AdminStoreProfilePage() {
   const slideTo = Math.min(currentSlide * ITEMS_PER_SLIDE, visibleStores.length);
 
   const handleQuickToggle = (entry) => {
+    if (mutation.isPending) return;
     const storeId = getStoreId(entry);
+    const storeName = getStoreName(entry);
     const currStatus = String(readValue(entry, "status") || "ACTIVE").toUpperCase();
     const nextStatus = currStatus === "ACTIVE" ? "INACTIVE" : "ACTIVE";
+    if (nextStatus === "INACTIVE") {
+      const ok = window.confirm(
+        isId
+          ? `Nonaktifkan toko "${storeName}"? Toko dan produknya tidak akan tampil di etalase publik.`
+          : `Deactivate store "${storeName}"? The store and its products will be hidden from the public storefront.`
+      );
+      if (!ok) return;
+    }
     mutation.mutate({
       storeId,
       payload: { status: nextStatus },
@@ -936,6 +1234,19 @@ export default function AdminStoreProfilePage() {
         district: formValues.district,
         postalCode: formValues.postalCode,
         country: formValues.country,
+        shippingSetup: {
+          shippingEnabled: Boolean(formValues.shippingEnabled),
+          originContactName: formValues.originContactName || null,
+          originPhone: formValues.originPhone || null,
+          originAddressLine1: formValues.originAddressLine1 || null,
+          originAddressLine2: formValues.originAddressLine2 || null,
+          originProvince: formValues.originProvince || null,
+          originCity: formValues.originCity || null,
+          originDistrict: formValues.originDistrict || null,
+          originPostalCode: formValues.originPostalCode || null,
+          originCountry: formValues.originCountry || "Indonesia",
+          pickupNotes: formValues.pickupNotes || null,
+        },
       },
     });
   };
@@ -1115,13 +1426,7 @@ export default function AdminStoreProfilePage() {
                       {/* 1. Store & Brand */}
                       <td>
                         <div className="asp2026-store-cell">
-                          <div className="asp2026-avatar">
-                            {logoUrl ? (
-                              <img src={logoUrl} alt="" className="asp2026-avatar__img" />
-                            ) : (
-                              getInitials(name)
-                            )}
-                          </div>
+                          <StoreAvatarThumb logoUrl={logoUrl} name={name} />
                           <div className="asp2026-store-info">
                             <span className="asp2026-store-name" title={name}>
                               {name}
@@ -1201,6 +1506,7 @@ export default function AdminStoreProfilePage() {
                             <input
                               type="checkbox"
                               checked={isLive}
+                              disabled={mutation.isPending}
                               onChange={() => handleQuickToggle(entry)}
                             />
                             <span className="asp2026-slider" />
@@ -1250,13 +1556,7 @@ export default function AdminStoreProfilePage() {
                 <div key={storeId} className="asp2026-mobile-card">
                   <div className="asp2026-mobile-card-top">
                     <div className="asp2026-store-cell">
-                      <div className="asp2026-avatar">
-                        {logoUrl ? (
-                          <img src={logoUrl} alt="" className="asp2026-avatar__img" />
-                        ) : (
-                          getInitials(name)
-                        )}
-                      </div>
+                      <StoreAvatarThumb logoUrl={logoUrl} name={name} />
                       <div className="asp2026-store-info">
                         <span className="asp2026-store-name">{name}</span>
                         <span className="asp2026-store-slug">/@{slug}</span>
@@ -1290,6 +1590,7 @@ export default function AdminStoreProfilePage() {
                       <input
                         type="checkbox"
                         checked={isLive}
+                        disabled={mutation.isPending}
                         onChange={() => handleQuickToggle(entry)}
                       />
                       <span className="asp2026-slider" />

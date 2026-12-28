@@ -1105,13 +1105,28 @@ function SellerSidebar({
           >
             <div
               className={joinClassNames(
-                "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-bold text-xs text-white shadow-sm",
-                isDark
-                  ? "bg-gradient-to-br from-[#034c85] to-[#022c50] ring-1 ring-white/10"
-                  : "bg-gradient-to-br from-[#034c85] to-[#023359] shadow-[#034c85]/15"
+                "flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg font-bold text-xs text-white shadow-sm",
+                sellerContext?.store?.logoUrl || sellerContext?.store?.imageUrl
+                  ? "bg-white ring-1 ring-slate-200/80 dark:ring-white/15"
+                  : isDark
+                    ? "bg-gradient-to-br from-[#034c85] to-[#022c50] ring-1 ring-white/10"
+                    : "bg-gradient-to-br from-[#034c85] to-[#023359] shadow-[#034c85]/15"
               )}
             >
-              {(sellerContext?.store?.name || "S").trim().charAt(0).toUpperCase()}
+              {sellerContext?.store?.logoUrl || sellerContext?.store?.imageUrl ? (
+                <img
+                  src={resolveAssetUrl(
+                    sellerContext?.store?.logoUrl || sellerContext?.store?.imageUrl
+                  )}
+                  alt={sellerContext?.store?.name || "Store logo"}
+                  className="h-full w-full object-contain p-0.5"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                  }}
+                />
+              ) : (
+                (sellerContext?.store?.name || "S").trim().charAt(0).toUpperCase()
+              )}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">

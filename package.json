@@ -81,7 +81,7 @@
   },
   "dependencies": {
     "multer": "^2.5.0",
-    "mysql2": "^3.23.1",
+    "mysql2": "^3.27.0",
     "sequelize": "^6.37.8"
   }
 }
