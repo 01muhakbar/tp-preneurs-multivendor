@@ -384,14 +384,27 @@ function LegacyStoreMicrositeProductRedirect() {
   return <Navigate to={target} replace />;
 }
 
+function LegacyHelpHomeRedirect() {
+  const location = useLocation();
+  return <Navigate to={`/help-center${location.search || ""}`} replace />;
+}
+
 function LegacyHelpCategoryRedirect() {
   const { slug } = useParams();
-  return <Navigate to={slug ? `/bantuan/kategori/${encodeURIComponent(slug)}` : "/bantuan"} replace />;
+  const location = useLocation();
+  const target = slug
+    ? `/help-center/category/${encodeURIComponent(slug)}${location.search || ""}`
+    : `/help-center${location.search || ""}`;
+  return <Navigate to={target} replace />;
 }
 
 function LegacyHelpArticleRedirect() {
   const { slug } = useParams();
-  return <Navigate to={slug ? `/bantuan/artikel/${encodeURIComponent(slug)}` : "/bantuan"} replace />;
+  const location = useLocation();
+  const target = slug
+    ? `/help-center/article/${encodeURIComponent(slug)}${location.search || ""}`
+    : `/help-center${location.search || ""}`;
+  return <Navigate to={target} replace />;
 }
 
 function ScrollToTopOnRouteChange() {
@@ -437,11 +450,16 @@ export default function App() {
             }
           />
           <Route element={<MaintenanceRouteGuard scope="client" />}>
-            <Route path="/bantuan" element={<StoreHelpCenterPage mode="home" />} />
-            <Route path="/bantuan/kategori/:slug" element={<StoreHelpCenterPage mode="category" />} />
-            <Route path="/bantuan/artikel/:slug" element={<StoreHelpCenterPage mode="article" />} />
-            <Route path="/help" element={<Navigate to="/bantuan" replace />} />
-            <Route path="/pusat-bantuan" element={<Navigate to="/bantuan" replace />} />
+            <Route path="/help-center" element={<StoreHelpCenterPage mode="home" />} />
+            <Route path="/help-center/category/:slug" element={<StoreHelpCenterPage mode="category" />} />
+            <Route path="/help-center/article/:slug" element={<StoreHelpCenterPage mode="article" />} />
+            <Route path="/help-center/kategori/:slug" element={<LegacyHelpCategoryRedirect />} />
+            <Route path="/help-center/artikel/:slug" element={<LegacyHelpArticleRedirect />} />
+            <Route path="/bantuan" element={<LegacyHelpHomeRedirect />} />
+            <Route path="/bantuan/kategori/:slug" element={<LegacyHelpCategoryRedirect />} />
+            <Route path="/bantuan/artikel/:slug" element={<LegacyHelpArticleRedirect />} />
+            <Route path="/pusat-bantuan" element={<LegacyHelpHomeRedirect />} />
+            <Route path="/help" element={<LegacyHelpHomeRedirect />} />
             <Route path="/help/category/:slug" element={<LegacyHelpCategoryRedirect />} />
             <Route path="/help/article/:slug" element={<LegacyHelpArticleRedirect />} />
             <Route

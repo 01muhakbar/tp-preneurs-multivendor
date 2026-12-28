@@ -839,12 +839,8 @@ export const buildAccountOrderInvoiceModel = ({
 
   const verifyUrl = `https://tppreneurs.com/order/${encodeURIComponent(orderNo)}`;
   const verifyDisplayUrl = `tppreneurs.com/order/${orderNo}`;
-  const supportUrl = isIndo
-    ? "https://tppreneurs.com/bantuan"
-    : "https://tppreneurs.com/help";
-  const supportDisplayUrl = isIndo
-    ? "tppreneurs.com/bantuan"
-    : "tppreneurs.com/help";
+  const supportUrl = "https://tppreneurs.com/help-center";
+  const supportDisplayUrl = "tppreneurs.com/help-center";
 
   return {
     isIndo: Boolean(isIndo),

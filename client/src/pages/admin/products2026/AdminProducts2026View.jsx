@@ -177,9 +177,33 @@ function FieldSelect({ label, value, onChange, options, id, name }) {
   );
 }
 
-function KpiCard({ label, value, icon: Icon, tone }) {
+function KpiCard({ label, value, icon: Icon, tone, active = false, onClick }) {
   return (
-    <article className={`ap26-kpi ap26-kpi--${tone}`}>
+    <article
+      className={`ap26-kpi ap26-kpi--${tone} ${active ? "is-active" : ""}`.trim()}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
+      style={
+        onClick
+          ? {
+              cursor: "pointer",
+              outline: active ? "2px solid var(--admin-primary, #034c85)" : undefined,
+              outlineOffset: active ? "2px" : undefined,
+            }
+          : undefined
+      }
+    >
       <div>
         <p>{label}</p>
         <strong>{value}</strong>
@@ -524,10 +548,24 @@ export default function AdminProducts2026View({
   const [revisionNoteDraft, setRevisionNoteDraft] = useState("");
   const [selectedImportFile, setSelectedImportFile] = useState(null);
   const [viewMode, setViewMode] = useState("table");
+  const [searchDraft, setSearchDraft] = useState(() => filters.q || "");
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const allSelected = products.length > 0 && products.every((product) => selectedSet.has(Number(product.id)));
   const anySelected = selectedSet.size > 0;
   const disableMutations = operationState.busy;
+
+  useEffect(() => {
+    setSearchDraft(filters.q || "");
+  }, [filters.q]);
+
+  useEffect(() => {
+    if (searchDraft === (filters.q || "")) return undefined;
+    const timer = window.setTimeout(() => {
+      onFilterChange({ q: searchDraft.trim() });
+    }, 350);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchDraft]);
 
   useEffect(() => {
     if (revisionDialog) setRevisionNoteDraft(revisionDialog.note || "");
@@ -682,22 +720,72 @@ export default function AdminProducts2026View({
       </section>
 
       <section className="ap26-kpis" aria-label="Product summary">
-        <KpiCard label={t("products.Total Products")} value={stats.total} icon={Package} tone="blue" />
-        <KpiCard label={t("products.Published")} value={stats.published} icon={Package} tone="green" />
-        <KpiCard label={t("products.Draft")} value={stats.draft} icon={Pencil} tone="orange" />
-        <KpiCard label={t("products.Review Queue")} value={stats.reviewQueue} icon={ShieldCheck} tone="blue" />
+        <KpiCard
+          label={t("products.Total Products")}
+          value={stats.total}
+          icon={Package}
+          tone="blue"
+          active={filters.published === "all"}
+          onClick={() => onFilterChange({ published: "all" })}
+        />
+        <KpiCard
+          label={t("products.Published")}
+          value={stats.published}
+          icon={Package}
+          tone="green"
+          active={filters.published === "published"}
+          onClick={() => onFilterChange({ published: "published" })}
+        />
+        <KpiCard
+          label={t("products.Draft")}
+          value={stats.draft}
+          icon={Pencil}
+          tone="orange"
+          active={filters.published === "unpublished"}
+          onClick={() => onFilterChange({ published: "unpublished" })}
+        />
+        <KpiCard
+          label={t("products.Review Queue")}
+          value={stats.reviewQueue}
+          icon={ShieldCheck}
+          tone="blue"
+          active={filters.published === "review_queue"}
+          onClick={() => onFilterChange({ published: "review_queue" })}
+        />
       </section>
 
       <section className="ap26-toolbar">
-        <label className="ap26-search" htmlFor="admin-products-search">
+        <label className="ap26-search" htmlFor="admin-products-search" style={{ position: "relative" }}>
           <Search size={20} />
           <input
             id="admin-products-search"
             name="search"
-            value={filters.q}
-            onChange={(event) => onFilterChange({ q: event.target.value })}
+            value={searchDraft}
+            onChange={(event) => setSearchDraft(event.target.value)}
             placeholder={t("products.Search...", "Search products...")}
           />
+          {searchDraft ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchDraft("");
+                onFilterChange({ q: "" });
+              }}
+              aria-label={isId ? "Hapus pencarian" : "Clear search"}
+              style={{
+                background: "none",
+                border: "none",
+                color: "inherit",
+                cursor: "pointer",
+                padding: "2px 4px",
+                display: "inline-flex",
+                alignItems: "center",
+                opacity: 0.7,
+              }}
+            >
+              <X size={15} />
+            </button>
+          ) : null}
         </label>
         <FieldSelect
           label={t("products.Category", "Category")}
@@ -743,7 +831,13 @@ export default function AdminProducts2026View({
               onChange={(value) => onFilterChange({ sort: value })}
               options={getSortOptions(t)}
             />
-            <button type="button" onClick={onResetFilters}>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchDraft("");
+                onResetFilters();
+              }}
+            >
               <X size={16} />
               {t("products.Reset filters")}
             </button>
@@ -932,9 +1026,29 @@ export default function AdminProducts2026View({
                       </td>
                       <td className="ap26-cell-product" data-label={t("products.Product")}>
                         <div className="ap26-product-cell">
-                          <AdminProductThumbnail product={product} />
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            style={{ cursor: "pointer", display: "inline-flex" }}
+                            onClick={() => onViewProduct(product)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" || event.key === " ") onViewProduct(product);
+                            }}
+                          >
+                            <AdminProductThumbnail product={product} />
+                          </div>
                           <div>
-                            <strong>{product.name}</strong>
+                            <strong
+                              role="button"
+                              tabIndex={0}
+                              style={{ cursor: "pointer" }}
+                              onClick={() => onViewProduct(product)}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") onViewProduct(product);
+                              }}
+                            >
+                              {product.name}
+                            </strong>
                             <span>
                               {t("products.SKU")}: {product.sku} · {product.storeName || "Global (Admin)"}
                             </span>

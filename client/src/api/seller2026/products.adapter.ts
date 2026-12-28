@@ -100,12 +100,25 @@ export type Seller2026ProductDetailViewModel = {
 
     status: Seller2026ProductStatus;
     visibility?: string;
+    visibilityStateCode?: string;
+    storefrontVisible?: boolean;
     submissionStatus?: string;
     approvalStatus?: string;
+    revisionNote?: string | null;
     isPublished?: boolean;
     isDraft?: boolean;
     isArchived?: boolean;
     needsAttention?: boolean;
+    weight?: number | null;
+    weightGrams?: number | null;
+    weightUnit?: string;
+    dimensions?: {
+      length?: number | null;
+      width?: number | null;
+      height?: number | null;
+      unit?: string;
+    } | null;
+    notes?: string | null;
     lastSubmittedAt?: string;
     approvedAt?: string;
     rejectedAt?: string;
@@ -519,13 +532,33 @@ export function adaptSeller2026ProductDetail(value: unknown): Seller2026ProductD
   const descriptions = object(product.descriptions);
   const inventory = object(product.inventory);
   const attributes = object(product.attributes);
-  const variants = array(product.variants).map((item, index) => {
+  const variationsObj = object(product.variations);
+  const variationsRaw = object(variationsObj.raw);
+  const rawVariantList = array(product.variants).length
+    ? array(product.variants)
+    : array(variationsObj.variants).length
+      ? array(variationsObj.variants)
+      : array(variationsRaw.variants).length
+        ? array(variationsRaw.variants)
+        : Array.isArray(variationsObj.raw)
+          ? variationsObj.raw
+          : [];
+  const variants = rawVariantList.map((item, index) => {
     const variant = object(item);
+    const selections = array(variant.selections)
+      .map((sel) => {
+        const s = object(sel);
+        return text(s.valueLabel || s.value || s.label);
+      })
+      .filter(Boolean);
+    const computedName =
+      text(variant.combination || variant.name || variant.label) ||
+      (selections.length ? selections.join(" / ") : `Variant ${index + 1}`);
     return {
-      id: idValue(variant.id ?? index, index) as string | number,
-      name: text(variant.name || variant.label, `Variant ${index + 1}`),
+      id: idValue(variant.id ?? variant.combinationKey ?? index, index) as string | number,
+      name: computedName,
       sku: text(variant.sku, "-"),
-      price: number(variant.price ?? variant.salePrice, 0),
+      price: number(variant.salePrice && number(variant.salePrice, 0) > 0 ? variant.salePrice : variant.price, 0),
       stock: number(variant.stock ?? variant.quantity, 0),
       sales: number(variant.sales ?? variant.soldCount, 0),
       status: text(variant.status, "active"),
@@ -623,15 +656,72 @@ export function adaptSeller2026ProductDetail(value: unknown): Seller2026ProductD
       inventoryPolicy: text(inventory.policy ?? product.inventoryPolicy, "track"),
 
       status: normalizeProductStatus(productOperationalStatus(product)),
-      visibility: text(product.visibility, "public"),
+      visibility: (() => {
+        const visObj = object(product.visibility);
+        if (Object.keys(visObj).length > 0) {
+          return text(visObj.stateCode ?? visObj.code ?? visObj.label, "internal_only");
+        }
+        return text(product.visibility, "public");
+      })(),
+      visibilityStateCode: (() => {
+        const visObj = object(product.visibility);
+        return text(
+          product.storefrontVisibilityState ?? visObj.stateCode ?? visObj.code,
+          ""
+        ) || undefined;
+      })(),
+      storefrontVisible: (() => {
+        const visObj = object(product.visibility);
+        if (typeof visObj.storefrontVisible === "boolean") return visObj.storefrontVisible;
+        const code = text(product.storefrontVisibilityState ?? visObj.stateCode).toLowerCase();
+        if (code) return code === "storefront_visible";
+        return Boolean(
+          (product.published ?? product.isPublished ?? visObj.isPublished) &&
+            normalizeProductStatus(productOperationalStatus(product)) === "active"
+        );
+      })(),
       submissionStatus: productSubmissionState(product),
       approvalStatus: text(submission.approvalStatus ?? product.approvalStatus, "pending"),
+      revisionNote: submissionNote || null,
       isPublished: Boolean(
         product.published ?? product.isPublished ?? object(product.visibility).isPublished
       ),
       isDraft: Boolean(product.isDraft ?? (normalizeProductStatus(productOperationalStatus(product)) === 'draft')),
       isArchived: Boolean(product.isArchived ?? (normalizeProductStatus(productOperationalStatus(product)) === 'inactive')),
       needsAttention: Boolean(product.needsAttention ?? false),
+      weight: (() => {
+        const w = attributes.weight ?? product.weight;
+        const parsed = Number(w);
+        return w !== null && typeof w !== "undefined" && w !== "" && Number.isFinite(parsed) && parsed > 0
+          ? parsed
+          : null;
+      })(),
+      weightGrams: (() => {
+        const wg = attributes.weightGrams ?? product.weightGrams;
+        const parsed = Number(wg);
+        return wg !== null && typeof wg !== "undefined" && wg !== "" && Number.isFinite(parsed) && parsed > 0
+          ? parsed
+          : null;
+      })(),
+      weightUnit: text(attributes.weightUnit ?? product.weightUnit, "kg"),
+      dimensions: (() => {
+        const dims = object(attributes.dimensions ?? product.dimensions);
+        const l = Number(dims.length);
+        const w = Number(dims.width);
+        const h = Number(dims.height);
+        const hasAny =
+          (Number.isFinite(l) && l > 0) ||
+          (Number.isFinite(w) && w > 0) ||
+          (Number.isFinite(h) && h > 0);
+        if (!hasAny) return null;
+        return {
+          length: Number.isFinite(l) && l > 0 ? l : null,
+          width: Number.isFinite(w) && w > 0 ? w : null,
+          height: Number.isFinite(h) && h > 0 ? h : null,
+          unit: text(dims.unit, "cm"),
+        };
+      })(),
+      notes: text(descriptions.notes ?? product.notes) || null,
       lastSubmittedAt: text(submission.submittedAt ?? product.lastSubmittedAt, "Recently"),
       approvedAt: text(submission.approvedAt ?? product.approvedAt, ""),
       rejectedAt: text(submission.rejectedAt ?? product.rejectedAt, ""),

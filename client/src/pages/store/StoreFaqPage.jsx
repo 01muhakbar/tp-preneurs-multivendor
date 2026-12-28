@@ -519,7 +519,7 @@ export default function StoreFaqPage() {
             </p>
           </div>
           <Link
-            to={`/bantuan?lang=${lang}`}
+            to={`/help-center?lang=${lang}`}
             className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#034c85] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#02365e]"
           >
             <span>{isId ? "Buka Pusat Bantuan" : "Open Help Center"}</span>
@@ -530,7 +530,7 @@ export default function StoreFaqPage() {
         {/* Compact Policy & Support Footer Strip */}
         <footer className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white px-5 py-4 text-xs dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 font-semibold text-slate-600 dark:text-slate-300">
-            <Link to={`/bantuan?lang=${lang}`} className="font-bold text-[#034c85] hover:text-[#fe6f05] dark:text-sky-400">
+            <Link to={`/help-center?lang=${lang}`} className="font-bold text-[#034c85] hover:text-[#fe6f05] dark:text-sky-400">
               {isId ? "Pusat Bantuan" : "Help Center"}
             </Link>
             <Link to={`/refund-policy?lang=${lang}`} className="hover:text-[#fe6f05]">

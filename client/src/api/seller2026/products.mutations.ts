@@ -26,13 +26,20 @@ export type Seller2026ProductDraftPayload = {
   stock?: number;
   lowStockThreshold?: number | null;
   weight?: number | null;
+  weightUnit?: string | null;
   notes?: string | null;
   productType?: string | null;
   digitalAssetUrl?: string | null;
+  digitalInstructions?: string | null;
+  serviceDeliveryType?: string | null;
+  serviceDuration?: string | null;
+  serviceInstructions?: string | null;
+  serviceContactWhatsapp?: string | null;
+  mediaDetails?: Record<string, { alt?: string; caption?: string }> | null;
   length?: number | null;
   width?: number | null;
   height?: number | null;
-  dimensions?: { length?: number; width?: number; height?: number } | null;
+  dimensions?: { length?: number; width?: number; height?: number; unit?: string } | null;
   seoTitle?: string | null;
   seoDescription?: string | null;
   seoKeywords?: string[];
@@ -92,17 +99,30 @@ const buildSafeProductDraftPayload = (payload: Seller2026ProductDraftPayload) =>
     stock: Math.floor(nonNegativeNumber(payload.stock) ?? 0),
     lowStockThreshold: nonNegativeNumber(payload.lowStockThreshold) ?? null,
     weight: nonNegativeNumber(payload.weight) ?? null,
+    weightUnit: optionalText(payload.weightUnit),
     notes: optionalText(payload.notes),
     productType: optionalText(payload.productType),
     digitalAssetUrl: optionalText(payload.digitalAssetUrl),
+    digitalInstructions: optionalText(payload.digitalInstructions),
+    serviceDeliveryType: optionalText(payload.serviceDeliveryType),
+    serviceDuration: optionalText(payload.serviceDuration),
+    serviceInstructions: optionalText(payload.serviceInstructions),
+    serviceContactWhatsapp: optionalText(payload.serviceContactWhatsapp),
+    mediaDetails:
+      payload.mediaDetails && typeof payload.mediaDetails === "object" && !Array.isArray(payload.mediaDetails)
+        ? payload.mediaDetails
+        : undefined,
     length: nonNegativeNumber(payload.length ?? payload.dimensions?.length) ?? null,
     width: nonNegativeNumber(payload.width ?? payload.dimensions?.width) ?? null,
     height: nonNegativeNumber(payload.height ?? payload.dimensions?.height) ?? null,
-    dimensions: payload.dimensions ? {
-      length: nonNegativeNumber(payload.dimensions.length) ?? 0,
-      width: nonNegativeNumber(payload.dimensions.width) ?? 0,
-      height: nonNegativeNumber(payload.dimensions.height) ?? 0,
-    } : null,
+    dimensions: payload.dimensions
+      ? {
+          length: nonNegativeNumber(payload.dimensions.length) ?? 0,
+          width: nonNegativeNumber(payload.dimensions.width) ?? 0,
+          height: nonNegativeNumber(payload.dimensions.height) ?? 0,
+          unit: optionalText(payload.dimensions.unit) || "cm",
+        }
+      : null,
     tags: textList(payload.tags),
     imageUrls: textList(payload.imageUrls).slice(0, 10),
     hasVariants: Boolean(payload.hasVariants),

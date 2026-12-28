@@ -466,6 +466,8 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   const queryClient = useQueryClient();
   const fileInputRef = useRef(null);
   const localImagesRef = useRef([]);
+  const hydratedEditKeyRef = useRef(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [notice, setNotice] = useState(null);
   const [dragActive, setDragActive] = useState(false);
   const [activeTab, setActiveTab] = useState("basic");
@@ -503,7 +505,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   });
   const [form2026Meta, setForm2026Meta] = useState(createInitialProductForm2026Meta);
   const [wizardStep, setWizardStep] = useState(1);
-  const [maxVisitedWizardStep, setMaxVisitedWizardStep] = useState(1);
+  const [maxVisitedWizardStep, setMaxVisitedWizardStep] = useState(() => (isEdit ? 6 : 1));
   const [createdProduct, setCreatedProduct] = useState(null);
   const submitIntentRef = useRef("publish");
   const activeSectionClass = isDrawerMode
@@ -559,6 +561,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
     queryKey: ["admin-product", activeProductId],
     queryFn: () => fetchAdminProduct(activeProductId),
     enabled: isEdit,
+    refetchOnWindowFocus: false,
   });
 
   const categories = categoriesQuery.data?.data || [];
@@ -639,6 +642,8 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
       if (!image.remote && image.url) URL.revokeObjectURL(image.url);
     });
     setNotice(null);
+    setHasUnsavedChanges(false);
+    hydratedEditKeyRef.current = null;
     setCreatedProduct(null);
     setWizardStep(1);
     setMaxVisitedWizardStep(1);
@@ -670,7 +675,15 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
     });
     setForm2026Meta(createInitialProductForm2026Meta());
   };
-  const closeForm = () => {
+  const closeForm = ({ force = false } = {}) => {
+    if (!force && hasUnsavedChanges && !createdProduct) {
+      const confirmed = window.confirm(
+        isIdLocale
+          ? "Anda memiliki perubahan yang belum disimpan. Yakin ingin keluar dari editor produk?"
+          : "You have unsaved changes. Are you sure you want to leave the product editor?"
+      );
+      if (!confirmed) return;
+    }
     if (typeof onClose === "function") {
       onClose();
       return;
@@ -678,6 +691,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
     navigate("/admin/catalog/products", { replace: true });
   };
   const handleSubmitSuccess = (payload) => {
+    setHasUnsavedChanges(false);
     if (!isEdit && !isDrawerMode) {
       setCreatedProduct(payload?.data || payload?.product || payload || {});
       setWizardStep(6);
@@ -688,7 +702,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
       onSuccess();
       return;
     }
-    closeForm();
+    closeForm({ force: true });
   };
 
   useEffect(() => {
@@ -701,6 +715,9 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
     if (!isEdit) return;
     const product = productQuery.data?.data;
     if (!product) return;
+    const hydrationKey = String(activeProductId || product.id || "");
+    if (hydratedEditKeyRef.current === hydrationKey) return;
+    hydratedEditKeyRef.current = hydrationKey;
 
     const initialName = String(product.name || "");
     const initialSlug = String(product.slug || "");
@@ -834,9 +851,22 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
       mediaDetails: hydratedMediaDetails,
     }));
     setSlugTouched(Boolean(initialSlug));
+    setSkuTouched(Boolean(product.sku));
+    setMaxVisitedWizardStep(6);
+    setHasUnsavedChanges(false);
 
     setLocalImages(hydratedImages);
-  }, [isEdit, productQuery.data]);
+  }, [activeProductId, isEdit, productQuery.data]);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges || createdProduct) return undefined;
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [createdProduct, hasUnsavedChanges]);
 
   useEffect(() => {
     if (!isEdit) return;
@@ -913,6 +943,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
       queryClient.invalidateQueries({ queryKey: ["admin-products"] });
       queryClient.invalidateQueries({ queryKey: ["admin", "products"] });
       queryClient.invalidateQueries({ queryKey: ["seller2026", "products"] });
+      queryClient.invalidateQueries({ queryKey: ["seller2026", "product-detail"] });
       queryClient.invalidateQueries({ queryKey: ["seller", "products"] });
       queryClient.invalidateQueries({ queryKey: ["sellerProducts"] });
       queryClient.invalidateQueries({ queryKey: ["storefront", "products"] });
@@ -941,6 +972,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
         queryKey: ["admin", "products", "detail", String(activeProductId)],
       });
       queryClient.invalidateQueries({ queryKey: ["seller2026", "products"] });
+      queryClient.invalidateQueries({ queryKey: ["seller2026", "product-detail"] });
       queryClient.invalidateQueries({ queryKey: ["seller", "products"] });
       queryClient.invalidateQueries({ queryKey: ["sellerProducts"] });
       queryClient.invalidateQueries({ queryKey: ["storefront", "products"] });
@@ -1047,6 +1079,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
       }
 
       if (nextImages.length > 0) {
+        setHasUnsavedChanges(true);
         setLocalImages((prev) => {
           const merged = [...prev, ...nextImages];
           setForm2026Meta((meta) => ({
@@ -1093,6 +1126,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   };
 
   const removeImage = (imageId) => {
+    setHasUnsavedChanges(true);
     setLocalImages((prev) => {
       const target = prev.find((item) => item.id === imageId);
       if (target && !target.remote && target.url) {
@@ -1113,6 +1147,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   };
 
   const setCoverImage = (imageId) => {
+    setHasUnsavedChanges(true);
     setForm2026Meta((prev) => ({ ...prev, coverImageId: imageId }));
     setLocalImages((prev) => {
       const target = prev.find((item) => item.id === imageId);
@@ -1123,6 +1158,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
 
   const reorderImages = (sourceImageId, targetImageId) => {
     if (!sourceImageId || !targetImageId || sourceImageId === targetImageId) return;
+    setHasUnsavedChanges(true);
     setLocalImages((prev) => {
       const sourceIndex = prev.findIndex((item) => item.id === sourceImageId);
       const targetIndex = prev.findIndex((item) => item.id === targetImageId);
@@ -1166,6 +1202,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   };
 
   const onToggleCategory = (categoryId) => {
+    setHasUnsavedChanges(true);
     setForm((prev) => {
       const nextCategoryIds = prev.categoryIds.includes(categoryId)
         ? prev.categoryIds.filter((entry) => entry !== categoryId)
@@ -1219,6 +1256,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   };
 
   const handleNameChange = (value) => {
+    setHasUnsavedChanges(true);
     setForm((prev) => {
       const nextSku = !skuTouched
         ? generateProductSku({
@@ -1405,6 +1443,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   };
 
   const updateVariantField = (variantId, field, value) => {
+    setHasUnsavedChanges(true);
     setVariants((prev) =>
       prev.map((variant) =>
         variant.id === variantId
@@ -1418,6 +1457,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   };
 
   const removeVariant = (variantId) => {
+    setHasUnsavedChanges(true);
     setVariants((prev) => prev.filter((variant) => variant.id !== variantId));
   };
 
@@ -1695,6 +1735,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   };
 
   const updateFormFields = (patch) => {
+    setHasUnsavedChanges(true);
     if (Object.prototype.hasOwnProperty.call(patch, "slug")) {
       setSlugTouched(true);
       patch.slug = slugify(patch.slug);
@@ -1706,6 +1747,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   };
 
   const updateForm2026Meta = (patch) => {
+    setHasUnsavedChanges(true);
     setForm2026Meta((prev) => {
       const nextMeta = { ...prev, ...patch };
       if (!skuTouched && patch.brand !== undefined && form.name) {
@@ -1743,6 +1785,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   };
 
   const updateSeoFields = (patch) => {
+    setHasUnsavedChanges(true);
     setSeo((prev) => ({ ...prev, ...patch }));
   };
 
@@ -1903,9 +1946,45 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
   const createdProductId = getCreatedAdminProductId(createdProduct);
 
   if (!isDrawerMode && !useLegacyVariantEditor) {
+    const adminFormTopBanner =
+      attributeOwnershipWarnings.length > 0 ? (
+        <div
+          className="apf26-notice"
+          role="alert"
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "10px",
+            borderColor: "rgba(245, 158, 11, 0.5)",
+            background: "rgba(245, 158, 11, 0.12)",
+          }}
+        >
+          <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: "2px", color: "#d97706" }} />
+          <div>
+            <strong>
+              {isIdLocale
+                ? "Beberapa atribut varian mungkin bukan milik toko ini"
+                : "Some variant attributes may not belong to this store"}
+            </strong>
+            <div style={{ marginTop: "4px", fontSize: "12.5px" }}>
+              {attributeOwnershipWarnings.map((warning) => (
+                <div key={`${warning.attributeId || "attribute"}-${warning.code || "warning"}`}>
+                  {warning.message ||
+                    `Attribute mismatch: ${warning.attributeName || warning.attributeId}`}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null;
+
     return (
       <AdminProductForm2026View
         isEdit={isEdit}
+        topBanner={adminFormTopBanner}
+        showQuickSaveInEdit={isEdit}
+        quickSaveLabel={isIdLocale ? "Simpan Perubahan" : "Save Changes"}
+        onQuickSave={saveProductChanges}
         isLoading={isEdit && productQuery.isLoading}
         loadError={
           isEdit && productQuery.isError
@@ -1940,8 +2019,11 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
         isSubmitting={isSubmitting}
         createdProductId={createdProductId}
         fileInputRef={fileInputRef}
-        onClose={closeForm}
-        onRetry={() => productQuery.refetch()}
+        onClose={() => closeForm()}
+        onRetry={() => {
+          hydratedEditKeyRef.current = null;
+          productQuery.refetch();
+        }}
         onStepClick={goToWizardStep}
         onNext={goToNextWizardStep}
         onPrevious={goToPreviousWizardStep}

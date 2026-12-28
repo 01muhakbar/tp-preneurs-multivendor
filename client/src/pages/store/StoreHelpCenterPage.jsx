@@ -239,7 +239,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
     }
     setSearchFocused(false);
     if (mode !== "home") {
-      navigate(`/bantuan?q=${encodeURIComponent(cleaned)}`);
+      navigate(`/help-center?q=${encodeURIComponent(cleaned)}`);
     } else {
       setSearchParams({ q: cleaned });
     }
@@ -250,7 +250,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
     setDebouncedQuery(tag);
     setSearchFocused(false);
     if (mode !== "home") {
-      navigate(`/bantuan?q=${encodeURIComponent(tag)}`);
+      navigate(`/help-center?q=${encodeURIComponent(tag)}`);
     } else {
       setSearchParams({ q: tag });
     }
@@ -378,7 +378,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                     return (
                       <Link
                         key={art.id}
-                        to={`/bantuan/artikel/${art.slug}`}
+                        to={`/help-center/article/${art.slug}`}
                         className={`block rounded-lg px-2.5 py-1.5 text-xs leading-snug transition ${
                           isActiveArticle
                             ? "bg-[#fe6f05] font-bold text-white shadow-xs"
@@ -390,7 +390,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                     );
                   })}
                   <Link
-                    to={`/bantuan/kategori/${cat.slug}`}
+                    to={`/help-center/category/${cat.slug}`}
                     className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-[#034c85] hover:text-[#fe6f05] dark:text-sky-400"
                   >
                     <span>{isId ? "Lihat semua di kategori ini" : "View all in category"}</span>
@@ -420,7 +420,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
               <Menu className="h-4 w-4" />
             </button>
 
-            <Link to="/bantuan" className="flex items-center gap-2.5 sm:gap-3">
+            <Link to="/help-center" className="flex items-center gap-2.5 sm:gap-3">
               {activeLogoSrc ? (
                 <img
                   src={activeLogoSrc}
@@ -576,7 +576,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                     {searchItems.slice(0, 6).map((item) => (
                       <li key={item.id}>
                         <Link
-                          to={`/bantuan/artikel/${item.slug}`}
+                          to={`/help-center/article/${item.slug}`}
                           onClick={() => setSearchFocused(false)}
                           className="flex items-start justify-between gap-3 px-4 py-3 transition hover:bg-slate-50 dark:hover:bg-slate-800/70"
                         >
@@ -635,7 +635,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                   {isId ? "Kategori Bantuan" : "Help Categories"}
                 </span>
                 <Link
-                  to="/bantuan"
+                  to="/help-center"
                   className="text-[11px] font-bold text-[#034c85] hover:text-[#fe6f05] dark:text-sky-400"
                 >
                   {isId ? "Beranda" : "Home"}
@@ -693,7 +693,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                     {searchItems.map((item) => (
                       <Link
                         key={item.id}
-                        to={`/bantuan/artikel/${item.slug}`}
+                        to={`/help-center/article/${item.slug}`}
                         className="group flex items-start justify-between gap-4 py-4 transition"
                       >
                         <div>
@@ -779,7 +779,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                       {featuredArticles.map((art) => (
                         <Link
                           key={art.id}
-                          to={`/bantuan/artikel/${art.slug}`}
+                          to={`/help-center/article/${art.slug}`}
                           className="group flex flex-col justify-between rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 transition hover:border-[#034c85]/40 hover:bg-white hover:shadow-sm dark:border-slate-800 dark:bg-slate-950/50 dark:hover:border-sky-500/40 dark:hover:bg-slate-900"
                         >
                           <div>
@@ -813,7 +813,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                       return (
                         <Link
                           key={cat.id}
-                          to={`/bantuan/kategori/${cat.slug}`}
+                          to={`/help-center/category/${cat.slug}`}
                           className="group flex items-start gap-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition hover:border-[#034c85]/40 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-sky-500/40"
                         >
                           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#034c85]/10 text-[#034c85] transition group-hover:bg-[#fe6f05] group-hover:text-white dark:bg-sky-500/15 dark:text-sky-300">
@@ -846,7 +846,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
               <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900 sm:p-8">
                 {/* Breadcrumb */}
                 <nav className="mb-4 flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                  <Link to="/bantuan" className="hover:text-[#034c85] dark:hover:text-sky-300">
+                  <Link to="/help-center" className="hover:text-[#034c85] dark:hover:text-sky-300">
                     {isId ? "Pusat Bantuan" : "Help Center"}
                   </Link>
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -871,7 +871,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                       {isId ? "Kategori bantuan tidak ditemukan." : "Help category not found."}
                     </p>
                     <Link
-                      to="/bantuan"
+                      to="/help-center"
                       className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#034c85] px-4 py-2 text-xs font-bold text-white"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
@@ -904,7 +904,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                         (categoryQuery.data.articles || []).map((art) => (
                           <Link
                             key={art.id}
-                            to={`/bantuan/artikel/${art.slug}`}
+                            to={`/help-center/article/${art.slug}`}
                             className="group flex items-start justify-between gap-4 py-4 transition"
                           >
                             <div>
@@ -947,7 +947,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                       {isId ? "Artikel bantuan tidak ditemukan." : "Help article not found."}
                     </p>
                     <Link
-                      to="/bantuan"
+                      to="/help-center"
                       className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#034c85] px-4 py-2 text-xs font-bold text-white"
                     >
                       <ArrowLeft className="h-3.5 w-3.5" />
@@ -958,14 +958,14 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                   <>
                     {/* Breadcrumb */}
                     <nav className="mb-4 flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      <Link to="/bantuan" className="hover:text-[#034c85] dark:hover:text-sky-300">
+                      <Link to="/help-center" className="hover:text-[#034c85] dark:hover:text-sky-300">
                         {isId ? "Pusat Bantuan" : "Help Center"}
                       </Link>
                       {activeArticle.category ? (
                         <>
                           <ChevronRight className="h-3.5 w-3.5" />
                           <Link
-                            to={`/bantuan/kategori/${activeArticle.category.slug}`}
+                            to={`/help-center/category/${activeArticle.category.slug}`}
                             className="hover:text-[#034c85] dark:hover:text-sky-300"
                           >
                             {isId ? activeArticle.category.nameId : activeArticle.category.nameEn}
@@ -1170,7 +1170,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                           {relatedArticles.map((rel) => (
                             <li key={rel.id}>
                               <Link
-                                to={`/bantuan/artikel/${rel.slug}`}
+                                to={`/help-center/article/${rel.slug}`}
                                 className="group flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3 text-sm font-semibold text-slate-800 transition hover:border-[#034c85]/30 hover:bg-white hover:text-[#034c85] dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-200 dark:hover:text-sky-300"
                               >
                                 <span className="flex items-center gap-2">

@@ -410,6 +410,7 @@ export default function Seller2026LiveProductsPage() {
   });
 
   const [selected, setSelected] = useState([]);
+  const [searchDraft, setSearchDraft] = useState(() => searchParams.get("q") || "");
   const [view, setView] = useState("list");
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState(null);
@@ -426,6 +427,19 @@ export default function Seller2026LiveProductsPage() {
   useEffect(() => {
     setSelected([]);
   }, [query.page, query.search, query.status, query.category, query.stock, query.productType, query.limit]);
+
+  useEffect(() => {
+    setSearchDraft(query.search);
+  }, [query.search]);
+
+  useEffect(() => {
+    if (searchDraft === query.search) return undefined;
+    const timer = window.setTimeout(() => {
+      updateQuery({ search: searchDraft.trim(), page: 1 });
+    }, 350);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchDraft]);
 
   useEffect(() => {
     if (!activeMenuId && !bulkMenuOpen) return;
@@ -627,21 +641,59 @@ export default function Seller2026LiveProductsPage() {
     setNotice(null);
     try {
       if (deleteTarget.ids) {
+        let deletedCount = 0;
+        let archivedCount = 0;
+        let failedCount = 0;
+        let firstError = "";
         for (const id of deleteTarget.ids) {
-          await productsQuery.deleteProduct(id);
+          try {
+            const res = await productsQuery.deleteProduct(id);
+            if (res?.archived && !res?.deleted) {
+              archivedCount += 1;
+            } else {
+              deletedCount += 1;
+            }
+          } catch (itemErr) {
+            failedCount += 1;
+            if (!firstError) firstError = toErrorMessage(itemErr, "");
+          }
         }
         setSelected([]);
+        const parts = [];
+        if (deletedCount > 0) {
+          parts.push(isId ? `${deletedCount} dihapus` : `${deletedCount} deleted`);
+        }
+        if (archivedCount > 0) {
+          parts.push(isId ? `${archivedCount} diarsipkan` : `${archivedCount} archived`);
+        }
+        if (failedCount > 0) {
+          parts.push(isId ? `${failedCount} gagal` : `${failedCount} failed`);
+        }
         setNotice({
-          type: "success",
-          text: t.deleteBulkSuccess.replace("{count}", String(deleteTarget.ids.length)),
+          type: failedCount > 0 && deletedCount === 0 && archivedCount === 0 ? "error" : failedCount > 0 ? "warning" : "success",
+          text:
+            parts.length > 0
+              ? `${isId ? "Hasil aksi massal:" : "Bulk result:"} ${parts.join(" • ")}${firstError ? ` (${firstError})` : ""}`
+              : t.deleteBulkSuccess.replace("{count}", String(deleteTarget.ids.length)),
         });
       } else if (deleteTarget.id) {
-        await productsQuery.deleteProduct(deleteTarget.id);
+        const res = await productsQuery.deleteProduct(deleteTarget.id);
         setSelected((prev) => prev.filter((id) => id !== deleteTarget.id));
-        setNotice({
-          type: "success",
-          text: t.deleteSuccess,
-        });
+        if (res?.archived && !res?.deleted) {
+          setNotice({
+            type: "info",
+            text:
+              res?.message ||
+              (isId
+                ? `Produk "${deleteTarget.name}" diarsipkan (Nonaktif) karena memiliki riwayat publikasi/pesanan.`
+                : `Product "${deleteTarget.name}" was archived (Inactive) because it has publication or order history.`),
+          });
+        } else {
+          setNotice({
+            type: "success",
+            text: t.deleteSuccess,
+          });
+        }
       }
       setDeleteTarget(null);
     } catch (err) {
@@ -864,13 +916,35 @@ export default function Seller2026LiveProductsPage() {
 
       <section className="seller2026-products__catalog">
         <div className="seller2026-products-toolbar">
-          <label>
+          <label style={{ position: "relative" }}>
             <Search size={17} />
             <input
-              value={query.search}
-              onChange={(event) => updateQuery({ search: event.target.value, page: 1 })}
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
               placeholder={t.searchPlaceholder}
             />
+            {searchDraft ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchDraft("");
+                  updateQuery({ search: "", page: 1 });
+                }}
+                aria-label={isId ? "Hapus pencarian" : "Clear search"}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "inherit",
+                  cursor: "pointer",
+                  padding: "2px 4px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  opacity: 0.75,
+                }}
+              >
+                <X size={15} />
+              </button>
+            ) : null}
           </label>
           <select value={query.category} onChange={(event) => updateQuery({ category: event.target.value, page: 1 })}>
             {data.filters.categories.map((item) => (
@@ -898,7 +972,13 @@ export default function Seller2026LiveProductsPage() {
             <option value="digital">⚡ {t.typeDigital || "Digital"}</option>
             <option value="service">🛠️ {t.typeService || "Layanan"}</option>
           </select>
-          <button type="button" onClick={() => setSearchParams({})}>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchDraft("");
+              setSearchParams({});
+            }}
+          >
             <RefreshCw size={16} />
             {t.reset}
           </button>

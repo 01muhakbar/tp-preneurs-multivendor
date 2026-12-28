@@ -213,6 +213,12 @@ export const normalizeAdminProductDetail2026 = (payload) => {
     maxLength: 48,
   });
   const visibilityCode = asText(raw?.visibility?.stateCode || raw?.storefrontVisibilityState).toUpperCase();
+  const storefrontVisible =
+    typeof raw?.visibility?.storefrontVisible === "boolean"
+      ? raw.visibility.storefrontVisible
+      : visibilityCode
+        ? visibilityCode === "STOREFRONT_VISIBLE"
+        : Boolean(published && String(raw?.status || "").toLowerCase() === "active" && Boolean(storeId));
   const variants = normalizeVariants(raw, images[0]);
   const isVariable = variants.length > 1 || Boolean(raw?.variations?.hasVariants);
   const canonicalProductType = String(
@@ -223,6 +229,16 @@ export const normalizeAdminProductDetail2026 = (payload) => {
   const isPhysical = canonicalProductType === "physical";
   const isDigital = canonicalProductType === "digital" || Boolean(raw?.isDigital);
   const isService = canonicalProductType === "service" || Boolean(raw?.isService);
+  const weightUnit =
+    raw?.weightUnit === "g" || raw?.weightUnit === "kg"
+      ? raw.weightUnit
+      : raw?.seo?.weightUnit === "g"
+        ? "g"
+        : "kg";
+  const weightGrams =
+    raw?.weightGrams != null && Number.isFinite(Number(raw.weightGrams))
+      ? Number(raw.weightGrams)
+      : null;
 
   return {
     raw,
@@ -244,16 +260,24 @@ export const normalizeAdminProductDetail2026 = (payload) => {
     backorder: Boolean(raw?.backorder ?? raw?.allowBackorder ?? raw?.inventory?.backorder),
     published,
     status: asText(raw?.status, published ? "published" : "draft").toLowerCase(),
-    visibility:
-      visibilityCode === "STOREFRONT_VISIBLE" || (published && !visibilityCode) ? "Public" : "Hidden",
+    visibility: storefrontVisible
+      ? "Public"
+      : published
+        ? "Published (Blocked)"
+        : "Hidden",
+    visibilityStateCode: visibilityCode || "",
+    storefrontVisible,
     featured: Boolean(raw?.featured ?? raw?.isFeatured),
     digital: Boolean(raw?.digital ?? raw?.isDigital),
+    brand: asText(raw?.brand || raw?.seo?.brand),
     productType: asText(raw?.productType || raw?.type, isVariable ? "Variable Product" : "Simple Product"),
     canonicalProductType,
     isPhysical,
     isDigital,
     isService,
     weight: raw?.weight ?? null,
+    weightGrams,
+    weightUnit,
     length: raw?.length ?? null,
     width: raw?.width ?? null,
     height: raw?.height ?? null,

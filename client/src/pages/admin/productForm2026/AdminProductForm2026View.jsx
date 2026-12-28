@@ -2129,6 +2129,12 @@ export default function AdminProductForm2026View({
   onRemoveSeoKeyword,
   allowGlobalStoreOption = true,
   storeOwnershipLocked = false,
+  topBanner = null,
+  showSaveDraftInEdit = false,
+  saveDraftDisabled = false,
+  showQuickSaveInEdit = false,
+  quickSaveLabel,
+  onQuickSave,
   saveDraftLabel,
   saveDraftBusyLabel,
   finalCreateLabel,
@@ -2165,6 +2171,7 @@ export default function AdminProductForm2026View({
         onStepClick={onStepClick}
         success={isSuccess}
       />
+      {topBanner}
       {notice ? (
         <div
           className={`apf26-notice ${
@@ -2315,30 +2322,58 @@ export default function AdminProductForm2026View({
               </button>
             ) : null}
             {activeStep < 6 ? (
-              <button
-                type="button"
-                className="apf26-button apf26-button--primary"
-                onClick={onNext}
-                disabled={isSubmitting}
-              >
-                {String(i18n.language || "").toLowerCase().startsWith("id")
-                  ? "Lanjut"
-                  : "Continue"}
-                <ChevronRight size={18} />
-              </button>
+              <>
+                {isEdit && showQuickSaveInEdit && typeof onQuickSave === "function" ? (
+                  <button
+                    type="button"
+                    className="apf26-button apf26-button--outline"
+                    onClick={onQuickSave}
+                    disabled={isSubmitting || saveDraftDisabled}
+                  >
+                    {isSubmitting
+                      ? saveDraftBusyLabel || t("productForm.Saving...")
+                      : quickSaveLabel || t("productForm.Save Changes")}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="apf26-button apf26-button--primary"
+                  onClick={onNext}
+                  disabled={isSubmitting}
+                >
+                  {String(i18n.language || "").toLowerCase().startsWith("id")
+                    ? "Lanjut"
+                    : "Continue"}
+                  <ChevronRight size={18} />
+                </button>
+              </>
             ) : isEdit ? (
-              <button
-                type="button"
-                className="apf26-button apf26-button--accent"
-                onClick={onPublish}
-                disabled={isSubmitting || finalActionDisabled}
-                title={finalActionDisabled ? finalActionDisabledReason : undefined}
-              >
-                {isSubmitting
-                  ? finalEditBusyLabel || t("productForm.Saving Changes...")
-                  : finalEditLabel || t("productForm.Save Changes")}
-                <Send size={18} />
-              </button>
+              <>
+                {showSaveDraftInEdit && typeof onSaveDraft === "function" ? (
+                  <button
+                    type="button"
+                    className="apf26-button apf26-button--outline"
+                    onClick={onSaveDraft}
+                    disabled={isSubmitting || saveDraftDisabled}
+                  >
+                    {isSubmitting
+                      ? saveDraftBusyLabel || t("productForm.Saving...")
+                      : saveDraftLabel || t("productForm.Save Draft")}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="apf26-button apf26-button--accent"
+                  onClick={onPublish}
+                  disabled={isSubmitting || finalActionDisabled}
+                  title={finalActionDisabled ? finalActionDisabledReason : undefined}
+                >
+                  {isSubmitting
+                    ? finalEditBusyLabel || t("productForm.Saving Changes...")
+                    : finalEditLabel || t("productForm.Save Changes")}
+                  <Send size={18} />
+                </button>
+              </>
             ) : (
               <>
                 <button

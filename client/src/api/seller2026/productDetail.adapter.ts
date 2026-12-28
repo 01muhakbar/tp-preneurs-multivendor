@@ -22,7 +22,11 @@ export function adaptSeller2026ProductDetailPresentation(
     product.stock <= 0 ? "Out of Stock" :
     product.stock <= Math.max(product.lowStockThreshold || 10, 10) ? "Low Stock" :
     "In Stock";
-  const visibility = product.isPublished ? "Visible in Storefront" : "Hidden";
+  const visibility = product.storefrontVisible
+    ? "Visible in Storefront"
+    : product.isPublished
+      ? "Published (Storefront Blocked)"
+      : "Hidden";
   const review =
     product.submissionStatus === "submitted" || product.submissionStatus === "review_queue"
       ? "Pending Review"

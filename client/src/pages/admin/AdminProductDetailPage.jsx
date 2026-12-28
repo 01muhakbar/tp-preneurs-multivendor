@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import toast from "react-hot-toast";
 import {
+  approveAdminProductReview,
   deleteAdminProduct,
   duplicateAdminProduct,
   fetchAdminProduct,
@@ -26,8 +28,12 @@ export default function AdminProductDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { i18n } = useTranslation("admin");
+  const isId = String(i18n.language || "").toLowerCase().startsWith("id");
   const { user } = useAuth() || {};
   const detailKey = useMemo(() => ["admin", "products", "detail", String(id || "")], [id]);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [revisionDialogOpen, setRevisionDialogOpen] = useState(false);
 
   const permissions = useMemo(
     () => ({
@@ -53,10 +59,13 @@ export default function AdminProductDetailPage() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["admin", "products"] }),
       queryClient.invalidateQueries({ queryKey: ["admin-products"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin-product", String(id || "")] }),
       queryClient.invalidateQueries({ queryKey: ["seller2026", "products"] }),
+      queryClient.invalidateQueries({ queryKey: ["seller2026", "product-detail"] }),
       queryClient.invalidateQueries({ queryKey: ["seller", "products"] }),
       queryClient.invalidateQueries({ queryKey: ["sellerProducts"] }),
       queryClient.invalidateQueries({ queryKey: ["storefront", "products"] }),
+      queryClient.invalidateQueries({ queryKey: ["storefront", "product"] }),
       queryClient.invalidateQueries({ queryKey: ["public-products"] }),
       queryClient.invalidateQueries({ queryKey: ["products"] }),
       queryClient.invalidateQueries({ queryKey: detailKey }),
@@ -67,49 +76,113 @@ export default function AdminProductDetailPage() {
     mutationFn: ({ productId, published }) =>
       toggleAdminProductPublish(productId, published),
     onSuccess: async (_payload, variables) => {
-      toast.success(variables.published ? "Product published." : "Product unpublished.");
+      toast.success(
+        variables.published
+          ? isId
+            ? "Produk berhasil ditayangkan."
+            : "Product published."
+          : isId
+            ? "Produk disembunyikan dari etalase."
+            : "Product unpublished."
+      );
       await invalidateProductQueries();
     },
     onError: (error) =>
-      toast.error(errorMessage(error, "Failed to update the publication status.")),
+      toast.error(
+        errorMessage(
+          error,
+          isId ? "Gagal memperbarui status publikasi." : "Failed to update the publication status."
+        )
+      ),
+  });
+
+  const approveMutation = useMutation({
+    mutationFn: approveAdminProductReview,
+    onSuccess: async () => {
+      toast.success(
+        isId
+          ? "Pengajuan produk disetujui. Produk kini aktif dan siap ditayangkan."
+          : "Product review approved. Product is active and ready to publish."
+      );
+      await invalidateProductQueries();
+    },
+    onError: (error) =>
+      toast.error(
+        errorMessage(
+          error,
+          isId ? "Gagal menyetujui pengajuan produk." : "Failed to approve product review."
+        )
+      ),
   });
 
   const duplicateMutation = useMutation({
     mutationFn: duplicateAdminProduct,
     onSuccess: async (payload) => {
       const duplicatedId = getDuplicatedProductId(payload);
-      toast.success("Product duplicated as a new draft.");
+      toast.success(
+        isId ? "Produk berhasil diduplikasi sebagai draf baru." : "Product duplicated as a new draft."
+      );
       await invalidateProductQueries();
       if (duplicatedId) {
         navigate(`${productListPath}/${encodeURIComponent(String(duplicatedId))}`);
       }
     },
-    onError: (error) => toast.error(errorMessage(error, "Failed to duplicate product.")),
+    onError: (error) =>
+      toast.error(
+        errorMessage(error, isId ? "Gagal menduplikasi produk." : "Failed to duplicate product.")
+      ),
   });
 
   const revisionMutation = useMutation({
     mutationFn: ({ productId, note }) => requestAdminProductRevision(productId, note),
     onSuccess: async () => {
-      toast.success("Revision request sent to the seller.");
+      setRevisionDialogOpen(false);
+      toast.success(
+        isId ? "Permintaan revisi telah dikirim ke Seller." : "Revision request sent to the seller."
+      );
       await invalidateProductQueries();
     },
     onError: (error) =>
-      toast.error(errorMessage(error, "Failed to request a product revision.")),
+      toast.error(
+        errorMessage(
+          error,
+          isId ? "Gagal mengirim permintaan revisi." : "Failed to request a product revision."
+        )
+      ),
   });
 
   const deleteMutation = useMutation({
     mutationFn: deleteAdminProduct,
-    onSuccess: async () => {
-      toast.success("Product deleted.");
+    onSuccess: async (payload) => {
+      setDeleteDialogOpen(false);
       await invalidateProductQueries();
+      if (payload?.archived) {
+        toast.success(
+          payload?.message ||
+            (isId
+              ? "Produk diarsipkan (disembunyikan) karena sudah memiliki riwayat transaksi/ulasan."
+              : "Product was archived (hidden) because it has order or review history.")
+        );
+        return;
+      }
+      toast.success(isId ? "Produk berhasil dihapus." : "Product deleted.");
       navigate(productListPath, { replace: true });
     },
-    onError: (error) => toast.error(errorMessage(error, "Failed to delete product.")),
+    onError: (error) => {
+      setDeleteDialogOpen(false);
+      toast.error(
+        errorMessage(error, isId ? "Gagal menghapus produk." : "Failed to delete product.")
+      );
+    },
   });
 
   const requireUpdate = (callback) => {
     if (!permissions.canUpdate) {
-      toast.error("You do not have permission to update products.");
+      toast.error(
+        isId
+          ? "Anda tidak memiliki izin untuk memperbarui produk."
+          : "You do not have permission to update products."
+      );
       return;
     }
     callback();
@@ -117,7 +190,11 @@ export default function AdminProductDetailPage() {
 
   const requireDelete = (callback) => {
     if (!permissions.canDelete) {
-      toast.error("You do not have permission to delete products.");
+      toast.error(
+        isId
+          ? "Anda tidak memiliki izin untuk menghapus produk."
+          : "You do not have permission to delete products."
+      );
       return;
     }
     callback();
@@ -128,18 +205,31 @@ export default function AdminProductDetailPage() {
   const operation = {
     busy:
       publishMutation.isPending ||
+      approveMutation.isPending ||
       duplicateMutation.isPending ||
       revisionMutation.isPending ||
       deleteMutation.isPending,
     label: publishMutation.isPending
-      ? "Updating publication status…"
-      : duplicateMutation.isPending
-        ? "Duplicating product…"
-        : revisionMutation.isPending
-          ? "Sending revision request…"
-          : deleteMutation.isPending
-            ? "Deleting product…"
-            : "",
+      ? isId
+        ? "Memperbarui status publikasi…"
+        : "Updating publication status…"
+      : approveMutation.isPending
+        ? isId
+          ? "Menyetujui produk…"
+          : "Approving product…"
+        : duplicateMutation.isPending
+          ? isId
+            ? "Menduplikasi produk…"
+            : "Duplicating product…"
+          : revisionMutation.isPending
+            ? isId
+              ? "Mengirim permintaan revisi…"
+              : "Sending revision request…"
+            : deleteMutation.isPending
+              ? isId
+                ? "Menghapus produk…"
+                : "Deleting product…"
+              : "",
   };
 
   const actions = {
@@ -149,8 +239,12 @@ export default function AdminProductDetailPage() {
     onManageVariants: () => requireUpdate(() => navigate(`${editPath}#variants`)),
     onManageInventory: () => requireUpdate(() => navigate(`${editPath}#pricing-stock`)),
     onViewStore: () => {
-      if (!product?.slug) {
-        toast.error("This product does not have a storefront slug yet.");
+      if (!product?.slug || !product?.storefrontVisible) {
+        toast.error(
+          isId
+            ? "Produk ini belum tayang di etalase publik (pastikan status Aktif, Dipublikasi, dan terhubung ke toko aktif)."
+            : "This product is not currently visible on the public storefront."
+        );
         return;
       }
       window.open(`/product/${encodeURIComponent(product.slug)}`, "_blank", "noopener,noreferrer");
@@ -159,32 +253,44 @@ export default function AdminProductDetailPage() {
       requireUpdate(() =>
         publishMutation.mutate({ productId: product.id, published: !product.published })
       ),
+    onApprove: () =>
+      requireUpdate(() => {
+        if (product.submissionStatus !== "submitted") {
+          toast.error(
+            isId
+              ? "Hanya produk Seller berstatus Menunggu Review yang dapat disetujui."
+              : "Only submitted seller products can be approved."
+          );
+          return;
+        }
+        approveMutation.mutate(product.id);
+      }),
     onDuplicate: () => requireUpdate(() => duplicateMutation.mutate(product.id)),
     onRequestRevision: () =>
       requireUpdate(() => {
         if (product.submissionStatus !== "submitted") {
-          toast.error("Only submitted seller products can be moved into revision.");
+          toast.error(
+            isId
+              ? "Hanya produk Seller berstatus Menunggu Review yang dapat diminta revisi."
+              : "Only submitted seller products can be moved into revision."
+          );
           return;
         }
-        const note = window.prompt(
-          "Describe the changes the seller needs to make:",
-          product.revisionNote || ""
-        );
-        if (note === null) return;
-        const normalizedNote = note.trim();
+        setRevisionDialogOpen(true);
+      }),
+    onConfirmRevision: (noteText) =>
+      requireUpdate(() => {
+        const normalizedNote = String(noteText || "").trim();
         if (!normalizedNote) {
-          toast.error("A revision note is required.");
+          toast.error(
+            isId ? "Catatan revisi wajib diisi." : "A revision note is required."
+          );
           return;
         }
         revisionMutation.mutate({ productId: product.id, note: normalizedNote });
       }),
-    onDelete: () =>
-      requireDelete(() => {
-        const confirmed = window.confirm(
-          `Delete “${product.name}”? This action cannot be undone.`
-        );
-        if (confirmed) deleteMutation.mutate(product.id);
-      }),
+    onDelete: () => requireDelete(() => setDeleteDialogOpen(true)),
+    onConfirmDelete: () => requireDelete(() => deleteMutation.mutate(product.id)),
   };
 
   return (
@@ -193,12 +299,19 @@ export default function AdminProductDetailPage() {
       loading={detailQuery.isLoading}
       error={
         detailQuery.isError
-          ? errorMessage(detailQuery.error, "Failed to load product details.")
+          ? errorMessage(
+              detailQuery.error,
+              isId ? "Gagal memuat detail produk." : "Failed to load product details."
+            )
           : ""
       }
       permissions={permissions}
       operation={operation}
       actions={actions}
+      deleteDialogOpen={deleteDialogOpen}
+      onCloseDeleteDialog={() => setDeleteDialogOpen(false)}
+      revisionDialogOpen={revisionDialogOpen}
+      onCloseRevisionDialog={() => setRevisionDialogOpen(false)}
     />
   );
 }

@@ -893,6 +893,8 @@ const SELLER_AUTHORING_EDITABLE_FIELDS = [
   "serviceInstructions",
   "serviceContactWhatsapp",
   "weight",
+  "weightUnit",
+  "mediaDetails",
   "notes",
   "additionalNotes",
   "length",
@@ -3556,14 +3558,51 @@ router.patch(
         seo:
           typeof payload.seo !== "undefined"
             ? (() => {
+                const rawExistingSeo = normalizeJsonValue(getAttr(product, "seo"));
+                const existingSeoObj =
+                  rawExistingSeo && typeof rawExistingSeo === "object" && !Array.isArray(rawExistingSeo)
+                    ? (rawExistingSeo as Record<string, unknown>)
+                    : {};
                 const incomingSeo =
                   payload.seo && typeof payload.seo === "object" && !Array.isArray(payload.seo)
                     ? (payload.seo as Record<string, unknown>)
                     : {};
                 const existingMetadata = getProductTypeMetadata({
-                  seo: getAttr(product, "seo"),
+                  seo: rawExistingSeo,
                 });
-                return mergeProductTypeMetadataIntoSeo(payload.seo, {
+                const mergedBase: Record<string, unknown> = {
+                  ...incomingSeo,
+                };
+                for (const key of [
+                  "brand",
+                  "lowStockThreshold",
+                  "weightDisplay",
+                  "weightUnit",
+                  "dimensionsDisplay",
+                  "mediaDetails",
+                ]) {
+                  const bodyProvided =
+                    key === "weightDisplay"
+                      ? typeof req.body?.weight !== "undefined" ||
+                        String(req.body?.productType || "").toLowerCase() === "digital" ||
+                        String(req.body?.productType || "").toLowerCase() === "service"
+                      : key === "dimensionsDisplay"
+                        ? typeof req.body?.dimensions !== "undefined" ||
+                          typeof req.body?.length !== "undefined" ||
+                          typeof req.body?.width !== "undefined" ||
+                          typeof req.body?.height !== "undefined" ||
+                          String(req.body?.productType || "").toLowerCase() === "digital" ||
+                          String(req.body?.productType || "").toLowerCase() === "service"
+                        : typeof req.body?.[key] !== "undefined";
+                  if (
+                    !bodyProvided &&
+                    !Object.prototype.hasOwnProperty.call(mergedBase, key) &&
+                    Object.prototype.hasOwnProperty.call(existingSeoObj, key)
+                  ) {
+                    mergedBase[key] = existingSeoObj[key];
+                  }
+                }
+                return mergeProductTypeMetadataIntoSeo(mergedBase, {
                   productType: Object.prototype.hasOwnProperty.call(incomingSeo, "productType")
                     ? incomingSeo.productType
                     : existingMetadata.productType,

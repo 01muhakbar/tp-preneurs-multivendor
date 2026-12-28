@@ -303,6 +303,8 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   const { productId } = useParams();
   const fileInputRef = useRef(null);
   const localImagesRef = useRef([]);
+  const hydratedEditKeyRef = useRef(null);
+  const [hasUnsavedEditChanges, setHasUnsavedEditChanges] = useState(false);
   const {
     sellerContext,
     workspaceStoreId: storeId,
@@ -343,6 +345,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
     queryFn: () => getSellerProductDetail(storeId, productId),
     enabled: queryEnabled && isEdit && can("CATALOG_PRODUCT_READ"),
     retry: false,
+    refetchOnWindowFocus: false,
   });
   const attributesQuery = useQuery({
     queryKey: ["seller2026", "product-editor", "attributes", storeId],
@@ -379,9 +382,11 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       : 1
   );
   const [maxVisitedWizardStep, setMaxVisitedWizardStep] = useState(() =>
-    mode === "create" && initialDraft?.maxVisitedWizardStep
-      ? Math.min(6, Math.max(1, Number(initialDraft.maxVisitedWizardStep) || 1))
-      : 1
+    mode === "edit"
+      ? 6
+      : mode === "create" && initialDraft?.maxVisitedWizardStep
+        ? Math.min(6, Math.max(1, Number(initialDraft.maxVisitedWizardStep) || 1))
+        : 1
   );
   const [createdProduct, setCreatedProduct] = useState(null);
   const [tagInput, setTagInput] = useState("");
@@ -641,6 +646,9 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
 
   useEffect(() => {
     if (!isEdit || !detailQuery.data) return;
+    const hydrationKey = `${storeId || ""}:${productId || ""}`;
+    if (hydratedEditKeyRef.current === hydrationKey) return;
+    hydratedEditKeyRef.current = hydrationKey;
     const product = detailQuery.data;
     const assignedCategories = Array.isArray(product.category?.assigned)
       ? product.category.assigned
@@ -764,7 +772,20 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
     }));
     setLocalImages(hydratedImages);
     setSlugTouched(Boolean(product.slug));
+    setSkuTouched(Boolean(product.sku));
+    setMaxVisitedWizardStep(6);
+    setHasUnsavedEditChanges(false);
   }, [detailQuery.data, isEdit, productId, storeId]);
+
+  useEffect(() => {
+    if (!isEdit || !hasUnsavedEditChanges) return undefined;
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedEditChanges, isEdit]);
 
   useEffect(() => {
     localImagesRef.current = localImages;
@@ -883,13 +904,21 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   const isSubmitting = saveMutation.isPending || submitMutation.isPending;
   const persistedId = productId || form.id;
 
+  const markEditDirty = () => {
+    if (isEdit && hydratedEditKeyRef.current) {
+      setHasUnsavedEditChanges(true);
+    }
+  };
+
   const updateFormFields = (patch) => {
     if (Object.prototype.hasOwnProperty.call(patch, "slug")) setSlugTouched(true);
     if (Object.prototype.hasOwnProperty.call(patch, "sku")) setSkuTouched(true);
+    markEditDirty();
     setForm((prev) => ({ ...prev, ...patch, storeId: String(storeId || prev.storeId || "") }));
   };
 
   const handleNameChange = (value) => {
+    markEditDirty();
     setForm((prev) => {
       const nextSku = !skuTouched
         ? generateProductSku({
@@ -910,6 +939,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   };
 
   const updateForm2026Meta = (patch) => {
+    markEditDirty();
     setForm2026Meta((prev) => {
       const nextMeta = { ...prev, ...patch };
       if (!skuTouched && patch.brand !== undefined && form.name) {
@@ -947,6 +977,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   };
 
   const updateSeoFields = (patch) => {
+    markEditDirty();
     setSeo((prev) => ({ ...prev, ...patch }));
   };
 
@@ -1063,6 +1094,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   };
 
   const removeImage = (imageId) => {
+    markEditDirty();
     setLocalImages((prev) => {
       const target = prev.find((item) => item.id === imageId);
       if (target && !target.remote && target.url) URL.revokeObjectURL(target.url);
@@ -1081,6 +1113,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   };
 
   const setCoverImage = (imageId) => {
+    markEditDirty();
     setForm2026Meta((prev) => ({ ...prev, coverImageId: imageId }));
     setLocalImages((prev) => {
       const target = prev.find((item) => item.id === imageId);
@@ -1091,6 +1124,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
 
   const reorderImages = (sourceImageId, targetImageId) => {
     if (!sourceImageId || !targetImageId || sourceImageId === targetImageId) return;
+    markEditDirty();
     setLocalImages((prev) => {
       const sourceIndex = prev.findIndex((item) => item.id === sourceImageId);
       const targetIndex = prev.findIndex((item) => item.id === targetImageId);
@@ -1103,6 +1137,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   };
 
   const updateMediaDetail = (imageId, patch) => {
+    markEditDirty();
     setForm2026Meta((prev) => ({
       ...prev,
       mediaDetails: {
@@ -1130,6 +1165,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   };
 
   const onToggleCategory = (categoryId) => {
+    markEditDirty();
     setForm((prev) => {
       const nextCategoryIds = prev.categoryIds.includes(categoryId)
         ? prev.categoryIds.filter((entry) => entry !== categoryId)
@@ -1277,10 +1313,12 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
   };
 
   const updateVariantField = (variantId, field, value) => {
+    markEditDirty();
     setVariants((prev) => prev.map((variant) => (variant.id === variantId ? { ...variant, [field]: value } : variant)));
   };
 
   const removeVariant = (variantId) => {
+    markEditDirty();
     setVariants((prev) => prev.filter((variant) => variant.id !== variantId));
   };
 
@@ -1294,12 +1332,34 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       setVariantImageUploadingId(variantId);
       const optimized = await compressProductImageFile(file);
       const url = await uploadSellerProductImage(optimized);
+      markEditDirty();
       updateVariantField(variantId, "image", url);
     } catch (error) {
       setNotice({ type: "error", message: error?.response?.data?.message || "Failed to upload variant image." });
     } finally {
       setVariantImageUploadingId(null);
     }
+  };
+
+  const handleRemoveVariantImage = (variantId) => {
+    markEditDirty();
+    updateVariantField(variantId, "image", null);
+  };
+
+  const handleSyncStockFromVariants = () => {
+    if (!variants.length) return;
+    const totalVariantStock = variants.reduce(
+      (sum, variant) => sum + Math.max(0, Math.floor(Number(variant.quantity ?? variant.stock ?? 0) || 0)),
+      0
+    );
+    markEditDirty();
+    setForm((prev) => ({ ...prev, stock: String(totalVariantStock) }));
+    setNotice({
+      type: "success",
+      message: isIdLocale
+        ? `Stok utama disinkronkan menjadi ${totalVariantStock} dari ${variants.length} varian.`
+        : `Main stock synced to ${totalVariantStock} from ${variants.length} variant(s).`,
+    });
   };
 
   const isIdLocale = String(i18n.language || "").toLowerCase().startsWith("id");
@@ -1515,20 +1575,34 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
     };
   };
 
-  const saveDraftProduct = async ({ silent = false, successMessage = "Product draft saved." } = {}) => {
+  const saveDraftProduct = async ({ silent = false, successMessage } = {}) => {
     if (![1, 3, 4, 5].every(validateWizardStep)) return null;
     try {
       const payload = await buildPayload();
       const saved = await saveMutation.mutateAsync({ payload, id: persistedId });
       const savedId = saved?.id || saved?.product?.id || saved?.data?.id;
-      if (!silent) setNotice({ type: "success", message: successMessage });
+      setHasUnsavedEditChanges(false);
+      if (!silent) {
+        setNotice({
+          type: "success",
+          message:
+            successMessage ||
+            (isIdLocale ? "Draf produk berhasil disimpan." : "Product draft saved."),
+        });
+      }
       if (!isEdit && savedId) {
         clearStoredProductDraft(draftStorageKey);
         navigate(workspaceRoutes.productEdit(savedId), { replace: true });
       }
       return savedId || persistedId;
     } catch (error) {
-      setNotice({ type: "error", message: error?.response?.data?.message || error?.message || "Unable to save product." });
+      setNotice({
+        type: "error",
+        message:
+          error?.response?.data?.message ||
+          error?.message ||
+          (isIdLocale ? "Gagal menyimpan produk." : "Unable to save product."),
+      });
       return null;
     }
   };
@@ -1540,12 +1614,24 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       if (!id) return;
       const result = await submitMutation.mutateAsync(id);
       clearStoredProductDraft(draftStorageKey);
+      setHasUnsavedEditChanges(false);
       setCreatedProduct(result || { id });
       setWizardStep(6);
       setMaxVisitedWizardStep(6);
-      setNotice({ type: "success", message: "Product submitted for admin review." });
+      setNotice({
+        type: "success",
+        message: isIdLocale
+          ? "Produk berhasil diajukan untuk tinjauan Admin."
+          : "Product submitted for admin review.",
+      });
     } catch (error) {
-      setNotice({ type: "error", message: error?.response?.data?.message || error?.message || "Unable to submit product." });
+      setNotice({
+        type: "error",
+        message:
+          error?.response?.data?.message ||
+          error?.message ||
+          (isIdLocale ? "Gagal mengajukan tinjauan produk." : "Unable to submit product."),
+      });
     }
   };
 
@@ -1634,10 +1720,101 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
     );
   }
 
+  const revisionNoteText = String(
+    detailQuery.data?.submission?.reviewNote ||
+      detailQuery.data?.submission?.revisionNote ||
+      detailQuery.data?.submission?.revisionReason ||
+      detailQuery.data?.sellerRevisionNote ||
+      ""
+  ).trim();
+
+  const editorTopBanner = isEdit && isSubmittedDraft ? (
+    <div
+      className="apf26-notice is-info"
+      role="status"
+      style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}
+    >
+      <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: "2px" }} />
+      <div>
+        <strong>
+          {isIdLocale
+            ? "Produk Sedang Menunggu Tinjauan Admin (Terkunci Sementara)"
+            : "Product Pending Admin Review (Temporarily Locked)"}
+        </strong>
+        <p style={{ margin: "4px 0 0", opacity: 0.9 }}>
+          {isIdLocale
+            ? "Perubahan tidak dapat disimpan selama produk berada dalam antrean tinjauan Admin. Anda dapat mengedit kembali setelah Admin menyetujui atau meminta revisi."
+            : "Changes cannot be saved while this draft is in the Admin review queue. You can edit again once Admin approves it or requests a revision."}
+        </p>
+      </div>
+    </div>
+  ) : isEdit && productSubmissionStatus === "needs_revision" ? (
+    <div
+      className="apf26-notice"
+      role="alert"
+      style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: "10px",
+        borderColor: "rgba(245, 158, 11, 0.5)",
+        background: "rgba(245, 158, 11, 0.12)",
+      }}
+    >
+      <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: "2px", color: "#f59e0b" }} />
+      <div>
+        <strong style={{ color: "#fbbf24" }}>
+          {isIdLocale ? "Catatan Revisi dari Admin" : "Admin Revision Note"}
+        </strong>
+        <p style={{ margin: "4px 0 0", whiteSpace: "pre-line" }}>
+          {revisionNoteText ||
+            (isIdLocale
+              ? "Admin meminta perbaikan pada produk ini. Silakan perbarui data lalu ajukan ulang tinjauan."
+              : "Admin requested revisions for this product. Please update the details and resubmit for review.")}
+        </p>
+      </div>
+    </div>
+  ) : null;
+
+  const handleCloseEditor = () => {
+    if (isEdit && hasUnsavedEditChanges) {
+      const confirmed = window.confirm(
+        isIdLocale
+          ? "Anda memiliki perubahan yang belum disimpan. Yakin ingin keluar dari halaman edit?"
+          : "You have unsaved changes. Are you sure you want to leave the editor?"
+      );
+      if (!confirmed) return;
+    }
+    navigate(workspaceRoutes.catalog());
+  };
+
   return (
     <AdminProductForm2026View
       workflow="seller"
       isEdit={isEdit}
+      topBanner={editorTopBanner}
+      showSaveDraftInEdit={isEdit && isDraftProduct && !isSubmittedDraft}
+      saveDraftDisabled={isSubmittedDraft}
+      showQuickSaveInEdit={isEdit && !isSubmittedDraft}
+      quickSaveLabel={
+        usesUpdateFlow
+          ? isIdLocale
+            ? "Simpan Perubahan"
+            : "Save Changes"
+          : isIdLocale
+            ? "Simpan Draf"
+            : "Save Draft"
+      }
+      onQuickSave={() =>
+        saveDraftProduct({
+          successMessage: usesUpdateFlow
+            ? isIdLocale
+              ? "Perubahan produk berhasil disimpan."
+              : t("productForm.Product changes saved.")
+            : isIdLocale
+              ? "Draf produk berhasil disimpan."
+              : "Product draft saved.",
+        })
+      }
       activeStep={wizardStep}
       maxVisitedStep={maxVisitedWizardStep}
       form={form}
@@ -1682,8 +1859,9 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       successPrimaryLabel={t("productForm.View Product")}
       successSecondaryLabel={t("productForm.Add Another Product")}
       successBackLabel={t("productForm.Back to Products")}
-      onClose={() => navigate(workspaceRoutes.catalog())}
+      onClose={handleCloseEditor}
       onRetry={() => {
+        hydratedEditKeyRef.current = null;
         metaQuery.refetch();
         detailQuery.refetch();
       }}
@@ -1697,6 +1875,8 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       }}
       onAddAnother={() => {
         clearStoredProductDraft(draftStorageKey);
+        hydratedEditKeyRef.current = null;
+        setHasUnsavedEditChanges(false);
         setForm({
           name: "",
           description: "",
@@ -1728,7 +1908,7 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
         setNotice(null);
         navigate(workspaceRoutes.productCreate(), { replace: true });
       }}
-      onBackToList={() => navigate(workspaceRoutes.catalog())}
+      onBackToList={handleCloseEditor}
       onFormChange={updateFormFields}
       onNameChange={handleNameChange}
       onGenerateSku={handleGenerateSku}
@@ -1739,7 +1919,10 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       onSetCover={setCoverImage}
       onReorderImages={reorderImages}
       onMediaDetailChange={updateMediaDetail}
-      onToggleHasVariants={() => setHasVariants((prev) => !prev)}
+      onToggleHasVariants={() => {
+        markEditDirty();
+        setHasVariants((prev) => !prev);
+      }}
       onPendingAttributeChange={setPendingAttributeId}
       onAttributeSearchChange={setAttributeSearch}
       onAttributeValueSearchChange={(attributeId, value) =>
@@ -1754,6 +1937,8 @@ export default function Seller2026LiveProductEditorPage({ mode = "create" }) {
       onVariantFieldChange={updateVariantField}
       onRemoveVariant={removeVariant}
       onVariantImageUpload={handleVariantImageUpload}
+      onRemoveVariantImage={handleRemoveVariantImage}
+      onSyncStockFromVariants={handleSyncStockFromVariants}
       onToggleCategory={onToggleCategory}
       onTagInputChange={setTagInput}
       onTagKeyDown={handleTagKeyDown}

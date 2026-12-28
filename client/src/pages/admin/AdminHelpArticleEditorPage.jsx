@@ -57,7 +57,7 @@ const CTA_ROUTE_PRESETS = [
   { path: "/offers", labelId: "Flash Sale & Promo", labelEn: "Flash Sale" },
   { path: "/seller/store-application", labelId: "Buka Toko", labelEn: "Open Store" },
   { path: "/contact-us", labelId: "Hubungi Kami", labelEn: "Contact Us" },
-  { path: "/bantuan", labelId: "Pusat Bantuan", labelEn: "Help Center" },
+  { path: "/help-center", labelId: "Pusat Bantuan", labelEn: "Help Center" },
 ];
 
 const EMPTY_ARTICLE_FORM = {
@@ -303,8 +303,8 @@ export default function AdminHelpArticleEditorPage() {
       toast.success(
         published
           ? isId
-            ? "Artikel bantuan berhasil disimpan & diterbitkan ke /bantuan!"
-            : "Help article saved & published live to /bantuan!"
+            ? "Artikel bantuan berhasil disimpan & diterbitkan ke /help-center!"
+            : "Help article saved & published live to /help-center!"
           : isId
             ? "Artikel bantuan berhasil disimpan sebagai Draft."
             : "Help article saved as Draft."
@@ -450,7 +450,7 @@ export default function AdminHelpArticleEditorPage() {
           <div className="flex flex-wrap items-center gap-2">
             {isEditMode && form.status === "PUBLISHED" ? (
               <a
-                href={`/bantuan/artikel/${previewSlug}`}
+                href={`/help-center/article/${previewSlug}`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:border-[#034c85] hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
@@ -822,7 +822,7 @@ export default function AdminHelpArticleEditorPage() {
               className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs dark:border-slate-700 dark:bg-slate-800 dark:text-white"
             />
             <div className="rounded-lg bg-slate-100 px-2.5 py-1.5 font-mono text-[11px] text-slate-600 break-all dark:bg-slate-800 dark:text-sky-300">
-              tppreneurs.com/bantuan/artikel/{previewSlug}
+              tppreneurs.com/help-center/article/{previewSlug}
             </div>
           </section>
 
@@ -943,7 +943,7 @@ export default function AdminHelpArticleEditorPage() {
           {/* Live Portal Card Preview */}
           <section className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
             <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-              {isId ? "Pratinjau Kartu di /bantuan" : "Live Card Preview on /bantuan"}
+              {isId ? "Pratinjau Kartu di /help-center" : "Live Card Preview on /help-center"}
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-950/60">
               {activeTagPreview ? (

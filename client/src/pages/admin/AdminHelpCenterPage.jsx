@@ -339,20 +339,20 @@ export default function AdminHelpCenterPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {isId
-              ? "Kelola kategori, artikel panduan bilingual (ID/EN), serta pantau umpan balik pengunjung portal /bantuan."
-              : "Manage categories, bilingual help articles (ID/EN), and monitor reader feedback for the /bantuan portal."}
+              ? "Kelola kategori, artikel panduan bilingual (ID/EN), serta pantau umpan balik pengunjung portal /help-center."
+              : "Manage categories, bilingual help articles (ID/EN), and monitor reader feedback for the /help-center portal."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <a
-            href="/bantuan"
+            href="/help-center"
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs transition hover:border-[#034c85] hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            <span>{isId ? "Lihat Portal /bantuan" : "Open /bantuan Portal"}</span>
+            <span>{isId ? "Lihat Portal /help-center" : "Open /help-center Portal"}</span>
           </a>
           <button
             type="button"
@@ -612,7 +612,7 @@ export default function AdminHelpCenterPage() {
                                 {isId ? art.titleId : art.titleEn || art.titleId}
                               </div>
                               <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                                /bantuan/artikel/{art.slug}
+                                /help-center/article/{art.slug}
                               </div>
                             </div>
                           </div>
@@ -653,7 +653,7 @@ export default function AdminHelpCenterPage() {
                           <div className="inline-flex items-center gap-1.5">
                             {art.status === "PUBLISHED" ? (
                               <a
-                                href={`/bantuan/artikel/${art.slug}`}
+                                href={`/help-center/article/${art.slug}`}
                                 target="_blank"
                                 rel="noreferrer"
                                 title={isId ? "Buka di portal" : "View live"}
@@ -883,7 +883,7 @@ export default function AdminHelpCenterPage() {
                         <td className="px-4 py-3">
                           {fb.article ? (
                             <a
-                              href={`/bantuan/artikel/${fb.article.slug}`}
+                              href={`/help-center/article/${fb.article.slug}`}
                               target="_blank"
                               rel="noreferrer"
                               className="font-bold text-[#034c85] hover:underline dark:text-sky-400"

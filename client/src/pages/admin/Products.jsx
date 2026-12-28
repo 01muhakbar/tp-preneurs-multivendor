@@ -97,10 +97,14 @@ export default function AdminProductsPage() {
 
   const invalidateProducts = () => {
     queryClient.invalidateQueries({ queryKey: ["admin-products"] });
+    queryClient.invalidateQueries({ queryKey: ["admin", "products"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-product"] });
     queryClient.invalidateQueries({ queryKey: ["seller2026", "products"] });
+    queryClient.invalidateQueries({ queryKey: ["seller2026", "product-detail"] });
     queryClient.invalidateQueries({ queryKey: ["seller2026"] });
     queryClient.invalidateQueries({ queryKey: ["storefront"] });
     queryClient.invalidateQueries({ queryKey: ["storefront", "products"] });
+    queryClient.invalidateQueries({ queryKey: ["storefront", "product"] });
     queryClient.invalidateQueries({ queryKey: ["products"] });
     queryClient.invalidateQueries({ queryKey: ["shop-products"] });
     queryClient.invalidateQueries({ queryKey: ["public-products"] });
@@ -108,8 +112,15 @@ export default function AdminProductsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: deleteAdminProduct,
-    onSuccess: () => {
-      toast.success("Product deleted.");
+    onSuccess: (payload) => {
+      if (payload?.archived) {
+        toast.success(
+          payload?.message ||
+            "Product was archived (hidden) because it is already used in transaction history."
+        );
+      } else {
+        toast.success("Product deleted.");
+      }
       setSelectedIds([]);
       invalidateProducts();
     },
@@ -156,13 +167,21 @@ export default function AdminProductsPage() {
     mutationFn: ({ action, ids }) => bulkAdminProducts(action, ids),
     onSuccess: (payload, variables) => {
       const affected = Number(payload?.affected || 0);
-      const label =
-        variables.action === "delete"
-          ? "deleted"
-          : variables.action === "publish"
-            ? "published"
-            : "unpublished";
-      toast.success(affected > 0 ? `${affected} product(s) ${label}.` : `Selected products ${label}.`);
+      const archived = Number(payload?.archived || 0);
+      if (variables.action === "delete" && archived > 0) {
+        const parts = [];
+        if (affected > 0) parts.push(`${affected} deleted`);
+        if (archived > 0) parts.push(`${archived} archived (used in orders/reviews)`);
+        toast.success(parts.join(" • "));
+      } else {
+        const label =
+          variables.action === "delete"
+            ? "deleted"
+            : variables.action === "publish"
+              ? "published"
+              : "unpublished";
+        toast.success(affected > 0 ? `${affected} product(s) ${label}.` : `Selected products ${label}.`);
+      }
       setSelectedIds([]);
       invalidateProducts();
     },
