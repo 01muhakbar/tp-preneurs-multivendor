@@ -24,6 +24,8 @@ export type Seller2026Review = {
   isHidden: boolean;
   reply: string;
   repliedAt: string | null;
+  repliedAtLabel: string;
+  moderationReason: string;
   helpfulCount: number;
   notHelpfulCount: number;
   createdAt: string | null;
@@ -87,19 +89,22 @@ const status = (value: unknown): Seller2026ReviewStatus => {
 const statusLabel = (value: Seller2026ReviewStatus) =>
   value === "pending" ? "Pending" : value === "hidden" ? "Hidden" : "Published";
 
-const dateLabel = (value: unknown) => {
+export const formatReviewDateLabel = (value: unknown, isIndo = false) => {
   const raw = text(value);
-  if (!raw) return "Not available";
+  if (!raw) return isIndo ? "Tidak tersedia" : "Not available";
   const parsed = new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return "Not available";
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
+  if (Number.isNaN(parsed.getTime())) return isIndo ? "Tidak tersedia" : "Not available";
+  return new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-US", {
     day: "numeric",
+    month: "short",
     year: "numeric",
-    hour: "numeric",
+    hour: "2-digit",
     minute: "2-digit",
+    hour12: !isIndo,
   }).format(parsed);
 };
+
+const dateLabel = (value: unknown) => formatReviewDateLabel(value, false);
 
 export function normalizeSellerReview(raw: unknown): Seller2026Review {
   const review = object(raw);
@@ -140,6 +145,8 @@ export function normalizeSellerReview(raw: unknown): Seller2026Review {
     isHidden: reviewStatus === "hidden",
     reply: text(review.sellerReply ?? review.reply),
     repliedAt: text(review.repliedAt ?? review.replied_at) || null,
+    repliedAtLabel: dateLabel(review.repliedAt ?? review.replied_at),
+    moderationReason: text(review.moderationReason ?? review.moderation_reason),
     helpfulCount: Math.max(0, number(review.helpfulCount ?? review.helpful_count)),
     notHelpfulCount: Math.max(0, number(review.notHelpfulCount ?? review.not_helpful_count)),
     createdAt,

@@ -701,27 +701,44 @@ const applySeoImageClearIntent = (
   mergedPayload: Record<string, any>,
   rawPayload: Record<string, any>
 ) => {
-  if (!isPlainObject(rawPayload?.seoSettings) || !isPlainObject(mergedPayload?.seoSettings)) {
-    return mergedPayload;
+  const rawSeo = isPlainObject(rawPayload?.seoSettings) ? rawPayload.seoSettings : null;
+  const mergedSeo = isPlainObject(mergedPayload?.seoSettings) ? mergedPayload.seoSettings : null;
+  if (rawSeo && mergedSeo) {
+    if (
+      Object.prototype.hasOwnProperty.call(rawSeo, "faviconDataUrl") &&
+      toText(rawSeo.faviconDataUrl) === ""
+    ) {
+      mergedSeo.faviconDataUrl = "";
+      mergedSeo.favicon = "";
+      mergedSeo.faviconImage = "";
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(rawSeo, "metaImageDataUrl") &&
+      toText(rawSeo.metaImageDataUrl) === ""
+    ) {
+      mergedSeo.metaImageDataUrl = "";
+      mergedSeo.metaImage = "";
+      mergedSeo.image = "";
+    }
   }
 
-  const rawSeo = rawPayload.seoSettings;
-  const mergedSeo = mergedPayload.seoSettings;
+  const rawOffersHeader = isPlainObject(rawPayload?.offers?.pageHeader)
+    ? rawPayload.offers.pageHeader
+    : null;
+  const mergedOffersHeader = isPlainObject(mergedPayload?.offers?.pageHeader)
+    ? mergedPayload.offers.pageHeader
+    : null;
   if (
-    Object.prototype.hasOwnProperty.call(rawSeo, "faviconDataUrl") &&
-    toText(rawSeo.faviconDataUrl) === ""
+    rawOffersHeader &&
+    mergedOffersHeader &&
+    Object.prototype.hasOwnProperty.call(rawOffersHeader, "backgroundImageDataUrl") &&
+    toText(rawOffersHeader.backgroundImageDataUrl) === ""
   ) {
-    mergedSeo.faviconDataUrl = "";
-    mergedSeo.favicon = "";
-    mergedSeo.faviconImage = "";
-  }
-  if (
-    Object.prototype.hasOwnProperty.call(rawSeo, "metaImageDataUrl") &&
-    toText(rawSeo.metaImageDataUrl) === ""
-  ) {
-    mergedSeo.metaImageDataUrl = "";
-    mergedSeo.metaImage = "";
-    mergedSeo.image = "";
+    mergedOffersHeader.backgroundImageDataUrl = "";
+    mergedOffersHeader.backgroundImage = "";
+    mergedOffersHeader.imageDataUrl = "";
+    mergedOffersHeader.image = "";
+    mergedOffersHeader.backgroundImageCleared = true;
   }
 
   return mergedPayload;

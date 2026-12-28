@@ -4,22 +4,26 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import {
+  AlertCircle,
+  Calendar,
   Check,
+  Clock,
   Copy,
   ExternalLink,
   Flame,
-  GraduationCap,
-  Percent,
+  RefreshCw,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   Tag,
   Ticket,
+  Zap,
 } from "lucide-react";
 import { getStoreCustomization } from "../../api/public/storeCustomizationPublic.ts";
 import { fetchStoreCoupons } from "../../api/storeCoupons.ts";
 import { useCart } from "../../hooks/useCart.ts";
 import { useProducts } from "../../storefront.jsx";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { formatCurrency } from "../../utils/format.js";
 import { productHasVariantSelections } from "../../utils/publicProductVariations.js";
 import { useStorefrontWishlist } from "../../utils/storefrontWishlist.js";
@@ -51,164 +55,25 @@ const toBool = (value, fallback = false) => {
 const toPlainObject = (value) =>
   value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
-/* ---------------------------------------------------------
-   BILINGUAL DICTIONARY & SMART RESOLVER
-   Ensures accurate translations when language is toggled.
-   --------------------------------------------------------- */
-const OFFERS_BILINGUAL_MAP = {
-  eyebrow: {
-    id: "PROMO & PENAWARAN SPESIAL",
-    en: "SPECIAL OFFERS & PROMOTIONS",
-    aliases: [
-      "promo & penawaran spesial",
-      "penawaran spesial",
-      "mega offer & promo",
-      "special offers & promotions",
-      "special offers",
-      "mega offer & promotions",
-      "exclusive mega deals",
-      "mega promo",
-      "promo spesial",
-      "katalog promo",
-    ],
+const DEFAULT_OFFERS_FALLBACK = {
+  id: {
+    eyebrow: "FLASH SALE & PROMO SPESIAL",
+    pageTitle: "Flash Sale",
+    description:
+      "Nikmati penawaran terbatas untuk produk kreatif dan karya inovasi mahasiswa.",
+    dealsTitle: "Produk Flash Sale Pilihan",
+    dealsDescription:
+      "Karya inovasi dan produk edupreneur dengan diskon spesial terbatas.",
   },
-  pageTitle: {
-    id: "Mega Offer",
-    en: "Mega Offer",
-    aliases: [
-      "mega offer",
-      "mega offer eksklusif",
-      "exclusive mega offer",
-      "mega offer & diskon eksklusif",
-      "mega offer & diskon",
-    ],
+  en: {
+    eyebrow: "FLASH SALE & SPECIAL OFFERS",
+    pageTitle: "Flash Sale",
+    description:
+      "Enjoy limited-time deals on creative products and student innovation works.",
+    dealsTitle: "Featured Flash Sale Deals",
+    dealsDescription:
+      "Student innovation works and edupreneur products with exclusive limited-time discounts.",
   },
-  description: {
-    id: "Nikmati penawaran harga terbaik untuk produk kreatif dan karya inovasi mahasiswa.",
-    en: "Enjoy the best deals on creative products and student innovation works.",
-    aliases: [
-      "nikmati penawaran harga terbaik untuk produk kreatif dan karya inovasi mahasiswa.",
-      "dapatkan penawaran terbaik dan kupon diskon spesial untuk produk edukasi pilihan.",
-      "enjoy the best prices and exclusive deals on student creative and innovation products.",
-      "enjoy the best deals on creative products and student innovation works.",
-      "discover the best limited-time deals and discount coupons for top educational products.",
-    ],
-  },
-  dealsTitle: {
-    id: "Produk Promo Pilihan",
-    en: "Featured Promotional Deals",
-    aliases: [
-      "produk promo pilihan",
-      "koleksi produk diskon",
-      "promo produk pilihan",
-      "featured promotional deals",
-      "special discounted deals",
-      "discounted deals collection",
-      "special promotional deals",
-    ],
-  },
-  dealsDescription: {
-    id: "Karya inovasi dan produk edupreneur dengan diskon spesial.",
-    en: "Student innovation works and edupreneur products with exclusive discounts.",
-    aliases: [
-      "karya inovasi dan produk edupreneur dengan diskon spesial.",
-      "hemat lebih banyak untuk karya inovasi dan media belajar.",
-      "student innovation works and edupreneur products with exclusive discounts.",
-      "save big on student innovation works and digital learning products.",
-      "jelajahi produk berkualitas dengan potongan harga menarik.",
-    ],
-  },
-};
-
-const resolveOffersBilingual = (field, rawValue, isIndo) => {
-  const text = toText(rawValue);
-  const targetLang = isIndo ? "id" : "en";
-  const oppositeLang = isIndo ? "en" : "id";
-  const config = OFFERS_BILINGUAL_MAP[field];
-
-  if (!config) return text;
-  if (!text) return config[targetLang];
-
-  const current = text.trim().toLowerCase();
-
-  // 1. Direct alias match
-  if (Array.isArray(config.aliases)) {
-    const isMatched = config.aliases.some((alias) => alias.toLowerCase() === current);
-    if (isMatched) return config[targetLang];
-  }
-
-  // 2. Canonical target / opposite match
-  if (
-    current === config[oppositeLang].toLowerCase() ||
-    current === config[targetLang].toLowerCase()
-  ) {
-    return config[targetLang];
-  }
-
-  // 3. Smart contextual phrase matching
-  if (field === "eyebrow") {
-    if (
-      current.includes("promo") ||
-      current.includes("penawaran") ||
-      current.includes("special offer") ||
-      current.includes("mega offer")
-    ) {
-      return config[targetLang];
-    }
-  }
-
-  if (field === "description") {
-    if (
-      current.includes("nikmati penawaran") ||
-      current.includes("karya inovasi mahasiswa") ||
-      current.includes("produk kreatif") ||
-      current.includes("enjoy the best") ||
-      current.includes("discover the best") ||
-      current.includes("educational products")
-    ) {
-      return config[targetLang];
-    }
-  }
-
-  if (field === "dealsTitle") {
-    if (
-      current.includes("produk promo") ||
-      current.includes("produk diskon") ||
-      current.includes("promo pilihan") ||
-      current.includes("promotional deals") ||
-      current.includes("discounted deals")
-    ) {
-      return config[targetLang];
-    }
-  }
-
-  if (field === "dealsDescription") {
-    if (
-      current.includes("karya inovasi") ||
-      current.includes("diskon spesial") ||
-      current.includes("edupreneur") ||
-      current.includes("student innovation") ||
-      current.includes("exclusive discounts") ||
-      current.includes("save big")
-    ) {
-      return config[targetLang];
-    }
-  }
-
-  // 4. Fallback if current language is English but text contains Indonesian words
-  if (!isIndo) {
-    if (
-      current.includes("dan ") ||
-      current.includes("untuk ") ||
-      current.includes("dengan ") ||
-      current.includes("pilihan") ||
-      current.includes("terbaik")
-    ) {
-      return config.en;
-    }
-  }
-
-  return text;
 };
 
 const normalizeOffers = (raw, isIndo) => {
@@ -216,26 +81,28 @@ const normalizeOffers = (raw, isIndo) => {
   const pageHeader = toPlainObject(source.pageHeader);
   const superDiscount = toPlainObject(source.superDiscount);
   const dealsSection = toPlainObject(source.dealsSection);
+  const flashSale = toPlainObject(source.flashSale);
+  const defaults = isIndo ? DEFAULT_OFFERS_FALLBACK.id : DEFAULT_OFFERS_FALLBACK.en;
 
-  const rawEyebrow = toText(pageHeader.eyebrow);
-  const rawTitle = toText(pageHeader.pageTitle);
-  const rawDesc = toText(pageHeader.description);
-  const rawDealsTitle = toText(dealsSection.title);
-  const rawDealsDesc = toText(dealsSection.description);
+  const rawBg = toText(
+    pageHeader.backgroundImageDataUrl ||
+      pageHeader.backgroundImage ||
+      pageHeader.imageDataUrl ||
+      pageHeader.image,
+    ""
+  );
+
+  const rawMax = Number(flashSale.maxProducts);
+  const maxProducts =
+    Number.isFinite(rawMax) && rawMax >= 4 ? Math.min(48, Math.round(rawMax)) : 12;
 
   return {
     pageHeader: {
       enabled: toBool(pageHeader.enabled, true),
-      eyebrow: resolveOffersBilingual("eyebrow", rawEyebrow, isIndo),
-      pageTitle: resolveOffersBilingual("pageTitle", rawTitle, isIndo),
-      description: resolveOffersBilingual("description", rawDesc, isIndo),
-      backgroundImageDataUrl: toText(
-        pageHeader.backgroundImageDataUrl ||
-          pageHeader.backgroundImage ||
-          pageHeader.imageDataUrl ||
-          pageHeader.image,
-        ""
-      ),
+      eyebrow: toText(pageHeader.eyebrow, defaults.eyebrow),
+      pageTitle: toText(pageHeader.pageTitle, defaults.pageTitle),
+      description: toText(pageHeader.description, defaults.description),
+      backgroundImageUrl: rawBg ? resolveAssetUrl(rawBg) : "",
     },
     superDiscount: {
       enabled: toBool(superDiscount.enabled, true),
@@ -243,13 +110,79 @@ const normalizeOffers = (raw, isIndo) => {
         superDiscount.activeCouponCode ?? superDiscount.couponCode,
         "ALL"
       ).toUpperCase(),
+      selectionStatus: toText(superDiscount.selectionStatus, "all"),
+      couponSnapshot:
+        superDiscount.couponSnapshot && typeof superDiscount.couponSnapshot === "object"
+          ? superDiscount.couponSnapshot
+          : null,
     },
     dealsSection: {
       enabled: toBool(dealsSection.enabled, true),
-      title: resolveOffersBilingual("dealsTitle", rawDealsTitle, isIndo),
-      description: resolveOffersBilingual("dealsDescription", rawDealsDesc, isIndo),
+      title: toText(dealsSection.title, defaults.dealsTitle),
+      description: toText(dealsSection.description, defaults.dealsDescription),
+    },
+    flashSale: {
+      enabled: toBool(flashSale.enabled, true),
+      startsAt: toText(flashSale.startsAt, "") || null,
+      endsAt: toText(flashSale.endsAt, "") || null,
+      showCountdown: toBool(flashSale.showCountdown, true),
+      selectionMode:
+        toText(flashSale.selectionMode).toLowerCase() === "curated"
+          ? "curated"
+          : "auto_discounted",
+      productIds: Array.isArray(flashSale.productIds) ? flashSale.productIds : [],
+      maxProducts,
+      scheduleStatus: toText(flashSale.scheduleStatus, "always_on"),
+      serverNow: toText(flashSale.serverNow, "") || null,
+      curatedProducts: Array.isArray(flashSale.curatedProducts)
+        ? flashSale.curatedProducts
+        : [],
     },
   };
+};
+
+const pad2 = (value) => String(Math.max(0, Math.floor(value))).padStart(2, "0");
+
+const splitRemainingMs = (ms) => {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  return { days, hours, minutes, seconds };
+};
+
+const formatDateShort = (iso, isIndo) => {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }).format(parsed);
+  } catch {
+    return parsed.toISOString().slice(0, 10);
+  }
+};
+
+const formatDateTimeFull = (iso, isIndo) => {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat(isIndo ? "id-ID" : "en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(parsed);
+  } catch {
+    return parsed.toISOString();
+  }
 };
 
 function OffersSkeleton() {
@@ -279,6 +212,8 @@ export default function StoreOffersPage() {
   const [copiedCode, setCopiedCode] = useState("");
   const [quickViewCard, setQuickViewCard] = useState(null);
   const [, setLangSyncCounter] = useState(0);
+  const [extraVisibleCount, setExtraVisibleCount] = useState(0);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Reactive language detection that listens to header language changes
   const isIndo =
@@ -294,34 +229,81 @@ export default function StoreOffersPage() {
     const handleSync = () => setLangSyncCounter((c) => c + 1);
     i18n.on("languageChanged", handleSync);
     window.addEventListener("storage", handleSync);
+    window.addEventListener("store_language_changed", handleSync);
     return () => {
       i18n.off("languageChanged", handleSync);
       window.removeEventListener("storage", handleSync);
+      window.removeEventListener("store_language_changed", handleSync);
     };
   }, [i18n]);
 
-  // Fetch offers customization
+  // Fetch offers / flash sale customization
   const offersQuery = useQuery({
     queryKey: ["store-customization", "offers-page", lang],
     queryFn: () => getStoreCustomization({ lang, include: "offers" }),
-    staleTime: 60_000,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   // Fetch public coupons
   const couponsQuery = useQuery({
     queryKey: ["store-coupons-all"],
     queryFn: () => fetchStoreCoupons(),
-    staleTime: 60_000,
-  });
-
-  // Fetch discounted products
-  const productsQuery = useProducts({
-    discounted: true,
-    limit: 12,
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
   });
 
   const offersRaw = offersQuery.data?.customization?.offers;
   const offers = useMemo(() => normalizeOffers(offersRaw, isIndo), [offersRaw, isIndo]);
+
+  const baseLimit = offers.flashSale.maxProducts || 12;
+  const effectiveAutoLimit = Math.min(48, baseLimit + extraVisibleCount);
+  const isCuratedMode =
+    offers.flashSale.selectionMode === "curated" &&
+    offers.flashSale.curatedProducts.length > 0;
+
+  // Fetch discounted products when in auto_discounted mode (or fallback if curated list is empty)
+  const productsQuery = useProducts({
+    discounted: true,
+    limit: effectiveAutoLimit,
+  });
+
+  // Live 1-second timer tick only when countdown has a start or end date
+  const hasScheduleWindow = Boolean(offers.flashSale.startsAt || offers.flashSale.endsAt);
+  useEffect(() => {
+    if (!offers.flashSale.enabled || !offers.flashSale.showCountdown || !hasScheduleWindow) {
+      return undefined;
+    }
+    setNowTick(Date.now());
+    const timer = window.setInterval(() => {
+      setNowTick(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [offers.flashSale.enabled, offers.flashSale.showCountdown, hasScheduleWindow]);
+
+  // Compute live countdown state
+  const liveSchedule = useMemo(() => {
+    const fs = offers.flashSale;
+    if (!fs.enabled) {
+      return { status: "disabled", remainingMs: 0, targetIso: null };
+    }
+    const startMs = fs.startsAt ? Date.parse(fs.startsAt) : null;
+    const endMs = fs.endsAt ? Date.parse(fs.endsAt) : null;
+
+    if (startMs && !Number.isNaN(startMs) && nowTick < startMs) {
+      return { status: "scheduled", remainingMs: startMs - nowTick, targetIso: fs.startsAt };
+    }
+    if (endMs && !Number.isNaN(endMs) && nowTick > endMs) {
+      return { status: "ended", remainingMs: 0, targetIso: fs.endsAt };
+    }
+    if (endMs && !Number.isNaN(endMs)) {
+      return { status: "live", remainingMs: Math.max(0, endMs - nowTick), targetIso: fs.endsAt };
+    }
+    if (startMs && !Number.isNaN(startMs)) {
+      return { status: "live", remainingMs: 0, targetIso: null };
+    }
+    return { status: "always_on", remainingMs: 0, targetIso: null };
+  }, [offers.flashSale, nowTick]);
 
   // Public coupons list
   const publicCoupons = useMemo(() => {
@@ -330,24 +312,53 @@ export default function StoreOffersPage() {
     return raw.filter((c) => c && c.code);
   }, [couponsQuery.data]);
 
-  // Featured coupon based on activeCouponCode
+  // Featured coupon strictly honoring backend selectionStatus & couponSnapshot
   const featuredCoupon = useMemo(() => {
-    if (!offers.superDiscount.activeCouponCode || offers.superDiscount.activeCouponCode === "ALL") {
+    const { activeCouponCode, selectionStatus, couponSnapshot } = offers.superDiscount;
+    if (selectionStatus === "valid" && couponSnapshot && couponSnapshot.code) {
+      const matchedLive = publicCoupons.find(
+        (c) => String(c.code || "").toUpperCase() === String(couponSnapshot.code).toUpperCase()
+      );
+      return matchedLive || couponSnapshot;
+    }
+    if (!activeCouponCode || activeCouponCode === "ALL") {
       return publicCoupons[0] || null;
     }
     return (
       publicCoupons.find(
-        (c) => c.code.toUpperCase() === offers.superDiscount.activeCouponCode.toUpperCase()
-      ) || publicCoupons[0] || null
+        (c) => String(c.code || "").toUpperCase() === activeCouponCode.toUpperCase()
+      ) ||
+      publicCoupons[0] ||
+      null
     );
-  }, [offers.superDiscount.activeCouponCode, publicCoupons]);
+  }, [offers.superDiscount, publicCoupons]);
 
-  // Normalized product cards
-  const productCards = useMemo(() => {
+  // Normalized product cards (curated order vs auto discounted)
+  const { productCards, totalAutoDiscounted } = useMemo(() => {
+    if (isCuratedMode) {
+      return {
+        productCards: offers.flashSale.curatedProducts.map((p) => mapProductToShopCard(p)),
+        totalAutoDiscounted: offers.flashSale.curatedProducts.length,
+      };
+    }
     const items = productsQuery.data?.items ?? productsQuery.data?.data?.items ?? [];
-    if (!Array.isArray(items)) return [];
-    return items.map((p) => mapProductToShopCard(p));
-  }, [productsQuery.data]);
+    const total = Number(
+      productsQuery.data?.total ??
+        productsQuery.data?.meta?.total ??
+        productsQuery.data?.data?.total ??
+        (Array.isArray(items) ? items.length : 0)
+    );
+    if (!Array.isArray(items)) return { productCards: [], totalAutoDiscounted: 0 };
+    return {
+      productCards: items.map((p) => mapProductToShopCard(p)),
+      totalAutoDiscounted: total,
+    };
+  }, [isCuratedMode, offers.flashSale.curatedProducts, productsQuery.data]);
+
+  const canLoadMoreAuto =
+    !isCuratedMode &&
+    effectiveAutoLimit < 48 &&
+    (totalAutoDiscounted > productCards.length || productCards.length >= effectiveAutoLimit);
 
   // Handle coupon copy
   const handleCopyCoupon = (code) => {
@@ -402,10 +413,40 @@ export default function StoreOffersPage() {
 
   if (offersQuery.isLoading) return <OffersSkeleton />;
 
+  if (offersQuery.isError && !offersRaw) {
+    return (
+      <div className="tp-offers-container">
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center dark:border-rose-500/30 dark:bg-rose-950/20">
+          <AlertCircle className="mx-auto h-9 w-9 text-rose-500" />
+          <h2 className="mt-3 text-base font-bold text-slate-900 dark:text-white">
+            {isIndo ? "Gagal memuat halaman Flash Sale" : "Failed to load Flash Sale page"}
+          </h2>
+          <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+            {isIndo
+              ? "Terjadi gangguan jaringan saat mengambil data promo terbaru."
+              : "A network error occurred while fetching the latest promotional data."}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              offersQuery.refetch();
+              couponsQuery.refetch();
+            }}
+            className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#034c85] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#02335a]"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>{isIndo ? "Coba Lagi" : "Retry"}</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const isHeaderEnabled = offers.pageHeader.enabled;
-  const hasHeaderBackground = Boolean(offers.pageHeader.backgroundImageDataUrl);
+  const hasHeaderBackground = Boolean(offers.pageHeader.backgroundImageUrl);
   const shouldRenderSuperDiscount = offers.superDiscount.enabled;
   const shouldRenderDeals = offers.dealsSection.enabled;
+  const countdownParts = splitRemainingMs(liveSchedule.remainingMs);
 
   return (
     <div className="tp-offers-container">
@@ -416,7 +457,7 @@ export default function StoreOffersPage() {
           style={
             hasHeaderBackground
               ? {
-                  backgroundImage: `linear-gradient(rgba(3, 76, 133, 0.88), rgba(2, 43, 77, 0.94)), url("${offers.pageHeader.backgroundImageDataUrl}")`,
+                  backgroundImage: `linear-gradient(rgba(3, 76, 133, 0.86), rgba(2, 43, 77, 0.94)), url("${offers.pageHeader.backgroundImageUrl}")`,
                 }
               : undefined
           }
@@ -432,10 +473,102 @@ export default function StoreOffersPage() {
               <h1 className="tp-offers-hero__title">{offers.pageHeader.pageTitle}</h1>
               <p className="tp-offers-hero__desc">{offers.pageHeader.description}</p>
 
+              {/* Flash Sale Live Countdown Bar */}
+              {offers.flashSale.enabled && offers.flashSale.showCountdown ? (
+                liveSchedule.status === "live" && liveSchedule.remainingMs > 0 ? (
+                  <div className="tp-flash-countdown-bar" role="timer" aria-live="polite">
+                    <span className="tp-flash-countdown-label">
+                      <Zap className="h-3.5 w-3.5 text-[#fe6f05]" />
+                      <span>{isIndo ? "Berakhir dalam" : "Ends in"}</span>
+                    </span>
+                    <div className="tp-flash-countdown-digits">
+                      {countdownParts.days > 0 ? (
+                        <>
+                          <div className="tp-flash-countdown-unit">
+                            <strong>{pad2(countdownParts.days)}</strong>
+                            <span>{isIndo ? "Hr" : "Day"}</span>
+                          </div>
+                          <span className="tp-flash-countdown-sep">:</span>
+                        </>
+                      ) : null}
+                      <div className="tp-flash-countdown-unit">
+                        <strong>{pad2(countdownParts.hours)}</strong>
+                        <span>{isIndo ? "Jam" : "Hr"}</span>
+                      </div>
+                      <span className="tp-flash-countdown-sep">:</span>
+                      <div className="tp-flash-countdown-unit">
+                        <strong>{pad2(countdownParts.minutes)}</strong>
+                        <span>{isIndo ? "Mnt" : "Min"}</span>
+                      </div>
+                      <span className="tp-flash-countdown-sep">:</span>
+                      <div className="tp-flash-countdown-unit">
+                        <strong>{pad2(countdownParts.seconds)}</strong>
+                        <span>{isIndo ? "Dtk" : "Sec"}</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : liveSchedule.status === "scheduled" && liveSchedule.remainingMs > 0 ? (
+                  <div className="tp-flash-countdown-bar is-scheduled" role="timer" aria-live="polite">
+                    <span className="tp-flash-countdown-label">
+                      <Clock className="h-3.5 w-3.5 text-sky-300" />
+                      <span>{isIndo ? "Dimulai dalam" : "Starts in"}</span>
+                    </span>
+                    <div className="tp-flash-countdown-digits">
+                      {countdownParts.days > 0 ? (
+                        <>
+                          <div className="tp-flash-countdown-unit">
+                            <strong>{pad2(countdownParts.days)}</strong>
+                            <span>{isIndo ? "Hr" : "Day"}</span>
+                          </div>
+                          <span className="tp-flash-countdown-sep">:</span>
+                        </>
+                      ) : null}
+                      <div className="tp-flash-countdown-unit">
+                        <strong>{pad2(countdownParts.hours)}</strong>
+                        <span>{isIndo ? "Jam" : "Hr"}</span>
+                      </div>
+                      <span className="tp-flash-countdown-sep">:</span>
+                      <div className="tp-flash-countdown-unit">
+                        <strong>{pad2(countdownParts.minutes)}</strong>
+                        <span>{isIndo ? "Mnt" : "Min"}</span>
+                      </div>
+                      <span className="tp-flash-countdown-sep">:</span>
+                      <div className="tp-flash-countdown-unit">
+                        <strong>{pad2(countdownParts.seconds)}</strong>
+                        <span>{isIndo ? "Dtk" : "Sec"}</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : liveSchedule.status === "ended" ? (
+                  <div className="tp-flash-countdown-bar is-ended">
+                    <span className="tp-flash-countdown-label text-slate-300">
+                      <Clock className="h-3.5 w-3.5 text-slate-300" />
+                      <span>
+                        {isIndo
+                          ? `Sesi Flash Sale telah berakhir${offers.flashSale.endsAt ? ` (${formatDateTimeFull(offers.flashSale.endsAt, true)})` : ""}`
+                          : `Flash Sale session has ended${offers.flashSale.endsAt ? ` (${formatDateTimeFull(offers.flashSale.endsAt, false)})` : ""}`}
+                      </span>
+                    </span>
+                  </div>
+                ) : null
+              ) : null}
+
               <div className="tp-offers-hero__badges">
                 <div className="tp-offers-hero__pill">
                   <Flame />
-                  <span>{isIndo ? "Penawaran Terbatas" : "Limited Time"}</span>
+                  <span>
+                    {liveSchedule.status === "live"
+                      ? isIndo
+                        ? "Sedang Berlangsung"
+                        : "Live Now"
+                      : liveSchedule.status === "scheduled"
+                        ? isIndo
+                          ? "Segera Hadir"
+                          : "Coming Soon"
+                        : isIndo
+                          ? "Penawaran Terbatas"
+                          : "Limited Time"}
+                  </span>
                 </div>
                 <div className="tp-offers-hero__pill">
                   <ShieldCheck />
@@ -448,7 +581,7 @@ export default function StoreOffersPage() {
               </div>
             </div>
 
-            {/* Right Column: Visual Ticket Showcase Card (Solves Empty Void) */}
+            {/* Right Column: Visual Ticket Showcase Card */}
             {shouldRenderSuperDiscount && featuredCoupon ? (
               <div className="tp-offers-hero__right">
                 <div className="tp-hero-showcase-ticket">
@@ -513,7 +646,15 @@ export default function StoreOffersPage() {
                     <div className="tp-hero-showcase-ticket__meta">
                       <span className="flex items-center gap-1">
                         <Tag className="h-3 w-3 text-[#fe6f05]" />
-                        <span>{isIndo ? "Potongan saat checkout" : "Applied at checkout"}</span>
+                        <span>
+                          {featuredCoupon.expiresAt
+                            ? isIndo
+                              ? `Berlaku s/d ${formatDateShort(featuredCoupon.expiresAt, true)}`
+                              : `Valid until ${formatDateShort(featuredCoupon.expiresAt, false)}`
+                            : isIndo
+                              ? "Potongan saat checkout"
+                              : "Applied at checkout"}
+                        </span>
                       </span>
                       <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
                         {featuredCoupon.scopeType === "PLATFORM" ? "Platform" : "Store"}
@@ -541,7 +682,7 @@ export default function StoreOffersPage() {
                         : "Enjoy instant discounts on various student innovation products and creative works."}
                     </p>
                     <Link
-                      to="/shop"
+                      to="/shop?discounted=1"
                       className="tp-hero-showcase-ticket__copy-btn justify-center text-center"
                     >
                       {isIndo ? "Jelajahi Produk Diskon" : "Explore Discounted Deals"}
@@ -581,6 +722,7 @@ export default function StoreOffersPage() {
                   ? `${coupon.amount}% OFF`
                   : `${formatCurrency(coupon.amount)} OFF`;
                 const isCopied = copiedCode === coupon.code;
+                const expiryLabel = formatDateShort(coupon.expiresAt, isIndo);
 
                 return (
                   <article key={coupon.id || coupon.code} className="tp-voucher-card">
@@ -606,6 +748,15 @@ export default function StoreOffersPage() {
                             ? "Tanpa minimum belanja"
                             : "No minimum spend required"}
                       </p>
+
+                      {expiryLabel ? (
+                        <div className="tp-voucher-card__expiry">
+                          <Calendar className="h-3.5 w-3.5 text-[#fe6f05]" />
+                          <span>
+                            {isIndo ? `Berlaku s/d ${expiryLabel}` : `Valid until ${expiryLabel}`}
+                          </span>
+                        </div>
+                      ) : null}
 
                       <div className="tp-voucher-card__code-row">
                         <span className="tp-voucher-card__code">{coupon.code}</span>
@@ -649,28 +800,34 @@ export default function StoreOffersPage() {
         </section>
       ) : null}
 
-      {/* 3. DEALS CATALOG SECTION (BILINGUAL SYNCHRONIZED) */}
+      {/* 3. FLASH SALE & DEALS CATALOG SECTION */}
       {shouldRenderDeals ? (
         <section className="mt-10 sm:mt-14">
           <div className="tp-offers-section-header">
             <div>
               <div className="tp-offers-section-header__tag">
-                {isIndo ? "Katalog Promo" : "Promo Catalog"}
+                {isCuratedMode
+                  ? isIndo
+                    ? "Kurasi Flash Sale"
+                    : "Curated Flash Sale"
+                  : isIndo
+                    ? "Katalog Promo"
+                    : "Promo Catalog"}
               </div>
               <h2 className="tp-offers-section-header__title">{offers.dealsSection.title}</h2>
               <p className="tp-offers-section-header__desc">{offers.dealsSection.description}</p>
             </div>
 
             <Link
-              to="/shop"
+              to="/shop?discounted=1"
               className="mt-3 sm:mt-0 inline-flex items-center gap-1.5 text-xs font-bold text-[#034c85] transition hover:text-[#fe6f05] dark:text-sky-400"
             >
-              <span>{isIndo ? "Lihat Semua Produk" : "View All Products"}</span>
+              <span>{isIndo ? "Lihat Semua Produk Diskon" : "View All Discounted Products"}</span>
               <ExternalLink className="h-3 w-3" />
             </Link>
           </div>
 
-          {productsQuery.isLoading ? (
+          {!isCuratedMode && productsQuery.isLoading ? (
             <div className="tp-offers-products-grid">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div
@@ -680,24 +837,49 @@ export default function StoreOffersPage() {
               ))}
             </div>
           ) : productCards.length > 0 ? (
-            <div className="tp-offers-products-grid">
-              {productCards.map((card) => (
-                <ShopProductCard2026
-                  key={card.id}
-                  card={card}
-                  isWishlisted={wishlist.has(card.id)}
-                  onToggleWishlist={() => wishlist.toggle(card.id)}
-                  onQuickView={() => setQuickViewCard(card)}
-                  onAdd={addCardToCart}
-                  onBuyNow={buyCardNow}
-                />
-              ))}
-            </div>
+            <>
+              <div className="tp-offers-products-grid">
+                {productCards.map((card) => (
+                  <ShopProductCard2026
+                    key={card.id}
+                    card={card}
+                    isWishlisted={wishlist.has(card.id)}
+                    onToggleWishlist={() => wishlist.toggle(card.id)}
+                    onQuickView={() => setQuickViewCard(card)}
+                    onAdd={addCardToCart}
+                    onBuyNow={buyCardNow}
+                  />
+                ))}
+              </div>
+
+              {canLoadMoreAuto ? (
+                <div className="tp-offers-load-more-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setExtraVisibleCount((prev) => prev + 12)}
+                    disabled={productsQuery.isFetching}
+                    className="tp-offers-load-more-btn"
+                  >
+                    <span>
+                      {productsQuery.isFetching
+                        ? isIndo
+                          ? "Memuat produk..."
+                          : "Loading products..."
+                        : isIndo
+                          ? "Muat Lebih Banyak Produk Diskon"
+                          : "Load More Discounted Products"}
+                    </span>
+                  </button>
+                </div>
+              ) : null}
+            </>
           ) : (
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-8 text-center dark:border-slate-800 dark:bg-slate-900">
               <ShoppingBag className="mx-auto h-8 w-8 text-[#034c85]" />
               <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-300">
-                {isIndo ? "Belum ada produk diskon aktif saat ini." : "No discounted items active right now."}
+                {isIndo
+                  ? "Belum ada produk diskon aktif saat ini."
+                  : "No discounted items active right now."}
               </p>
               <p className="mt-1 text-xs text-slate-500">
                 {isIndo

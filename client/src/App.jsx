@@ -479,6 +479,7 @@ export default function App() {
             <Route path="kebijakan-refund" element={<StoreRefundPolicyPage />} />
             <Route path="contact-us" element={<StoreContactUsPage />} />
             <Route path="offers" element={<StoreOffersPage />} />
+            <Route path="flash-sale" element={<StoreOffersPage />} />
             <Route path="about" element={<Navigate to="/about-us" replace />} />
             <Route path="contact" element={<Navigate to="/contact-us" replace />} />
             <Route path="kontak" element={<Navigate to="/contact-us" replace />} />
@@ -817,7 +818,7 @@ export default function App() {
                 }
               />
               <Route
-                path="catalog/campaigns"
+                path="catalog/flash-sale"
                 element={
                   <RequirePerm perm="COUPONS_CRUD">
                     <AdminCampaignsPage />
@@ -825,8 +826,12 @@ export default function App() {
                 }
               />
               <Route
+                path="catalog/campaigns"
+                element={<Navigate to="/admin/catalog/flash-sale" replace />}
+              />
+              <Route
                 path="campaigns"
-                element={<Navigate to="/admin/catalog/campaigns" replace />}
+                element={<Navigate to="/admin/catalog/flash-sale" replace />}
               />
               <Route
                 path="catalog/coupons/new"

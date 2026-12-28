@@ -1,4 +1,5 @@
-import { Coupon } from "../models/index.js";
+import { Op } from "sequelize";
+import { Category, Coupon, Product, Store, sequelize } from "../models/index.js";
 import {
   getCouponTimeWindow,
   normalizeCouponScopeType,
@@ -15,12 +16,32 @@ type OffersCouponSelectionStatus =
   | "expired"
   | "unsupported_scope";
 
+export type FlashSaleScheduleStatus = "disabled" | "always_on" | "scheduled" | "live" | "ended";
+
 const isPlainObject = (value: unknown): value is Record<string, any> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 
 const toText = (value: unknown, fallback = "") => {
   const normalized = String(value ?? "").trim();
   return normalized || fallback;
+};
+
+const toBool = (value: unknown, fallback = false) => {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (["true", "1", "yes", "on"].includes(normalized)) return true;
+    if (["false", "0", "no", "off"].includes(normalized)) return false;
+  }
+  return fallback;
+};
+
+const normalizeDateIso = (value: unknown) => {
+  const raw = toText(value);
+  if (!raw) return null;
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 };
 
 const resolvePublicOffersCouponSelection = async (activeCouponCode: string) => {
@@ -45,6 +66,7 @@ const resolvePublicOffersCouponSelection = async (activeCouponCode: string) => {
     attributes: [
       "id",
       "code",
+      "campaignName",
       "discountType",
       "amount",
       "minSpend",
@@ -99,6 +121,134 @@ const resolvePublicOffersCouponSelection = async (activeCouponCode: string) => {
   };
 };
 
+const hydrateCuratedFlashSaleProducts = async (productIds: number[], maxProducts: number) => {
+  if (!Array.isArray(productIds) || productIds.length === 0) return [];
+  const limitedIds = productIds.slice(0, maxProducts);
+
+  try {
+    const rows = await Product.findAll({
+      where: {
+        id: { [Op.in]: limitedIds },
+        isPublished: true,
+      } as any,
+      attributes: [
+        "id",
+        "name",
+        "slug",
+        "sku",
+        "price",
+        "salePrice",
+        "stock",
+        "promoImagePath",
+        "imagePaths",
+        "variations",
+        "storeId",
+        "categoryId",
+        [
+          sequelize.literal(
+            "(SELECT COALESCE(ROUND(AVG(pr.rating), 1), 0) FROM product_reviews pr WHERE pr.product_id = Product.id AND COALESCE(pr.status, 'published') = 'published')"
+          ),
+          "ratingAvg",
+        ],
+        [
+          sequelize.literal(
+            "(SELECT COUNT(*) FROM product_reviews pr WHERE pr.product_id = Product.id AND COALESCE(pr.status, 'published') = 'published')"
+          ),
+          "reviewCount",
+        ],
+      ],
+      include: [
+        {
+          model: Store,
+          as: "store",
+          attributes: ["id", "name", "slug", "status"],
+          required: false,
+        },
+        {
+          model: Category,
+          as: "category",
+          attributes: ["id", "name", "slug"],
+          required: false,
+        },
+      ],
+    });
+
+    const byId = new Map<number, any>();
+    for (const row of rows as any[]) {
+      const plain = typeof row.get === "function" ? row.get({ plain: true }) : row;
+      const storeStatus = String(plain?.store?.status || "ACTIVE").toUpperCase();
+      if (plain?.store && storeStatus !== "ACTIVE") continue;
+      byId.set(Number(plain.id), {
+        ...plain,
+        price: Number(plain.price || 0),
+        salePrice: plain.salePrice != null ? Number(plain.salePrice) : null,
+        stock: Number(plain.stock || 0),
+        ratingAvg: Number(plain.ratingAvg || 0),
+        reviewCount: Number(plain.reviewCount || 0),
+      });
+    }
+
+    return limitedIds.map((id) => byId.get(id)).filter(Boolean);
+  } catch (error) {
+    console.warn("[offersReadModel] failed to hydrate curated flash sale products", error);
+    return [];
+  }
+};
+
+const resolvePublicFlashSale = async (rawFlashSale: unknown) => {
+  const source = isPlainObject(rawFlashSale) ? rawFlashSale : {};
+  const enabled = toBool(source.enabled, true);
+  const startsAt = normalizeDateIso(source.startsAt);
+  const endsAt = normalizeDateIso(source.endsAt);
+  const showCountdown = toBool(source.showCountdown, true);
+  const selectionMode =
+    toText(source.selectionMode).toLowerCase() === "curated" ? "curated" : "auto_discounted";
+  const rawMax = Number(source.maxProducts);
+  const maxProducts = Number.isFinite(rawMax) && rawMax >= 4 ? Math.min(48, Math.round(rawMax)) : 12;
+  const productIds = Array.isArray(source.productIds)
+    ? Array.from(
+        new Set(
+          source.productIds
+            .map((v: unknown) => Number(v))
+            .filter((n: number) => Number.isInteger(n) && n > 0)
+        )
+      ).slice(0, 48)
+    : [];
+
+  const now = Date.now();
+  const startMs = startsAt ? Date.parse(startsAt) : null;
+  const endMs = endsAt ? Date.parse(endsAt) : null;
+
+  let scheduleStatus: FlashSaleScheduleStatus = "always_on";
+  if (!enabled) {
+    scheduleStatus = "disabled";
+  } else if (startMs && now < startMs) {
+    scheduleStatus = "scheduled";
+  } else if (endMs && now > endMs) {
+    scheduleStatus = "ended";
+  } else if (startMs || endMs) {
+    scheduleStatus = "live";
+  }
+
+  const curatedProducts =
+    selectionMode === "curated" && productIds.length > 0
+      ? await hydrateCuratedFlashSaleProducts(productIds, maxProducts)
+      : [];
+
+  return {
+    enabled,
+    startsAt,
+    endsAt,
+    showCountdown,
+    selectionMode,
+    productIds,
+    maxProducts,
+    scheduleStatus,
+    serverNow: new Date(now).toISOString(),
+    curatedProducts,
+  };
+};
+
 export const buildPublicOffersCustomization = async (rawOffers: unknown) => {
   const offers = isPlainObject(rawOffers) ? rawOffers : {};
   const superDiscount = isPlainObject(offers.superDiscount) ? offers.superDiscount : {};
@@ -106,7 +256,11 @@ export const buildPublicOffersCustomization = async (rawOffers: unknown) => {
     superDiscount.activeCouponCode ?? superDiscount.couponCode,
     ""
   ).toUpperCase();
-  const couponSelection = await resolvePublicOffersCouponSelection(activeCouponCode);
+
+  const [couponSelection, flashSale] = await Promise.all([
+    resolvePublicOffersCouponSelection(activeCouponCode),
+    resolvePublicFlashSale(offers.flashSale),
+  ]);
 
   return {
     ...offers,
@@ -116,5 +270,6 @@ export const buildPublicOffersCustomization = async (rawOffers: unknown) => {
       selectionStatus: couponSelection.selectionStatus,
       couponSnapshot: couponSelection.couponSnapshot,
     },
+    flashSale,
   };
 };

@@ -8,6 +8,7 @@ import {
 } from "express";
 import requireSellerStoreAccess from "../middleware/requireSellerStoreAccess.js";
 import { Product, ProductReview, User, sequelize } from "../models/index.js";
+import { createNotification } from "../services/notification.service.js";
 
 const router = Router();
 const REVIEW_STATUSES = new Set(["pending", "published", "hidden"]);
@@ -137,15 +138,22 @@ const readStats = async (storeId: number) => {
   const [rows] = await sequelize.query(
     `SELECT
        COUNT(pr.id) AS totalReviews,
-       COALESCE(ROUND(AVG(pr.rating), 1), 0) AS averageRating,
+       COALESCE(
+         ROUND(AVG(CASE WHEN COALESCE(pr.status, 'published') = 'published' THEN pr.rating ELSE NULL END), 1),
+         0
+       ) AS averageRating,
        SUM(CASE WHEN COALESCE(pr.status, 'published') = 'pending' THEN 1 ELSE 0 END) AS pending,
        SUM(CASE WHEN COALESCE(pr.status, 'published') = 'published' THEN 1 ELSE 0 END) AS published,
        SUM(CASE WHEN COALESCE(pr.status, 'published') = 'hidden' THEN 1 ELSE 0 END) AS hidden,
+       SUM(CASE WHEN COALESCE(pr.status, 'published') <> 'hidden' THEN 1 ELSE 0 END) AS activeTotal,
        SUM(CASE
          WHEN COALESCE(pr.status, 'published') <> 'hidden'
           AND (pr.seller_reply IS NULL OR TRIM(pr.seller_reply) = '')
          THEN 1 ELSE 0 END) AS pendingReplies,
-       SUM(CASE WHEN pr.seller_reply IS NOT NULL AND TRIM(pr.seller_reply) <> '' THEN 1 ELSE 0 END) AS replied
+       SUM(CASE
+         WHEN COALESCE(pr.status, 'published') <> 'hidden'
+          AND pr.seller_reply IS NOT NULL AND TRIM(pr.seller_reply) <> ''
+         THEN 1 ELSE 0 END) AS repliedActive
      FROM product_reviews pr
      INNER JOIN products p ON p.id = pr.product_id
      WHERE p.store_id = ?`,
@@ -153,12 +161,13 @@ const readStats = async (storeId: number) => {
   );
   const row = (Array.isArray(rows) ? rows[0] : {}) as Record<string, unknown>;
   const totalReviews = Number(row.totalReviews) || 0;
-  const replied = Number(row.replied) || 0;
+  const activeTotal = Number(row.activeTotal) || 0;
+  const repliedActive = Number(row.repliedActive) || 0;
   return {
     totalReviews,
     averageRating: Number(row.averageRating) || 0,
     pendingReplies: Number(row.pendingReplies) || 0,
-    responseRate: totalReviews ? Math.round((replied / totalReviews) * 100) : 0,
+    responseRate: activeTotal > 0 ? Math.round((repliedActive / activeTotal) * 100) : 0,
     published: Number(row.published) || 0,
     pending: Number(row.pending) || 0,
     hidden: Number(row.hidden) || 0,
@@ -178,21 +187,36 @@ router.get(
       const sort = text(req.query.sort).toLowerCase() || "newest";
       const productId = positiveInt(req.query.productId, 0, 10_000_000);
       const rating = positiveInt(req.query.rating, 0, 5);
-      const where: Record<PropertyKey, unknown> = {};
+      const replyState = text(req.query.replyState).toLowerCase();
+      const andConditions: any[] = [];
 
-      if (REVIEW_STATUSES.has(status)) where.status = status;
-      if (productId > 0) where.productId = productId;
-      if (rating > 0) where.rating = rating;
+      if (REVIEW_STATUSES.has(status)) andConditions.push({ status });
+      if (productId > 0) andConditions.push({ productId });
+      if (rating > 0) andConditions.push({ rating });
+      if (replyState === "unreplied") {
+        andConditions.push({
+          status: { [Op.ne]: "hidden" },
+          [Op.or]: [{ sellerReply: null }, { sellerReply: "" }],
+        });
+      } else if (replyState === "replied") {
+        andConditions.push({
+          sellerReply: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }] },
+        });
+      }
       if (search) {
         const like = `%${search}%`;
-        where[Op.or] = [
-          { comment: { [Op.like]: like } },
-          { sellerReply: { [Op.like]: like } },
-          { "$product.name$": { [Op.like]: like } },
-          { "$product.sku$": { [Op.like]: like } },
-          { "$user.name$": { [Op.like]: like } },
-        ];
+        andConditions.push({
+          [Op.or]: [
+            { comment: { [Op.like]: like } },
+            { sellerReply: { [Op.like]: like } },
+            { "$product.name$": { [Op.like]: like } },
+            { "$product.sku$": { [Op.like]: like } },
+            { "$user.name$": { [Op.like]: like } },
+          ],
+        });
       }
+      const where: Record<PropertyKey, unknown> =
+        andConditions.length > 0 ? { [Op.and]: andConditions } : {};
 
       const orderMap: Record<string, Order> = {
         newest: [["createdAt", "DESC"], ["id", "DESC"]],
@@ -236,7 +260,9 @@ router.get(
   "/stores/:storeId/reviews/:reviewId",
   requireSellerStoreAccess(["PRODUCT_VIEW"]),
   asyncRoute(async (req, res) => {
-    const review = await findScopedReview(Number(req.params.storeId), Number(req.params.reviewId));
+    const reviewId = positiveInt(req.params.reviewId, 0, 10_000_000);
+    if (!reviewId) return res.status(400).json({ success: false, message: "Invalid review id." });
+    const review = await findScopedReview(Number(req.params.storeId), reviewId);
     if (!review) return res.status(404).json({ success: false, message: "Review not found." });
     return res.json({ success: true, data: serializeReview(review) });
   })
@@ -246,6 +272,8 @@ router.patch(
   "/stores/:storeId/reviews/:reviewId/reply",
   requireSellerStoreAccess(["PRODUCT_EDIT"]),
   asyncRoute(async (req, res) => {
+    const reviewId = positiveInt(req.params.reviewId, 0, 10_000_000);
+    if (!reviewId) return res.status(400).json({ success: false, message: "Invalid review id." });
     const reply = text(req.body?.reply);
     if (!reply || reply.length > 500) {
       return res.status(400).json({
@@ -253,14 +281,61 @@ router.patch(
         message: "Reply is required and must be 500 characters or fewer.",
       });
     }
-    const review = await findScopedReview(Number(req.params.storeId), Number(req.params.reviewId));
+    const storeId = Number(req.params.storeId);
+    const review = await findScopedReview(storeId, reviewId);
     if (!review) return res.status(404).json({ success: false, message: "Review not found." });
     await review.update({
       sellerReply: reply,
       repliedAt: new Date(),
       repliedByUserId: Number((req as any).user?.id) || null,
     });
-    const refreshed = await findScopedReview(Number(req.params.storeId), Number(req.params.reviewId));
+    const refreshed = await findScopedReview(storeId, reviewId);
+    const serialized = serializeReview(refreshed);
+
+    // Non-fatal in-app notification to buyer
+    try {
+      const buyerUserId = Number(serialized.userId || 0);
+      const sellerAccess = (req as any).sellerAccess;
+      const storeName = text(sellerAccess?.store?.name) || `Toko #${storeId}`;
+      if (buyerUserId > 0) {
+        await createNotification({
+          type: "REVIEW_REPLIED",
+          title: `${storeName} membalas ulasan Anda pada ${serialized.product.name}`,
+          meta: {
+            audience: "USER",
+            userId: buyerUserId,
+            reviewId: serialized.id,
+            productId: serialized.productId,
+            productSlug: serialized.product.slug,
+            storeId,
+            storeName,
+            route: "/user/my-reviews",
+          },
+        });
+      }
+    } catch (notifyErr) {
+      console.error("[seller/reviews] buyer reply notification failed", notifyErr);
+    }
+
+    return res.json({ success: true, data: serialized });
+  })
+);
+
+router.delete(
+  "/stores/:storeId/reviews/:reviewId/reply",
+  requireSellerStoreAccess(["PRODUCT_EDIT"]),
+  asyncRoute(async (req, res) => {
+    const reviewId = positiveInt(req.params.reviewId, 0, 10_000_000);
+    if (!reviewId) return res.status(400).json({ success: false, message: "Invalid review id." });
+    const storeId = Number(req.params.storeId);
+    const review = await findScopedReview(storeId, reviewId);
+    if (!review) return res.status(404).json({ success: false, message: "Review not found." });
+    await review.update({
+      sellerReply: null,
+      repliedAt: null,
+      repliedByUserId: null,
+    });
+    const refreshed = await findScopedReview(storeId, reviewId);
     return res.json({ success: true, data: serializeReview(refreshed) });
   })
 );
@@ -269,18 +344,21 @@ router.patch(
   "/stores/:storeId/reviews/:reviewId/status",
   requireSellerStoreAccess(["PRODUCT_EDIT"]),
   asyncRoute(async (req, res) => {
+    const reviewId = positiveInt(req.params.reviewId, 0, 10_000_000);
+    if (!reviewId) return res.status(400).json({ success: false, message: "Invalid review id." });
     const status = text(req.body?.status).toLowerCase();
     const reason = text(req.body?.reason);
     if (!["published", "hidden"].includes(status)) {
       return res.status(400).json({ success: false, message: "Status must be published or hidden." });
     }
-    const review = await findScopedReview(Number(req.params.storeId), Number(req.params.reviewId));
+    const storeId = Number(req.params.storeId);
+    const review = await findScopedReview(storeId, reviewId);
     if (!review) return res.status(404).json({ success: false, message: "Review not found." });
     await review.update({
       status: status as "published" | "hidden",
-      moderationReason: reason || null,
+      moderationReason: status === "hidden" ? (reason || null) : null,
     });
-    const refreshed = await findScopedReview(Number(req.params.storeId), Number(req.params.reviewId));
+    const refreshed = await findScopedReview(storeId, reviewId);
     return res.json({ success: true, data: serializeReview(refreshed) });
   })
 );
@@ -289,6 +367,8 @@ router.post(
   "/stores/:storeId/reviews/:reviewId/report",
   requireSellerStoreAccess(["PRODUCT_EDIT"]),
   asyncRoute(async (req, res) => {
+    const reviewId = positiveInt(req.params.reviewId, 0, 10_000_000);
+    if (!reviewId) return res.status(400).json({ success: false, message: "Invalid review id." });
     const reason = text(req.body?.reason);
     if (!reason || reason.length > 1000) {
       return res.status(400).json({
@@ -296,16 +376,41 @@ router.post(
         message: "Report reason is required and must be 1000 characters or fewer.",
       });
     }
-    const review = await findScopedReview(Number(req.params.storeId), Number(req.params.reviewId));
+    const storeId = Number(req.params.storeId);
+    const review = await findScopedReview(storeId, reviewId);
     if (!review) return res.status(404).json({ success: false, message: "Review not found." });
     const reportedAt = new Date();
     const reportedByUserId = Number((req as any).user?.id) || null;
     await review.update({ reportedAt, reportReason: reason, reportedByUserId });
-    const refreshed = await findScopedReview(Number(req.params.storeId), Number(req.params.reviewId));
+    const refreshed = await findScopedReview(storeId, reviewId);
+    const serialized = serializeReview(refreshed);
+
+    // Non-fatal in-app notification to Admin
+    try {
+      const sellerAccess = (req as any).sellerAccess;
+      const storeName = text(sellerAccess?.store?.name) || `Toko #${storeId}`;
+      await createNotification({
+        type: "REVIEW_REPORTED",
+        title: `Laporan ulasan produk dari ${storeName}: ${serialized.product.name}`,
+        meta: {
+          audience: "ADMIN",
+          reviewId: serialized.id,
+          productId: serialized.productId,
+          productName: serialized.product.name,
+          storeId,
+          storeName,
+          reportedByUserId,
+          reason,
+        },
+      });
+    } catch (notifyErr) {
+      console.error("[seller/reviews] admin report notification failed", notifyErr);
+    }
+
     return res.status(201).json({
       success: true,
       data: {
-        review: serializeReview(refreshed),
+        review: serialized,
         report: { reason, reportedAt, reportedByUserId },
       },
     });

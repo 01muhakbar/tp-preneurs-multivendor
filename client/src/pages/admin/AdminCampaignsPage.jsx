@@ -5,19 +5,22 @@ import { useTranslation } from "react-i18next";
 import toast from "react-hot-toast";
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Calendar,
   Check,
   CheckCircle2,
   ChevronRight,
+  Clock,
   Copy,
   ExternalLink,
   Eye,
   Globe,
   Image as ImageIcon,
-  Layers,
   Loader2,
+  Package,
   Percent,
-  RefreshCw,
+  Plus,
   RotateCcw,
   Save,
   Search,
@@ -26,23 +29,25 @@ import {
   Ticket,
   Trash2,
   Upload,
-  X,
+  Zap,
 } from "lucide-react";
 import {
   fetchAdminCoupons,
+  fetchAdminProducts,
   fetchAdminStoreCustomization,
   updateAdminStoreCustomization,
+  uploadAdminImage,
 } from "../../lib/adminApi.js";
-import { fileToDataUrl } from "../../utils/fileToDataUrl.js";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { formatCurrency } from "../../utils/format.js";
 
 const DEFAULT_OFFERS_ID = {
   pageHeader: {
     enabled: true,
-    eyebrow: "PROMO & PENAWARAN SPESIAL",
-    pageTitle: "Mega Offer Eksklusif",
+    eyebrow: "FLASH SALE & PROMO SPESIAL",
+    pageTitle: "Flash Sale",
     description:
-      "Nikmati penawaran harga terbaik untuk produk kreatif dan karya inovasi mahasiswa.",
+      "Nikmati penawaran terbatas untuk produk kreatif dan karya inovasi mahasiswa.",
     backgroundImageDataUrl: "",
   },
   superDiscount: {
@@ -51,18 +56,27 @@ const DEFAULT_OFFERS_ID = {
   },
   dealsSection: {
     enabled: true,
-    title: "Produk Promo Pilihan",
-    description: "Karya inovasi dan produk edupreneur dengan diskon spesial.",
+    title: "Produk Flash Sale Pilihan",
+    description: "Karya inovasi dan produk edupreneur dengan diskon spesial terbatas.",
+  },
+  flashSale: {
+    enabled: true,
+    startsAt: "",
+    endsAt: "",
+    showCountdown: true,
+    selectionMode: "auto_discounted",
+    productIds: [],
+    maxProducts: 12,
   },
 };
 
 const DEFAULT_OFFERS_EN = {
   pageHeader: {
     enabled: true,
-    eyebrow: "SPECIAL OFFERS & PROMOTIONS",
-    pageTitle: "Exclusive Mega Offer",
+    eyebrow: "FLASH SALE & SPECIAL OFFERS",
+    pageTitle: "Flash Sale",
     description:
-      "Enjoy the best deals on creative products and student innovation works.",
+      "Enjoy limited-time deals on creative products and student innovation works.",
     backgroundImageDataUrl: "",
   },
   superDiscount: {
@@ -71,10 +85,76 @@ const DEFAULT_OFFERS_EN = {
   },
   dealsSection: {
     enabled: true,
-    title: "Featured Promotional Deals",
+    title: "Flash Sale Products",
     description:
-      "Student innovation works and edupreneur products with exclusive discounts.",
+      "Curated student innovation works and edupreneur products with limited-time discounts.",
   },
+  flashSale: {
+    enabled: true,
+    startsAt: "",
+    endsAt: "",
+    showCountdown: true,
+    selectionMode: "auto_discounted",
+    productIds: [],
+    maxProducts: 12,
+  },
+};
+
+const toDateTimeLocalInput = (isoValue) => {
+  if (!isoValue) return "";
+  const parsed = new Date(isoValue);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  const hh = String(parsed.getHours()).padStart(2, "0");
+  const mm = String(parsed.getMinutes()).padStart(2, "0");
+  return `${y}-${m}-${d}T${hh}:${mm}`;
+};
+
+const fromDateTimeLocalInput = (localValue) => {
+  const raw = String(localValue || "").trim();
+  if (!raw) return "";
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+};
+
+const resolveCouponEligibility = (coupon) => {
+  const scopeType = String(coupon?.scopeType || "PLATFORM").toUpperCase();
+  const active = Boolean(coupon?.active ?? coupon?.published);
+  const now = Date.now();
+  const startsAtMs = coupon?.startsAt ? Date.parse(coupon.startsAt) : null;
+  const expiresAtMs = coupon?.expiresAt ? Date.parse(coupon.expiresAt) : null;
+
+  if (!active) {
+    return { eligible: false, statusKey: "inactive", labelId: "Nonaktif", labelEn: "Inactive" };
+  }
+  if (expiresAtMs && expiresAtMs < now) {
+    return { eligible: false, statusKey: "expired", labelId: "Kedaluwarsa", labelEn: "Expired" };
+  }
+  if (startsAtMs && startsAtMs > now) {
+    return { eligible: false, statusKey: "scheduled", labelId: "Terjadwal", labelEn: "Scheduled" };
+  }
+  if (scopeType !== "PLATFORM") {
+    return {
+      eligible: false,
+      statusKey: "store_only",
+      labelId: "Khusus Toko",
+      labelEn: "Store-scoped",
+    };
+  }
+  return { eligible: true, statusKey: "active", labelId: "Aktif", labelEn: "Active" };
+};
+
+const resolveFlashSaleStatus = (flashSale) => {
+  if (!flashSale?.enabled) return "disabled";
+  const now = Date.now();
+  const startMs = flashSale.startsAt ? Date.parse(flashSale.startsAt) : null;
+  const endMs = flashSale.endsAt ? Date.parse(flashSale.endsAt) : null;
+  if (startMs && now < startMs) return "scheduled";
+  if (endMs && now > endMs) return "ended";
+  if (startMs || endMs) return "live";
+  return "always_on";
 };
 
 function Switch({ checked, onChange, ariaLabel }) {
@@ -99,51 +179,49 @@ function Switch({ checked, onChange, ariaLabel }) {
 }
 
 export default function AdminCampaignsPage() {
-  const { t, i18n } = useTranslation("admin");
+  const { i18n } = useTranslation("admin");
   const queryClient = useQueryClient();
   const fileInputRef = useRef(null);
 
-  // Reactive language listener
-  const [, setLangTick] = useState(0);
-  useEffect(() => {
-    const handleSync = () => setLangTick((v) => v + 1);
-    i18n?.on?.("languageChanged", handleSync);
-    window.addEventListener("adminLanguageChange", handleSync);
-    window.addEventListener("store_language_changed", handleSync);
-    return () => {
-      i18n?.off?.("languageChanged", handleSync);
-      window.removeEventListener("adminLanguageChange", handleSync);
-      window.removeEventListener("store_language_changed", handleSync);
-    };
-  }, [i18n]);
-
-  const currentLang =
+  const uiIsId =
     String(i18n.language || "").toLowerCase().startsWith("id") ||
-    String(localStorage.getItem("adminLanguage") || "").toLowerCase().includes('"id"')
-      ? "id"
-      : "en";
-  const isId = currentLang === "id";
+    String(localStorage.getItem("adminLanguage") || "").toLowerCase().includes('"id"');
 
-  const [activeTab, setActiveTab] = useState("setup"); // "setup" | "coupons"
+  // Content language edited independently from Admin UI chrome language
+  const [contentLang, setContentLang] = useState(uiIsId ? "id" : "en");
+  const [activeTab, setActiveTab] = useState("setup"); // "setup" | "products" | "coupons"
   const [couponSearch, setCouponSearch] = useState("");
+  const [productSearch, setProductSearch] = useState("");
   const [copiedPreviewCode, setCopiedPreviewCode] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
 
-  const defaultForm = isId ? DEFAULT_OFFERS_ID : DEFAULT_OFFERS_EN;
+  const defaultForm = contentLang === "id" ? DEFAULT_OFFERS_ID : DEFAULT_OFFERS_EN;
   const [form, setForm] = useState(defaultForm);
 
-  // Fetch store customization for current language
   const customizationQuery = useQuery({
-    queryKey: ["admin-store-customization", currentLang],
-    queryFn: () => fetchAdminStoreCustomization(currentLang),
+    queryKey: ["admin-store-customization", contentLang],
+    queryFn: () => fetchAdminStoreCustomization(contentLang),
     staleTime: 30_000,
   });
 
-  // Fetch platform coupons for selector and table
   const couponsQuery = useQuery({
     queryKey: ["admin-coupons-for-campaigns"],
     queryFn: () => fetchAdminCoupons({ page: 1, limit: 100 }),
     staleTime: 60_000,
+  });
+
+  const productsQuery = useQuery({
+    queryKey: ["admin-products-for-flash-sale", productSearch],
+    queryFn: () =>
+      fetchAdminProducts({
+        page: 1,
+        limit: 60,
+        q: productSearch.trim() || undefined,
+        published: "true",
+      }),
+    staleTime: 30_000,
   });
 
   const availableCoupons = useMemo(() => {
@@ -156,6 +234,11 @@ export default function AdminCampaignsPage() {
     return raw.filter((c) => c && c.code);
   }, [couponsQuery.data]);
 
+  const eligibleCoupons = useMemo(
+    () => availableCoupons.filter((c) => resolveCouponEligibility(c).eligible),
+    [availableCoupons]
+  );
+
   const filteredCoupons = useMemo(() => {
     if (!couponSearch.trim()) return availableCoupons;
     const q = couponSearch.toLowerCase().trim();
@@ -166,13 +249,30 @@ export default function AdminCampaignsPage() {
     );
   }, [availableCoupons, couponSearch]);
 
-  // Sync form when customization data loads or currentLang changes
+  const catalogProducts = useMemo(() => {
+    const raw =
+      productsQuery.data?.items ??
+      productsQuery.data?.data?.items ??
+      productsQuery.data?.products ??
+      [];
+    return Array.isArray(raw) ? raw : [];
+  }, [productsQuery.data]);
+
+  const productLookupRef = useRef(new Map());
+  useEffect(() => {
+    catalogProducts.forEach((p) => {
+      if (p?.id) productLookupRef.current.set(Number(p.id), p);
+    });
+  }, [catalogProducts]);
+
+  // Sync form when remote data loads for selected contentLang
   useEffect(() => {
     const remoteOffers =
       customizationQuery.data?.customization?.offers ||
       customizationQuery.data?.offers;
 
     if (remoteOffers) {
+      const remoteFlash = remoteOffers.flashSale || {};
       setForm({
         pageHeader: {
           enabled:
@@ -210,13 +310,37 @@ export default function AdminCampaignsPage() {
           description:
             remoteOffers.dealsSection?.description || defaultForm.dealsSection.description,
         },
+        flashSale: {
+          enabled:
+            typeof remoteFlash.enabled === "boolean"
+              ? remoteFlash.enabled
+              : defaultForm.flashSale.enabled,
+          startsAt: remoteFlash.startsAt || "",
+          endsAt: remoteFlash.endsAt || "",
+          showCountdown:
+            typeof remoteFlash.showCountdown === "boolean"
+              ? remoteFlash.showCountdown
+              : defaultForm.flashSale.showCountdown,
+          selectionMode:
+            remoteFlash.selectionMode === "curated" ? "curated" : "auto_discounted",
+          productIds: Array.isArray(remoteFlash.productIds)
+            ? remoteFlash.productIds.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0)
+            : [],
+          maxProducts: Number(remoteFlash.maxProducts) || 12,
+        },
       });
+      setIsDirty(false);
     } else if (!customizationQuery.isLoading) {
       setForm(defaultForm);
+      setIsDirty(false);
     }
-  }, [customizationQuery.data, customizationQuery.isLoading, currentLang]);
+  }, [customizationQuery.data, customizationQuery.isLoading, contentLang]);
 
-  // Selected coupon details
+  const updateForm = (updater) => {
+    setForm((prev) => (typeof updater === "function" ? updater(prev) : updater));
+    setIsDirty(true);
+  };
+
   const selectedCoupon = useMemo(() => {
     if (
       !form.superDiscount.activeCouponCode ||
@@ -230,41 +354,58 @@ export default function AdminCampaignsPage() {
     );
   }, [form.superDiscount.activeCouponCode, availableCoupons]);
 
-  // Language switch handler with full cross-app synchronization
-  const handleSwitchLanguage = (lang) => {
-    const nextLang = lang === "id" ? "id" : "en";
-    i18n.changeLanguage(nextLang);
-    const storedObj = {
-      isoCode: nextLang,
-      name: nextLang === "id" ? "Bahasa Indonesia" : "English",
-      flag: nextLang === "id" ? "🇮🇩" : "🇺🇸",
-    };
-    try {
-      localStorage.setItem("adminLanguage", JSON.stringify(storedObj));
-      window.dispatchEvent(
-        new CustomEvent("adminLanguageChange", { detail: storedObj })
+  const selectedCouponEligibility = selectedCoupon
+    ? resolveCouponEligibility(selectedCoupon)
+    : null;
+
+  const flashSaleStatus = useMemo(
+    () => resolveFlashSaleStatus(form.flashSale),
+    [form.flashSale]
+  );
+
+  const handleSwitchContentLang = (nextLang) => {
+    const normalized = nextLang === "id" ? "id" : "en";
+    if (normalized === contentLang) return;
+    if (isDirty) {
+      const ok = window.confirm(
+        uiIsId
+          ? "Ada perubahan yang belum disimpan pada bahasa saat ini. Tetap pindah bahasa konten?"
+          : "You have unsaved changes in the current content language. Switch anyway?"
       );
-    } catch {}
+      if (!ok) return;
+    }
+    setContentLang(normalized);
   };
 
-  // Restore official preset
   const handleRestoreDefaults = () => {
     const confirmed = window.confirm(
-      t(
-        "campaigns.Restore official TP Preneurs preset?",
-        "Restore official TP Preneurs preset?"
-      )
+      uiIsId
+        ? "Pulihkan preset resmi Flash Sale TP Preneurs? (Klik Simpan Perubahan untuk menerapkan ke storefront.)"
+        : "Restore official TP Preneurs Flash Sale preset? (Click Save Changes to apply live.)"
     );
     if (!confirmed) return;
-    setForm(defaultForm);
-    toast.success(
-      t("campaigns.Preset restored", "Official preset restored.")
+    updateForm(defaultForm);
+    toast(
+      uiIsId
+        ? "Preset dipulihkan di formulir. Klik 'Simpan Perubahan' untuk menerbitkan."
+        : "Preset restored in form. Click 'Save Changes' to publish."
     );
   };
 
-  // Save mutation
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (
+        form.flashSale.startsAt &&
+        form.flashSale.endsAt &&
+        Date.parse(form.flashSale.endsAt) < Date.parse(form.flashSale.startsAt)
+      ) {
+        throw new Error(
+          uiIsId
+            ? "Waktu berakhir Flash Sale tidak boleh lebih awal dari waktu mulai."
+            : "Flash Sale end time must be after start time."
+        );
+      }
+
       const payload = {
         offers: {
           pageHeader: {
@@ -275,6 +416,9 @@ export default function AdminCampaignsPage() {
             backgroundImageDataUrl: String(
               form.pageHeader.backgroundImageDataUrl || ""
             ).trim(),
+            backgroundImageCleared: !String(
+              form.pageHeader.backgroundImageDataUrl || ""
+            ).trim(),
           },
           superDiscount: {
             enabled: Boolean(form.superDiscount.enabled),
@@ -283,84 +427,99 @@ export default function AdminCampaignsPage() {
             )
               .trim()
               .toUpperCase(),
-            selectionStatus:
-              form.superDiscount.activeCouponCode === "ALL" ? "all" : "valid",
-            couponSnapshot: selectedCoupon
-              ? {
-                  code: selectedCoupon.code,
-                  discountType: selectedCoupon.discountType || "percent",
-                  amount: Number(selectedCoupon.amount) || 0,
-                  minSpend: Number(selectedCoupon.minSpend) || 0,
-                  scopeType: selectedCoupon.scopeType || "PLATFORM",
-                  startsAt: selectedCoupon.startsAt || "",
-                  expiresAt: selectedCoupon.expiresAt || "",
-                }
-              : null,
           },
           dealsSection: {
             enabled: Boolean(form.dealsSection.enabled),
             title: String(form.dealsSection.title || "").trim(),
             description: String(form.dealsSection.description || "").trim(),
           },
+          flashSale: {
+            enabled: Boolean(form.flashSale.enabled),
+            startsAt: form.flashSale.startsAt || "",
+            endsAt: form.flashSale.endsAt || "",
+            showCountdown: Boolean(form.flashSale.showCountdown),
+            selectionMode:
+              form.flashSale.selectionMode === "curated"
+                ? "curated"
+                : "auto_discounted",
+            productIds: form.flashSale.productIds,
+            maxProducts: Math.min(48, Math.max(4, Number(form.flashSale.maxProducts) || 12)),
+          },
         },
         isPublished: true,
       };
 
-      return updateAdminStoreCustomization(currentLang, payload);
+      return updateAdminStoreCustomization(contentLang, payload);
     },
-    onSuccess: () => {
+    onSuccess: async () => {
+      setIsDirty(false);
       toast.success(
-        t(
-          "campaigns.Settings saved successfully.",
-          "Settings saved successfully."
-        )
+        uiIsId
+          ? `Pengaturan Flash Sale (${contentLang.toUpperCase()}) berhasil disimpan & diterbitkan!`
+          : `Flash Sale (${contentLang.toUpperCase()}) settings saved and published!`
       );
-      queryClient.invalidateQueries({ queryKey: ["admin-store-customization"] });
-      queryClient.invalidateQueries({ queryKey: ["store-customization"] });
-      queryClient.invalidateQueries({ queryKey: ["public-store-customization"] });
-      queryClient.invalidateQueries({ queryKey: ["storefront", "customization"] });
-      queryClient.invalidateQueries({ queryKey: ["coupons"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-store-customization"] }),
+        queryClient.invalidateQueries({ queryKey: ["store-customization"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-store-customization"] }),
+        queryClient.invalidateQueries({ queryKey: ["storefront", "customization"] }),
+        queryClient.invalidateQueries({ queryKey: ["store-coupons-all"] }),
+        queryClient.invalidateQueries({ queryKey: ["storefront", "products"] }),
+      ]);
     },
     onError: (err) => {
       toast.error(
         err?.response?.data?.message ||
-          t("campaigns.Failed to save settings.", "Failed to save settings.")
+          err?.message ||
+          (uiIsId ? "Gagal menyimpan pengaturan Flash Sale." : "Failed to save Flash Sale settings.")
       );
     },
   });
 
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
 
     setUploadError("");
     const validTypes = ["image/jpeg", "image/png", "image/webp"];
     if (!validTypes.includes(file.type)) {
       setUploadError(
-        t(
-          "campaigns.Only JPG, PNG, or WebP files are allowed.",
-          "Only JPG, PNG, or WebP files are allowed."
-        )
+        uiIsId
+          ? "Hanya format JPG, PNG, atau WebP yang diizinkan."
+          : "Only JPG, PNG, or WebP files are allowed."
       );
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
+    if (file.size > 5 * 1024 * 1024) {
       setUploadError(
-        t("campaigns.Maximum image size is 2MB.", "Maximum image size is 2MB.")
+        uiIsId ? "Ukuran gambar maksimal 5MB." : "Maximum image size is 5MB."
       );
       return;
     }
 
+    setUploadingBanner(true);
     try {
-      const dataUrl = await fileToDataUrl(file);
-      setForm((prev) => ({
+      const uploaded = await uploadAdminImage(file);
+      const uploadedUrl = String(uploaded?.url || "").trim();
+      if (!uploadedUrl) throw new Error("Upload did not return image URL.");
+      updateForm((prev) => ({
         ...prev,
-        pageHeader: { ...prev.pageHeader, backgroundImageDataUrl: dataUrl },
+        pageHeader: { ...prev.pageHeader, backgroundImageDataUrl: uploadedUrl },
       }));
-    } catch {
-      setUploadError(
-        t("campaigns.Failed to load image file.", "Failed to load image file.")
+      toast.success(
+        uiIsId
+          ? "Gambar banner tersimpan di database. Klik Simpan Perubahan untuk menerbitkan."
+          : "Banner image uploaded to database. Click Save Changes to publish."
       );
+    } catch (err) {
+      setUploadError(
+        err?.response?.data?.message ||
+          err?.message ||
+          (uiIsId ? "Gagal mengunggah gambar banner." : "Failed to upload banner image.")
+      );
+    } finally {
+      setUploadingBanner(false);
     }
   };
 
@@ -372,14 +531,81 @@ export default function AdminCampaignsPage() {
     setTimeout(() => setCopiedPreviewCode(false), 2000);
   };
 
-  const isCampaignActive =
-    form.pageHeader.enabled ||
-    form.superDiscount.enabled ||
-    form.dealsSection.enabled;
+  const toggleCuratedProduct = (productId) => {
+    const id = Number(productId);
+    if (!id) return;
+    updateForm((prev) => {
+      const exists = prev.flashSale.productIds.includes(id);
+      const nextIds = exists
+        ? prev.flashSale.productIds.filter((v) => v !== id)
+        : [...prev.flashSale.productIds, id].slice(0, 48);
+      return {
+        ...prev,
+        flashSale: {
+          ...prev.flashSale,
+          selectionMode: "curated",
+          productIds: nextIds,
+        },
+      };
+    });
+  };
+
+  const moveCuratedProduct = (index, direction) => {
+    updateForm((prev) => {
+      const list = [...prev.flashSale.productIds];
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= list.length) return prev;
+      [list[index], list[targetIndex]] = [list[targetIndex], list[index]];
+      return {
+        ...prev,
+        flashSale: { ...prev.flashSale, productIds: list },
+      };
+    });
+  };
+
+  const setQuick24hSchedule = () => {
+    const now = new Date();
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    updateForm((prev) => ({
+      ...prev,
+      flashSale: {
+        ...prev.flashSale,
+        enabled: true,
+        showCountdown: true,
+        startsAt: now.toISOString(),
+        endsAt: tomorrow.toISOString(),
+      },
+    }));
+  };
+
+  const bannerPreviewSrc = resolveAssetUrl(form.pageHeader.backgroundImageDataUrl);
+  const statusBadgeMap = {
+    live: {
+      dot: "bg-emerald-500 animate-pulse",
+      label: uiIsId ? "Sedang Berlangsung" : "Live Now",
+    },
+    scheduled: {
+      dot: "bg-sky-500",
+      label: uiIsId ? "Terjadwal" : "Scheduled",
+    },
+    ended: {
+      dot: "bg-rose-500",
+      label: uiIsId ? "Sesi Berakhir" : "Ended",
+    },
+    disabled: {
+      dot: "bg-slate-400",
+      label: uiIsId ? "Nonaktif" : "Disabled",
+    },
+    always_on: {
+      dot: "bg-emerald-500",
+      label: uiIsId ? "Aktif (Tanpa Batas)" : "Active (Always On)",
+    },
+  };
+  const currentStatusMeta = statusBadgeMap[flashSaleStatus] || statusBadgeMap.always_on;
 
   return (
     <div className="space-y-6 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
-      {/* Top Header & Breadcrumbs */}
+      {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-slate-200 pb-5 dark:border-slate-800">
         <div>
           <nav className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -387,62 +613,58 @@ export default function AdminCampaignsPage() {
               to="/admin/catalog/products"
               className="hover:text-[#034c85] dark:hover:text-sky-400 transition"
             >
-              {t("campaigns.Catalog", "Catalog")}
+              {uiIsId ? "Katalog" : "Catalog"}
             </Link>
             <ChevronRight size={13} className="text-slate-400" />
-            <span className="text-[#fe6f05] font-bold">
-              {t("campaigns.Campaigns & Mega Offer", "Campaigns & Mega Offer")}
-            </span>
+            <span className="text-[#fe6f05] font-bold">Flash Sale</span>
           </nav>
 
           <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2.5 sm:text-3xl">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#034c85]/20 bg-[#034c85]/10 text-[#034c85] dark:border-sky-500/30 dark:bg-sky-950/50 dark:text-sky-300">
-              <Sparkles className="h-5 w-5" />
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#fe6f05]/30 bg-[#fe6f05]/15 text-[#fe6f05]">
+              <Zap className="h-5 w-5" />
             </span>
-            {t("campaigns.Campaigns & Mega Offer", "Campaigns & Mega Offer")}
+            {uiIsId ? "Flash Sale & Promo" : "Flash Sale & Offers"}
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {t(
-              "campaigns.Manage Mega Offer promotional banner, featured vouchers, and discounted deals in storefront.",
-              "Manage Mega Offer promotional banner, featured vouchers, and discounted deals in storefront."
-            )}
+            {uiIsId
+              ? "Kelola jadwal countdown Flash Sale, banner promo, kurasi produk diskon, dan voucher unggulan pada halaman /offers & /flash-sale."
+              : "Manage Flash Sale countdown schedule, promotional banner, curated deals, and featured vouchers for /offers & /flash-sale."}
           </p>
         </div>
 
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {/* External View Link */}
           <Link
-            to="/offers"
+            to="/flash-sale"
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-[#034c85] hover:bg-slate-50 hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-[#034c85] dark:hover:text-[#38bdf8]"
-            title={t("campaigns.View Live Offers", "View Live Offers")}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-[#034c85] hover:bg-slate-50 hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-400 dark:hover:text-sky-300"
           >
             <ExternalLink className="h-3.5 w-3.5 text-[#034c85] dark:text-sky-400" />
-            <span>{t("campaigns.View Live Offers", "View Live Offers")}</span>
+            <span>{uiIsId ? "Lihat Live Flash Sale" : "View Live Flash Sale"}</span>
           </Link>
 
-          {/* Restore Preset Button */}
           <button
             type="button"
             onClick={handleRestoreDefaults}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-amber-400 hover:bg-amber-50/50 hover:text-amber-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-amber-500/50 dark:hover:text-amber-400"
-            title={t("campaigns.Restore Defaults", "Restore Defaults")}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-amber-400 hover:bg-amber-50/50 hover:text-amber-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
           >
             <RotateCcw className="h-3.5 w-3.5 text-amber-500" />
             <span className="hidden sm:inline">
-              {t("campaigns.Restore Defaults", "Restore Defaults")}
+              {uiIsId ? "Pulihkan Bawaan" : "Restore Defaults"}
             </span>
           </button>
 
-          {/* Synchronized Language Switcher */}
-          <div className="inline-flex h-10 items-center rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800">
+          {/* Content Language Switcher (does not hijack Admin UI chrome language) */}
+          <div
+            className="inline-flex h-10 items-center rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-800"
+            title={uiIsId ? "Pilih bahasa konten Flash Sale" : "Select Flash Sale content language"}
+          >
             <button
               type="button"
-              onClick={() => handleSwitchLanguage("id")}
+              onClick={() => handleSwitchContentLang("id")}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                isId
+                contentLang === "id"
                   ? "bg-[#034c85] text-white shadow-sm"
                   : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
               }`}
@@ -452,9 +674,9 @@ export default function AdminCampaignsPage() {
             </button>
             <button
               type="button"
-              onClick={() => handleSwitchLanguage("en")}
+              onClick={() => handleSwitchContentLang("en")}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                !isId
+                contentLang === "en"
                   ? "bg-[#034c85] text-white shadow-sm"
                   : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
               }`}
@@ -464,12 +686,11 @@ export default function AdminCampaignsPage() {
             </button>
           </div>
 
-          {/* Save Button */}
           <button
             type="button"
             onClick={() => saveMutation.mutate()}
-            disabled={saveMutation.isPending}
-            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#fe6f05] px-5 text-xs font-bold text-white shadow-md shadow-[#fe6f05]/20 transition hover:bg-[#e05e00] focus:outline-none focus:ring-2 focus:ring-[#fe6f05]/30 disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={saveMutation.isPending || uploadingBanner}
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#fe6f05] px-5 text-xs font-bold text-white shadow-md shadow-[#fe6f05]/25 transition hover:bg-[#e05e00] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {saveMutation.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -478,162 +699,304 @@ export default function AdminCampaignsPage() {
             )}
             <span>
               {saveMutation.isPending
-                ? t("campaigns.Saving...", "Saving...")
-                : t("campaigns.Save Changes", "Save Changes")}
+                ? uiIsId
+                  ? "Menyimpan..."
+                  : "Saving..."
+                : uiIsId
+                  ? "Simpan Perubahan"
+                  : "Save Changes"}
             </span>
           </button>
         </div>
       </div>
 
-      {/* 4 KPI Summary Cards with Elegant Top Border Accents */}
-      <section
-        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
-        aria-label="Campaign Overview"
-      >
-        {/* KPI 1: Campaign Status */}
-        <article className="relative overflow-hidden rounded-2xl border border-slate-200 border-t-2 border-t-[#034c85] bg-white p-4 shadow-sm transition hover:shadow-md dark:border-slate-800 dark:border-t-[#034c85] dark:bg-slate-900">
+      {/* Unsaved Changes Banner */}
+      {isDirty ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-[#fe6f05]" />
+            <span>
+              {uiIsId
+                ? `Ada perubahan belum disimpan untuk konten bahasa ${contentLang.toUpperCase()}. Klik 'Simpan Perubahan' agar tampil realtime di storefront.`
+                : `You have unsaved changes for ${contentLang.toUpperCase()} content. Click 'Save Changes' to publish live.`}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => saveMutation.mutate()}
+            disabled={saveMutation.isPending || uploadingBanner}
+            className="rounded-lg bg-[#fe6f05] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#e05e00]"
+          >
+            {uiIsId ? "Simpan Sekarang" : "Save Now"}
+          </button>
+        </div>
+      ) : null}
+
+      {/* 4 KPI Summary Cards */}
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Flash Sale Overview">
+        <article className="relative overflow-hidden rounded-2xl border border-slate-200 border-t-2 border-t-[#fe6f05] bg-white p-4 shadow-sm dark:border-slate-800 dark:border-t-[#fe6f05] dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {t("campaigns.Campaign Status", "Campaign Status")}
+              {uiIsId ? "Status Flash Sale" : "Flash Sale Status"}
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#fe6f05]/15 text-[#fe6f05]">
+              <Zap className="h-4 w-4" />
+            </span>
+          </div>
+          <div className="mt-2.5 flex items-center gap-2">
+            <span className={`h-2.5 w-2.5 rounded-full ${currentStatusMeta.dot}`} />
+            <strong className="text-base font-bold text-slate-900 dark:text-slate-100">
+              {currentStatusMeta.label}
+            </strong>
+          </div>
+        </article>
+
+        <article className="relative overflow-hidden rounded-2xl border border-slate-200 border-t-2 border-t-[#034c85] bg-white p-4 shadow-sm dark:border-slate-800 dark:border-t-[#034c85] dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              {uiIsId ? "Countdown Timer" : "Countdown Timer"}
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#034c85]/10 text-[#034c85] dark:bg-sky-950/50 dark:text-sky-300">
-              <Sparkles className="h-4 w-4" />
+              <Clock className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2.5 flex items-center gap-2">
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                isCampaignActive ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
-              }`}
-            />
-            <strong className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {isCampaignActive
-                ? t("campaigns.Active in Store", "Active in Store")
-                : t("campaigns.Draft Mode", "Draft Mode")}
+            <strong className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
+              {form.flashSale.showCountdown && (form.flashSale.startsAt || form.flashSale.endsAt)
+                ? uiIsId
+                  ? "Aktif di Halaman"
+                  : "Active Live"
+                : uiIsId
+                  ? "Tanpa Jadwal"
+                  : "No Schedule"}
             </strong>
           </div>
         </article>
 
-        {/* KPI 2: Hero Banner */}
-        <article className="relative overflow-hidden rounded-2xl border border-slate-200 border-t-2 border-t-[#034c85] bg-white p-4 shadow-sm transition hover:shadow-md dark:border-slate-800 dark:border-t-[#034c85] dark:bg-slate-900">
+        <article className="relative overflow-hidden rounded-2xl border border-slate-200 border-t-2 border-t-[#fe6f05] bg-white p-4 shadow-sm dark:border-slate-800 dark:border-t-[#fe6f05] dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {t("campaigns.Hero Banner", "Hero Banner")}
+              {uiIsId ? "Voucher Unggulan" : "Featured Voucher"}
             </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-[#034c85] dark:bg-blue-950/50 dark:text-sky-300">
-              <ImageIcon className="h-4 w-4" />
-            </span>
-          </div>
-          <div className="mt-2.5 flex items-center gap-2">
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                form.pageHeader.enabled ? "bg-emerald-500" : "bg-slate-400"
-              }`}
-            />
-            <strong className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {form.pageHeader.enabled
-                ? t("campaigns.Active", "Active")
-                : t("campaigns.Disabled", "Disabled")}
-            </strong>
-          </div>
-        </article>
-
-        {/* KPI 3: Featured Voucher */}
-        <article className="relative overflow-hidden rounded-2xl border border-slate-200 border-t-2 border-t-[#fe6f05] bg-white p-4 shadow-sm transition hover:shadow-md dark:border-slate-800 dark:border-t-[#fe6f05] dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {t("campaigns.Featured Voucher", "Featured Voucher")}
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#fe6f05]/10 text-[#fe6f05] dark:bg-orange-950/40">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#fe6f05]/10 text-[#fe6f05]">
               <Ticket className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2.5 flex items-center gap-2 min-w-0">
             <strong className="text-base font-bold text-slate-900 dark:text-slate-100 truncate font-mono">
               {!form.superDiscount.enabled
-                ? t("campaigns.Disabled", "Disabled")
+                ? uiIsId
+                  ? "Nonaktif"
+                  : "Disabled"
                 : form.superDiscount.activeCouponCode === "ALL"
-                  ? isId
-                    ? "Semua Kupon (ALL)"
-                    : "All Coupons (ALL)"
+                  ? uiIsId
+                    ? "Semua Kupon Aktif"
+                    : "All Active Coupons"
                   : selectedCoupon?.code || form.superDiscount.activeCouponCode}
             </strong>
           </div>
         </article>
 
-        {/* KPI 4: Deals Showcase */}
-        <article className="relative overflow-hidden rounded-2xl border border-slate-200 border-t-2 border-t-emerald-500 bg-white p-4 shadow-sm transition hover:shadow-md dark:border-slate-800 dark:border-t-emerald-500 dark:bg-slate-900">
+        <article className="relative overflow-hidden rounded-2xl border border-slate-200 border-t-2 border-t-emerald-500 bg-white p-4 shadow-sm dark:border-slate-800 dark:border-t-emerald-500 dark:bg-slate-900">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {t("campaigns.Deals Showcase", "Deals Showcase")}
+              {uiIsId ? "Produk Flash Sale" : "Flash Sale Products"}
             </span>
             <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
-              <Percent className="h-4 w-4" />
+              <Package className="h-4 w-4" />
             </span>
           </div>
           <div className="mt-2.5 flex items-center gap-2">
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                form.dealsSection.enabled ? "bg-emerald-500" : "bg-slate-400"
-              }`}
-            />
             <strong className="text-base font-bold text-slate-900 dark:text-slate-100">
-              {form.dealsSection.enabled
-                ? t("campaigns.Active", "Active")
-                : t("campaigns.Disabled", "Disabled")}
+              {form.flashSale.selectionMode === "curated"
+                ? uiIsId
+                  ? `${form.flashSale.productIds.length} Produk Terkurasi`
+                  : `${form.flashSale.productIds.length} Curated`
+                : uiIsId
+                  ? `Otomatis (Maks ${form.flashSale.maxProducts})`
+                  : `Auto (Max ${form.flashSale.maxProducts})`}
             </strong>
           </div>
         </article>
       </section>
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveTab("setup")}
-            className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs sm:text-sm font-bold transition ${
-              activeTab === "setup"
-                ? "border-[#034c85] text-[#034c85] dark:border-sky-400 dark:text-sky-300"
-                : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-            }`}
-          >
-            <Sparkles className="h-4 w-4" />
-            <span>{t("campaigns.Campaign Setup", "Campaign Setup")}</span>
-          </button>
+      {/* Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => setActiveTab("setup")}
+          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-xs sm:text-sm font-bold transition ${
+            activeTab === "setup"
+              ? "border-[#fe6f05] text-[#fe6f05]"
+              : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+          }`}
+        >
+          <Zap className="h-4 w-4" />
+          <span>{uiIsId ? "Pengaturan & Jadwal" : "Flash Sale Setup"}</span>
+        </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab("coupons")}
-            className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs sm:text-sm font-bold transition ${
-              activeTab === "coupons"
-                ? "border-[#034c85] text-[#034c85] dark:border-sky-400 dark:text-sky-300"
-                : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-            }`}
-          >
-            <Ticket className="h-4 w-4" />
-            <span>{t("campaigns.Active Promo Coupons", "Active Promo Coupons")}</span>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {availableCoupons.length}
-            </span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setActiveTab("products")}
+          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-xs sm:text-sm font-bold transition ${
+            activeTab === "products"
+              ? "border-[#fe6f05] text-[#fe6f05]"
+              : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+          }`}
+        >
+          <Package className="h-4 w-4" />
+          <span>{uiIsId ? "Produk Flash Sale" : "Flash Sale Products"}</span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            {form.flashSale.selectionMode === "curated"
+              ? form.flashSale.productIds.length
+              : "Auto"}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("coupons")}
+          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2.5 text-xs sm:text-sm font-bold transition ${
+            activeTab === "coupons"
+              ? "border-[#fe6f05] text-[#fe6f05]"
+              : "border-transparent text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+          }`}
+        >
+          <Ticket className="h-4 w-4" />
+          <span>{uiIsId ? "Kupon Promo" : "Promo Coupons"}</span>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            {eligibleCoupons.length}/{availableCoupons.length}
+          </span>
+        </button>
       </div>
 
       {customizationQuery.isLoading ? (
         <div className="flex h-64 items-center justify-center rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
           <div className="flex items-center gap-3 text-sm font-semibold text-slate-500">
             <Loader2 className="h-5 w-5 animate-spin text-[#034c85]" />
-            <span>
-              {t("campaigns.Loading campaign data...", "Loading campaign data...")}
-            </span>
+            <span>{uiIsId ? "Memuat pengaturan Flash Sale..." : "Loading Flash Sale settings..."}</span>
           </div>
         </div>
       ) : activeTab === "setup" ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Main Configuration Form (Left - 7 cols) */}
+          {/* Left Form Column (7 cols) */}
           <div className="space-y-6 lg:col-span-7">
-            {/* Card 1: Mega Offer Hero Banner */}
+            {/* Card 0: Flash Sale Schedule & Countdown */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fe6f05]/15 text-[#fe6f05]">
+                    <Clock className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                      {uiIsId ? "Jadwal & Countdown Flash Sale" : "Flash Sale Schedule & Countdown"}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {uiIsId
+                        ? "Atur rentang waktu sesi Flash Sale dan tampilkan hitung mundur realtime."
+                        : "Configure Flash Sale session window and live countdown timer."}
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  checked={form.flashSale.enabled}
+                  onChange={(checked) =>
+                    updateForm((prev) => ({
+                      ...prev,
+                      flashSale: { ...prev.flashSale, enabled: checked },
+                    }))
+                  }
+                  ariaLabel="Toggle Flash Sale Schedule"
+                />
+              </div>
+
+              <div className="mt-5 space-y-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      {uiIsId ? "Waktu Mulai" : "Start Date & Time"}
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={toDateTimeLocalInput(form.flashSale.startsAt)}
+                      onChange={(e) =>
+                        updateForm((prev) => ({
+                          ...prev,
+                          flashSale: {
+                            ...prev.flashSale,
+                            startsAt: fromDateTimeLocalInput(e.target.value),
+                          },
+                        }))
+                      }
+                      className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                      {uiIsId ? "Waktu Berakhir" : "End Date & Time"}
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={toDateTimeLocalInput(form.flashSale.endsAt)}
+                      onChange={(e) =>
+                        updateForm((prev) => ({
+                          ...prev,
+                          flashSale: {
+                            ...prev.flashSale,
+                            endsAt: fromDateTimeLocalInput(e.target.value),
+                          },
+                        }))
+                      }
+                      className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+                  <div className="flex items-center gap-2.5">
+                    <Switch
+                      checked={form.flashSale.showCountdown}
+                      onChange={(checked) =>
+                        updateForm((prev) => ({
+                          ...prev,
+                          flashSale: { ...prev.flashSale, showCountdown: checked },
+                        }))
+                      }
+                      ariaLabel="Toggle Countdown Display"
+                    />
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      {uiIsId ? "Tampilkan Countdown Timer di Banner" : "Display Live Countdown Timer"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={setQuick24hSchedule}
+                      className="rounded-lg border border-[#fe6f05]/40 bg-[#fe6f05]/10 px-2.5 py-1 text-[11px] font-bold text-[#fe6f05] hover:bg-[#fe6f05]/20"
+                    >
+                      {uiIsId ? "Set 24 Jam dari Sekarang" : "Set Next 24 Hours"}
+                    </button>
+                    {form.flashSale.startsAt || form.flashSale.endsAt ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateForm((prev) => ({
+                            ...prev,
+                            flashSale: { ...prev.flashSale, startsAt: "", endsAt: "" },
+                          }))
+                        }
+                        className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      >
+                        {uiIsId ? "Reset Jadwal" : "Clear"}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Card 1: Hero Banner */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
                 <div className="flex items-center gap-3">
@@ -642,18 +1005,14 @@ export default function AdminCampaignsPage() {
                   </div>
                   <div>
                     <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                      {t(
-                        "campaigns.Mega Offer Banner (Hero)",
-                        "Mega Offer Banner (Hero)"
-                      )}
+                      {uiIsId ? `Banner Hero Flash Sale (${contentLang.toUpperCase()})` : `Flash Sale Hero Banner (${contentLang.toUpperCase()})`}
                     </h2>
                   </div>
                 </div>
-
                 <Switch
                   checked={form.pageHeader.enabled}
                   onChange={(checked) =>
-                    setForm((prev) => ({
+                    updateForm((prev) => ({
                       ...prev,
                       pageHeader: { ...prev.pageHeader, enabled: checked },
                     }))
@@ -663,105 +1022,87 @@ export default function AdminCampaignsPage() {
               </div>
 
               <div className="mt-5 space-y-4">
-                {/* Eyebrow badge */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    {t("campaigns.Eyebrow Tag", "Eyebrow Tag")}
+                    {uiIsId ? "Tag Badge (Eyebrow)" : "Eyebrow Tag"}
                   </label>
                   <input
                     type="text"
                     value={form.pageHeader.eyebrow}
                     onChange={(e) =>
-                      setForm((prev) => ({
+                      updateForm((prev) => ({
                         ...prev,
-                        pageHeader: {
-                          ...prev.pageHeader,
-                          eyebrow: e.target.value,
-                        },
+                        pageHeader: { ...prev.pageHeader, eyebrow: e.target.value },
                       }))
                     }
-                    placeholder="e.g. PROMO & PENAWARAN SPESIAL"
-                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    placeholder="FLASH SALE & PROMO SPESIAL"
+                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
 
-                {/* Banner Title */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    {t("campaigns.Banner Title", "Banner Title")}
+                    {uiIsId ? "Judul Banner" : "Banner Title"}
                   </label>
                   <input
                     type="text"
                     value={form.pageHeader.pageTitle}
                     onChange={(e) =>
-                      setForm((prev) => ({
+                      updateForm((prev) => ({
                         ...prev,
-                        pageHeader: {
-                          ...prev.pageHeader,
-                          pageTitle: e.target.value,
-                        },
+                        pageHeader: { ...prev.pageHeader, pageTitle: e.target.value },
                       }))
                     }
-                    placeholder="e.g. Mega Offer Eksklusif"
-                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    placeholder="Flash Sale"
+                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
 
-                {/* Short Description */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    {t("campaigns.Short Description", "Short Description")}
+                    {uiIsId ? "Deskripsi Singkat" : "Short Description"}
                   </label>
                   <textarea
                     rows={2}
                     value={form.pageHeader.description}
                     onChange={(e) =>
-                      setForm((prev) => ({
+                      updateForm((prev) => ({
                         ...prev,
-                        pageHeader: {
-                          ...prev.pageHeader,
-                          description: e.target.value,
-                        },
+                        pageHeader: { ...prev.pageHeader, description: e.target.value },
                       }))
                     }
-                    placeholder="e.g. Dapatkan penawaran harga terbaik..."
-                    className="mt-1.5 block w-full resize-none rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1.5 block w-full resize-none rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
 
-                {/* Background Image Upload & Thumbnail Preview */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                      {t(
-                        "campaigns.Banner Background Image",
-                        "Banner Background Image"
-                      )}
+                      {uiIsId ? "Gambar Latar Banner" : "Banner Background Image"}
                     </label>
                     <span className="text-[11px] font-medium text-slate-400">
-                      1920×600 px • Max 2MB
+                      PNG, JPG, WebP • Max 5MB (DB Persisted)
                     </span>
                   </div>
 
-                  {/* Thumbnail Preview if exists */}
-                  {form.pageHeader.backgroundImageDataUrl ? (
+                  {bannerPreviewSrc ? (
                     <div className="relative mb-3 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/50">
                       <div className="relative h-28 w-full overflow-hidden">
                         <img
-                          src={form.pageHeader.backgroundImageDataUrl}
+                          src={bannerPreviewSrc}
                           alt="Banner Preview"
                           className="h-full w-full object-cover"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/65 to-transparent" />
                         <div className="absolute bottom-2 left-3 right-3 flex items-center justify-between text-xs text-white">
                           <span className="font-semibold flex items-center gap-1.5">
                             <ImageIcon className="h-3.5 w-3.5 text-sky-400" />
-                            {t("campaigns.Image Preview", "Image Preview")}
+                            {uiIsId ? "Pratinjau Banner" : "Banner Preview"}
                           </span>
                           <button
                             type="button"
                             onClick={() =>
-                              setForm((prev) => ({
+                              updateForm((prev) => ({
                                 ...prev,
                                 pageHeader: {
                                   ...prev.pageHeader,
@@ -769,17 +1110,17 @@ export default function AdminCampaignsPage() {
                                 },
                               }))
                             }
-                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600/90 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-rose-700"
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600/90 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-700"
                           >
                             <Trash2 className="h-3 w-3" />
-                            <span>{t("campaigns.Remove Image", "Remove Image")}</span>
+                            <span>{uiIsId ? "Hapus Gambar" : "Remove Image"}</span>
                           </button>
                         </div>
                       </div>
                     </div>
                   ) : null}
 
-                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -787,30 +1128,39 @@ export default function AdminCampaignsPage() {
                       onChange={handleFileUpload}
                       className="hidden"
                     />
-
                     <button
                       type="button"
+                      disabled={uploadingBanner}
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-[#034c85] hover:bg-slate-50 hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-[#034c85] dark:hover:bg-slate-700"
+                      className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-[#034c85] hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 disabled:opacity-60"
                     >
-                      <Upload className="h-3.5 w-3.5 text-[#fe6f05]" />
-                      <span>{t("campaigns.Upload Image", "Upload Image")}</span>
+                      {uploadingBanner ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#fe6f05]" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5 text-[#fe6f05]" />
+                      )}
+                      <span>
+                        {uploadingBanner
+                          ? uiIsId
+                            ? "Mengunggah..."
+                            : "Uploading..."
+                          : uiIsId
+                            ? "Unggah Gambar"
+                            : "Upload Image"}
+                      </span>
                     </button>
                   </div>
 
                   {uploadError ? (
-                    <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">
-                      {uploadError}
-                    </p>
+                    <p className="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{uploadError}</p>
                   ) : null}
 
-                  {/* Direct Image URL input */}
                   <div className="mt-2.5">
                     <input
                       type="text"
                       value={form.pageHeader.backgroundImageDataUrl}
                       onChange={(e) =>
-                        setForm((prev) => ({
+                        updateForm((prev) => ({
                           ...prev,
                           pageHeader: {
                             ...prev.pageHeader,
@@ -818,38 +1168,33 @@ export default function AdminCampaignsPage() {
                           },
                         }))
                       }
-                      placeholder={t(
-                        "campaigns.Or paste direct image URL",
-                        "Or paste direct image URL"
-                      )}
-                      className="block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                      placeholder={
+                        uiIsId
+                          ? "Atau tempel URL gambar (/uploads/... atau https://...)"
+                          : "Or paste direct image URL (/uploads/... or https://...)"
+                      }
+                      className="block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                     />
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Card 2: Featured Voucher (Super Discount) */}
+            {/* Card 2: Featured Voucher */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fe6f05]/10 text-[#fe6f05] dark:bg-orange-950/40">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fe6f05]/10 text-[#fe6f05]">
                     <Ticket className="h-5 w-5" />
                   </div>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                      {t(
-                        "campaigns.Featured Voucher (Super Discount)",
-                        "Featured Voucher (Super Discount)"
-                      )}
-                    </h2>
-                  </div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    {uiIsId ? "Voucher Unggulan" : "Featured Voucher"}
+                  </h2>
                 </div>
-
                 <Switch
                   checked={form.superDiscount.enabled}
                   onChange={(checked) =>
-                    setForm((prev) => ({
+                    updateForm((prev) => ({
                       ...prev,
                       superDiscount: { ...prev.superDiscount, enabled: checked },
                     }))
@@ -861,15 +1206,12 @@ export default function AdminCampaignsPage() {
               <div className="mt-5 space-y-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    {t(
-                      "campaigns.Select Featured Coupon",
-                      "Select Featured Coupon"
-                    )}
+                    {uiIsId ? "Pilih Kupon Platform Aktif" : "Select Active Platform Coupon"}
                   </label>
                   <select
                     value={form.superDiscount.activeCouponCode}
                     onChange={(e) =>
-                      setForm((prev) => ({
+                      updateForm((prev) => ({
                         ...prev,
                         superDiscount: {
                           ...prev.superDiscount,
@@ -877,32 +1219,43 @@ export default function AdminCampaignsPage() {
                         },
                       }))
                     }
-                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 outline-none transition focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   >
                     <option value="ALL">
-                      {t(
-                        "campaigns.ALL - Display All Active Coupons",
-                        "ALL - Display All Active Coupons"
-                      )}
+                      {uiIsId
+                        ? "ALL - Tampilkan Semua Kupon Platform Aktif"
+                        : "ALL - Display All Active Platform Coupons"}
                     </option>
-                    {availableCoupons.map((coupon) => (
-                      <option key={coupon.id} value={coupon.code}>
-                        {coupon.code} -{" "}
-                        {coupon.discountType === "percent"
-                          ? `${coupon.amount}% ${t("campaigns.Off", "Off")}`
-                          : `${formatCurrency(coupon.amount)} ${t(
-                              "campaigns.Off",
-                              "Off"
-                            )}`}{" "}
-                        {coupon.campaignName ? `(${coupon.campaignName})` : ""}
-                      </option>
-                    ))}
+                    {availableCoupons.map((coupon) => {
+                      const elig = resolveCouponEligibility(coupon);
+                      return (
+                        <option
+                          key={coupon.id}
+                          value={coupon.code}
+                          disabled={!elig.eligible}
+                        >
+                          {coupon.code} —{" "}
+                          {coupon.discountType === "percent"
+                            ? `${coupon.amount}%`
+                            : formatCurrency(coupon.amount)}{" "}
+                          {coupon.campaignName ? `(${coupon.campaignName})` : ""}{" "}
+                          {!elig.eligible
+                            ? `[${uiIsId ? elig.labelId : elig.labelEn}]`
+                            : ""}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
-                {/* Instant Coupon Detail Card */}
-                {selectedCoupon ? (
-                  <div className="flex items-center justify-between rounded-xl border border-amber-200/80 bg-amber-50/60 p-3.5 dark:border-amber-900/40 dark:bg-amber-950/20">
+                {selectedCoupon && selectedCouponEligibility ? (
+                  <div
+                    className={`flex items-center justify-between rounded-xl border p-3.5 ${
+                      selectedCouponEligibility.eligible
+                        ? "border-amber-200/80 bg-amber-50/60 dark:border-amber-900/40 dark:bg-amber-950/20"
+                        : "border-rose-300 bg-rose-50/70 dark:border-rose-800 dark:bg-rose-950/30"
+                    }`}
+                  >
                     <div className="flex items-center gap-3">
                       <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#fe6f05] text-white">
                         <Tag className="h-4 w-4" />
@@ -913,42 +1266,41 @@ export default function AdminCampaignsPage() {
                         </div>
                         <div className="text-[11px] text-slate-600 dark:text-slate-400">
                           {selectedCoupon.discountType === "percent"
-                            ? `${selectedCoupon.amount}% ${t("campaigns.Off", "Off")}`
-                            : `${formatCurrency(selectedCoupon.amount)} ${t("campaigns.Off", "Off")}`}{" "}
-                          • {t("campaigns.Min. spend", "Min. spend")}{" "}
-                          {formatCurrency(selectedCoupon.minSpend || 0)}
+                            ? `${selectedCoupon.amount}% OFF`
+                            : `${formatCurrency(selectedCoupon.amount)} OFF`}{" "}
+                          • Min. {formatCurrency(selectedCoupon.minSpend || 0)}
                         </div>
                       </div>
                     </div>
-                    <span className="rounded-md border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      {isId ? "Aktif" : "Active"}
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                        selectedCouponEligibility.eligible
+                          ? "border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                          : "border-rose-300 bg-rose-100 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                      }`}
+                    >
+                      {uiIsId ? selectedCouponEligibility.labelId : selectedCouponEligibility.labelEn}
                     </span>
                   </div>
                 ) : null}
               </div>
             </div>
 
-            {/* Card 3: Deals Catalog Section */}
+            {/* Card 3: Deals Showcase Section */}
             <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
                 <div className="flex items-center gap-3">
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
                     <Percent className="h-5 w-5" />
                   </div>
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                      {t(
-                        "campaigns.Deals Catalog Section",
-                        "Deals Catalog Section"
-                      )}
-                    </h2>
-                  </div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    {uiIsId ? "Seksi Katalog Produk Flash Sale" : "Flash Sale Deals Section"}
+                  </h2>
                 </div>
-
                 <Switch
                   checked={form.dealsSection.enabled}
                   onChange={(checked) =>
-                    setForm((prev) => ({
+                    updateForm((prev) => ({
                       ...prev,
                       dealsSection: { ...prev.dealsSection, enabled: checked },
                     }))
@@ -960,75 +1312,87 @@ export default function AdminCampaignsPage() {
               <div className="mt-5 space-y-4">
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    {t("campaigns.Section Title", "Section Title")}
+                    {uiIsId ? "Judul Seksi" : "Section Title"}
                   </label>
                   <input
                     type="text"
                     value={form.dealsSection.title}
                     onChange={(e) =>
-                      setForm((prev) => ({
+                      updateForm((prev) => ({
                         ...prev,
-                        dealsSection: {
-                          ...prev.dealsSection,
-                          title: e.target.value,
-                        },
+                        dealsSection: { ...prev.dealsSection, title: e.target.value },
                       }))
                     }
-                    placeholder="e.g. Produk Promo Pilihan"
-                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
-
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    {t("campaigns.Section Description", "Section Description")}
+                    {uiIsId ? "Deskripsi Seksi" : "Section Description"}
                   </label>
                   <input
                     type="text"
                     value={form.dealsSection.description}
                     onChange={(e) =>
-                      setForm((prev) => ({
+                      updateForm((prev) => ({
                         ...prev,
-                        dealsSection: {
-                          ...prev.dealsSection,
-                          description: e.target.value,
+                        dealsSection: { ...prev.dealsSection, description: e.target.value },
+                      }))
+                    }
+                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                    {uiIsId ? "Maksimal Produk Ditampilkan" : "Max Products Displayed"}
+                  </label>
+                  <input
+                    type="number"
+                    min={4}
+                    max={48}
+                    value={form.flashSale.maxProducts}
+                    onChange={(e) =>
+                      updateForm((prev) => ({
+                        ...prev,
+                        flashSale: {
+                          ...prev.flashSale,
+                          maxProducts: Math.min(48, Math.max(4, Number(e.target.value) || 12)),
                         },
                       }))
                     }
-                    placeholder="e.g. Karya inovasi dan produk edupreneur..."
-                    className="mt-1.5 block w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    className="mt-1.5 block w-36 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Live Preview Column (Right - 5 cols) */}
+          {/* Right Column: Live Preview (5 cols) */}
           <div className="space-y-6 lg:col-span-5">
             <div className="sticky top-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3.5 dark:border-slate-800">
                 <div className="flex items-center gap-2">
                   <Eye className="h-4 w-4 text-[#034c85] dark:text-sky-400" />
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                    {t("campaigns.Live Preview", "Live Preview")}
+                    {uiIsId ? "Pratinjau Langsung" : "Live Preview"}
                   </span>
                 </div>
                 <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                  {currentLang.toUpperCase()}
+                  {contentLang.toUpperCase()}
                 </span>
               </div>
 
-              {/* Preview 1: Hero Banner Box */}
+              {/* Hero Preview */}
               <div className="mt-4">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                  {t("campaigns.Banner Header Preview", "Banner Header Preview")}
+                  {uiIsId ? "Pratinjau Banner Header" : "Banner Header Preview"}
                 </div>
                 <div
-                  className="relative overflow-hidden rounded-2xl border border-slate-800 p-5 sm:p-6 text-white shadow-lg transition"
+                  className="relative overflow-hidden rounded-2xl border border-slate-800 p-5 sm:p-6 text-white shadow-lg"
                   style={{
                     backgroundColor: "#034c85",
-                    backgroundImage: form.pageHeader.backgroundImageDataUrl
-                      ? `linear-gradient(rgba(3, 76, 133, 0.88), rgba(15, 23, 42, 0.92)), url("${form.pageHeader.backgroundImageDataUrl}")`
+                    backgroundImage: bannerPreviewSrc
+                      ? `linear-gradient(rgba(3, 76, 133, 0.88), rgba(15, 23, 42, 0.92)), url("${bannerPreviewSrc}")`
                       : "linear-gradient(135deg, #034c85 0%, #012d50 100%)",
                     backgroundSize: "cover",
                     backgroundPosition: "center",
@@ -1036,113 +1400,347 @@ export default function AdminCampaignsPage() {
                 >
                   <div className="relative z-10 space-y-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-[#fe6f05] backdrop-blur-sm">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#fe6f05] animate-pulse" />
-                      {form.pageHeader.eyebrow || "MEGA OFFER"}
+                      <Zap className="h-3 w-3" />
+                      {form.pageHeader.eyebrow || "FLASH SALE"}
                     </span>
                     <h3 className="text-lg font-extrabold leading-tight sm:text-xl">
-                      {form.pageHeader.pageTitle || "Mega Offer Eksklusif"}
+                      {form.pageHeader.pageTitle || "Flash Sale"}
                     </h3>
                     <p className="text-xs text-slate-200 line-clamp-2">
-                      {form.pageHeader.description ||
-                        "Dapatkan penawaran terbaik dan kupon diskon spesial."}
+                      {form.pageHeader.description}
                     </p>
+                    {form.flashSale.enabled &&
+                    form.flashSale.showCountdown &&
+                    (form.flashSale.startsAt || form.flashSale.endsAt) ? (
+                      <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-black/35 px-3 py-1.5 text-[11px] font-bold text-white border border-white/15">
+                        <Clock className="h-3.5 w-3.5 text-[#fe6f05]" />
+                        <span>{currentStatusMeta.label}</span>
+                        <span className="font-mono text-[#fe6f05]">• 00d : 23h : 59m</span>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>
 
-              {/* Preview 2: Featured Voucher Ticket */}
+              {/* Featured Coupon Preview */}
               {form.superDiscount.enabled ? (
                 <div className="mt-5">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-                    {t(
-                      "campaigns.Active Featured Coupon",
-                      "Active Featured Coupon"
-                    )}
+                    {uiIsId ? "Voucher Unggulan Aktif" : "Active Featured Coupon"}
                   </div>
-
-                  <div className="relative overflow-hidden rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 p-4 shadow-sm dark:border-amber-900/40 dark:from-slate-900 dark:to-slate-850">
+                  <div className="relative overflow-hidden rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 p-4 shadow-sm dark:border-amber-900/40 dark:from-slate-900 dark:to-slate-800">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-xs font-bold text-[#fe6f05] truncate">
                           <Ticket className="h-4 w-4 shrink-0" />
                           <span className="truncate">
                             {form.superDiscount.activeCouponCode === "ALL"
-                              ? t(
-                                  "campaigns.All Selected Items (ALL)",
-                                  "All Selected Items (ALL)"
-                                )
-                              : selectedCoupon?.campaignName ||
-                                "Special Discount"}
+                              ? uiIsId
+                                ? "Semua Kupon Platform Aktif"
+                                : "All Active Platform Coupons"
+                              : selectedCoupon?.campaignName || "Flash Sale Voucher"}
                           </span>
                         </div>
                         <div className="mt-1 font-mono text-sm font-black tracking-wider text-slate-900 dark:text-slate-100">
                           {form.superDiscount.activeCouponCode === "ALL"
-                            ? "ALL ITEMS"
-                            : selectedCoupon?.code ||
-                              form.superDiscount.activeCouponCode}
+                            ? uiIsId
+                              ? `${eligibleCoupons.length} Kupon Aktif`
+                              : `${eligibleCoupons.length} Active Coupons`
+                            : selectedCoupon?.code || form.superDiscount.activeCouponCode}
                         </div>
-                        {selectedCoupon ? (
-                          <div className="mt-1 text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                            {t("campaigns.Off", "Off")}{" "}
-                            {selectedCoupon.discountType === "percent"
-                              ? `${selectedCoupon.amount}%`
-                              : formatCurrency(selectedCoupon.amount)}{" "}
-                            {selectedCoupon.minSpend
-                              ? `• ${t("campaigns.Min. spend", "Min. spend")} ${formatCurrency(
-                                  selectedCoupon.minSpend
-                                )}`
-                              : ""}
-                          </div>
-                        ) : null}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={handleCopyPreview}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#034c85] px-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#02335a] shrink-0"
-                      >
-                        {copiedPreviewCode ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-300" />
-                            <span>{t("campaigns.Copied", "Copied")}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>{t("campaigns.Copy", "Copy")}</span>
-                          </>
-                        )}
-                      </button>
+                      {form.superDiscount.activeCouponCode !== "ALL" ? (
+                        <button
+                          type="button"
+                          onClick={handleCopyPreview}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#034c85] px-3 text-xs font-bold text-white shadow-sm hover:bg-[#02335a] shrink-0"
+                        >
+                          {copiedPreviewCode ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-300" />
+                              <span>{uiIsId ? "Tersalin" : "Copied"}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              <span>{uiIsId ? "Salin" : "Copy"}</span>
+                            </>
+                          )}
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 </div>
               ) : null}
 
-              {/* Preview 3: Deals Section Preview */}
+              {/* Deals Preview */}
               {form.dealsSection.enabled ? (
                 <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
-                    {t(
-                      "campaigns.Deals Section Preview",
-                      "Deals Section Preview"
-                    )}
+                    {uiIsId ? "Pratinjau Seksi Produk" : "Deals Section Preview"}
                   </div>
                   <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    {form.dealsSection.title || "Koleksi Produk Diskon"}
+                    {form.dealsSection.title}
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    {form.dealsSection.description ||
-                      "Jelajahi produk potongan harga."}
+                    {form.dealsSection.description}
                   </p>
                 </div>
               ) : null}
             </div>
           </div>
         </div>
+      ) : activeTab === "products" ? (
+        /* Tab 2: Flash Sale Product Curation */
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              {uiIsId ? "Mode Pemilihan Produk Flash Sale" : "Flash Sale Product Selection Mode"}
+            </h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {uiIsId
+                ? "Pilih apakah halaman Flash Sale otomatis menampilkan semua produk diskon, atau hanya produk yang Anda kurasi secara manual."
+                : "Choose whether Flash Sale automatically lists all discounted products, or only products you manually curate below."}
+            </p>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() =>
+                  updateForm((prev) => ({
+                    ...prev,
+                    flashSale: { ...prev.flashSale, selectionMode: "auto_discounted" },
+                  }))
+                }
+                className={`rounded-xl border p-4 text-left transition ${
+                  form.flashSale.selectionMode === "auto_discounted"
+                    ? "border-[#fe6f05] bg-[#fe6f05]/10"
+                    : "border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/40"
+                }`}
+              >
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {uiIsId ? "Otomatis (Semua Produk Diskon)" : "Automatic (All Discounted Products)"}
+                </div>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {uiIsId
+                    ? "Otomatis menarik semua produk aktif yang memiliki Harga Promo < Harga Normal."
+                    : "Automatically pulls published products with a Sale Price lower than Regular Price."}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  updateForm((prev) => ({
+                    ...prev,
+                    flashSale: { ...prev.flashSale, selectionMode: "curated" },
+                  }))
+                }
+                className={`rounded-xl border p-4 text-left transition ${
+                  form.flashSale.selectionMode === "curated"
+                    ? "border-[#fe6f05] bg-[#fe6f05]/10"
+                    : "border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/40"
+                }`}
+              >
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {uiIsId ? "Kurasi Manual Produk Flash Sale" : "Manual Flash Sale Curation"}
+                </div>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {uiIsId
+                    ? "Pilih dan atur urutan produk spesifik yang ingin ditonjolkan pada sesi Flash Sale."
+                    : "Hand-pick and order specific products to spotlight in this Flash Sale session."}
+                </p>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Catalog Picker (7 cols) */}
+            <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {uiIsId ? "Pilih Produk dari Katalog" : "Pick Products from Catalog"}
+                </h3>
+                <div className="relative w-64">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <input
+                    type="text"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder={uiIsId ? "Cari nama/SKU produk..." : "Search product name/SKU..."}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  />
+                </div>
+              </div>
+
+              {productsQuery.isLoading ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  <Loader2 className="mx-auto h-5 w-5 animate-spin mb-2" />
+                  {uiIsId ? "Memuat katalog produk..." : "Loading products..."}
+                </div>
+              ) : catalogProducts.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-400">
+                  {uiIsId ? "Tidak ada produk ditemukan." : "No products found."}
+                </div>
+              ) : (
+                <div className="max-h-[460px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 pr-1">
+                  {catalogProducts.map((prod) => {
+                    const pid = Number(prod.id);
+                    const isPicked = form.flashSale.productIds.includes(pid);
+                    const thumb = resolveAssetUrl(
+                      prod.promoImagePath || prod.imageUrl || prod.imagePaths?.[0] || ""
+                    );
+                    const price = Number(prod.price || 0);
+                    const sale = Number(prod.salePrice || 0);
+                    const hasDiscount = sale > 0 && sale < price;
+                    return (
+                      <div
+                        key={pid}
+                        className="flex items-center justify-between gap-3 py-2.5"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {thumb ? (
+                            <img
+                              src={thumb}
+                              alt={prod.name}
+                              className="h-10 w-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                            />
+                          ) : (
+                            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-400 dark:bg-slate-800 shrink-0">
+                              <Package className="h-4 w-4" />
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                              {prod.name}
+                            </p>
+                            <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                              <span className="font-semibold text-[#fe6f05]">
+                                {formatCurrency(hasDiscount ? sale : price)}
+                              </span>
+                              {hasDiscount ? (
+                                <span className="line-through opacity-70">
+                                  {formatCurrency(price)}
+                                </span>
+                              ) : null}
+                              <span>• Stok: {Number(prod.stock || 0)}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleCuratedProduct(pid)}
+                          className={`inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-bold shrink-0 transition ${
+                            isPicked
+                              ? "bg-emerald-600 text-white hover:bg-rose-600"
+                              : "border border-[#034c85] text-[#034c85] hover:bg-[#034c85] hover:text-white dark:border-sky-400 dark:text-sky-300"
+                          }`}
+                        >
+                          {isPicked ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" />
+                              <span>{uiIsId ? "Terpilih" : "Added"}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="h-3.5 w-3.5" />
+                              <span>{uiIsId ? "Pilih" : "Add"}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Selected Curated Order List (5 cols) */}
+            <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {uiIsId
+                    ? `Daftar Flash Sale (${form.flashSale.productIds.length})`
+                    : `Curated Flash Sale List (${form.flashSale.productIds.length})`}
+                </h3>
+                {form.flashSale.productIds.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateForm((prev) => ({
+                        ...prev,
+                        flashSale: { ...prev.flashSale, productIds: [] },
+                      }))
+                    }
+                    className="text-xs font-semibold text-rose-500 hover:underline"
+                  >
+                    {uiIsId ? "Kosongkan" : "Clear All"}
+                  </button>
+                ) : null}
+              </div>
+
+              {form.flashSale.productIds.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-xs text-slate-500">
+                  {uiIsId
+                    ? "Belum ada produk dipilih. Klik tombol 'Pilih' di sebelah kiri untuk mengkurasi produk Flash Sale."
+                    : "No curated products yet. Click 'Add' on the left to build your Flash Sale lineup."}
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+                  {form.flashSale.productIds.map((pid, idx) => {
+                    const prod = productLookupRef.current.get(Number(pid));
+                    return (
+                      <div
+                        key={pid}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-800/50"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#fe6f05]/15 text-[11px] font-bold text-[#fe6f05] shrink-0">
+                            {idx + 1}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                            {prod?.name || `Product #${pid}`}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveCuratedProduct(idx, -1)}
+                            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+                            aria-label="Move up"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === form.flashSale.productIds.length - 1}
+                            onClick={() => moveCuratedProduct(idx, 1)}
+                            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+                            aria-label="Move down"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleCuratedProduct(pid)}
+                            className="p-1 rounded text-rose-500 hover:bg-rose-500/15"
+                            aria-label="Remove product"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       ) : (
-        /* Tab 2: Compact Promotional Coupons Table (Zero Horizontal Scrollbar) */
+        /* Tab 3: Promotional Coupons with Real Status & Eligibility Guard */
         <div className="space-y-4">
-          {/* Table Search & Filter Toolbar */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <div className="relative flex-1 max-w-md">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -1151,11 +1749,11 @@ export default function AdminCampaignsPage() {
                 value={couponSearch}
                 onChange={(e) => setCouponSearch(e.target.value)}
                 placeholder={
-                  isId
+                  uiIsId
                     ? "Cari kode kupon atau nama promo..."
                     : "Search coupon code or campaign..."
                 }
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#034c85] focus:bg-white focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3.5 py-2 text-xs sm:text-sm text-slate-900 outline-none focus:border-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
 
@@ -1163,7 +1761,7 @@ export default function AdminCampaignsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setForm((prev) => ({
+                  updateForm((prev) => ({
                     ...prev,
                     superDiscount: {
                       ...prev.superDiscount,
@@ -1172,137 +1770,125 @@ export default function AdminCampaignsPage() {
                     },
                   }));
                   setActiveTab("setup");
-                  toast.success(
-                    isId
-                      ? "Mega Offer diset untuk menampilkan semua kupon aktif."
-                      : "Mega Offer set to display all active coupons."
+                  toast(
+                    uiIsId
+                      ? "Diset ke Semua Kupon Aktif (ALL). Klik Simpan Perubahan untuk menerbitkan."
+                      : "Set to All Active Coupons (ALL). Click Save Changes to publish."
                   );
                 }}
                 className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
                   form.superDiscount.activeCouponCode === "ALL"
                     ? "border-[#fe6f05] bg-[#fe6f05]/10 text-[#fe6f05]"
-                    : "border-slate-200 bg-white text-slate-700 hover:border-[#034c85] hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                 }`}
               >
                 <Ticket className="h-3.5 w-3.5" />
-                <span>
-                  {isId ? "Tampilkan Semua (ALL)" : "Show All Coupons (ALL)"}
-                </span>
+                <span>{uiIsId ? "Tampilkan Semua (ALL)" : "Show All (ALL)"}</span>
               </button>
+              <Link
+                to="/admin/catalog/coupons/new"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#034c85] px-3 text-xs font-bold text-white hover:bg-[#023863]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>{uiIsId ? "Buat Kupon Baru" : "New Coupon"}</span>
+              </Link>
             </div>
           </div>
 
-          {/* Desktop Table: table-fixed w-full without horizontal scrollbar */}
-          <div className="hidden md:block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <table className="w-full table-fixed text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-800/40">
                   <th className="w-4/12 px-4 py-3 font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    {t("campaigns.Coupon & Campaign", "Coupon & Campaign")}
+                    {uiIsId ? "Kupon & Kampanye" : "Coupon & Campaign"}
                   </th>
                   <th className="w-2/12 px-4 py-3 font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    {t("campaigns.Discount", "Discount")}
+                    {uiIsId ? "Diskon" : "Discount"}
                   </th>
                   <th className="w-2/12 px-4 py-3 font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    {t("campaigns.Min. Spend", "Min. Spend")}
+                    {uiIsId ? "Status & Cakupan" : "Status & Scope"}
                   </th>
                   <th className="w-2/12 px-4 py-3 font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    {t("campaigns.Validity", "Validity")}
+                    {uiIsId ? "Berakhir" : "Expires"}
                   </th>
                   <th className="w-2/12 px-4 py-3 text-right font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    {t("campaigns.Action", "Action")}
+                    {uiIsId ? "Aksi" : "Action"}
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredCoupons.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={5}
-                      className="px-4 py-8 text-center text-xs text-slate-400"
-                    >
-                      {t(
-                        "campaigns.No active promotional coupons found.",
-                        "No active promotional coupons found."
-                      )}
+                    <td colSpan={5} className="px-4 py-8 text-center text-xs text-slate-400">
+                      {uiIsId ? "Tidak ada kupon ditemukan." : "No coupons found."}
                     </td>
                   </tr>
                 ) : (
                   filteredCoupons.map((coupon) => {
+                    const elig = resolveCouponEligibility(coupon);
                     const isCurrent =
                       form.superDiscount.activeCouponCode?.toUpperCase() ===
                       coupon.code?.toUpperCase();
 
                     return (
-                      <tr
-                        key={coupon.id || coupon.code}
-                        className={`transition hover:bg-slate-50/70 dark:hover:bg-slate-800/50 ${
-                          isCurrent
-                            ? "bg-[#034c85]/5 dark:bg-[#034c85]/15"
-                            : ""
-                        }`}
-                      >
+                      <tr key={coupon.id || coupon.code}>
                         <td className="px-4 py-3 truncate">
-                          <div className="flex items-center gap-2">
-                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#034c85]/20 bg-[#034c85]/10 text-[#034c85] dark:border-sky-500/30 dark:bg-sky-950/50 dark:text-sky-300">
-                              <Ticket className="h-3.5 w-3.5" />
-                            </span>
-                            <div className="min-w-0">
-                              <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
-                                {coupon.code}
-                              </div>
-                              <div className="text-[11px] text-slate-400 truncate">
-                                {coupon.campaignName ||
-                                  (isId ? "Kupon Platform" : "Platform Voucher")}
-                              </div>
-                            </div>
+                          <div className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                            {coupon.code}
+                          </div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {coupon.campaignName || (uiIsId ? "Kupon Promo" : "Promo Coupon")}
                           </div>
                         </td>
-
                         <td className="px-4 py-3">
                           <span className="inline-flex items-center rounded-lg border border-[#fe6f05]/30 bg-[#fe6f05]/10 px-2 py-0.5 text-xs font-bold text-[#fe6f05]">
                             {coupon.discountType === "percent"
-                              ? `${coupon.amount}% ${t("campaigns.Off", "Off")}`
-                              : `${formatCurrency(coupon.amount)} ${t(
-                                  "campaigns.Off",
-                                  "Off"
-                                )}`}
+                              ? `${coupon.amount}% OFF`
+                              : `${formatCurrency(coupon.amount)} OFF`}
                           </span>
                         </td>
-
-                        <td className="px-4 py-3 text-slate-600 dark:text-slate-400 font-medium">
-                          {coupon.minSpend
-                            ? formatCurrency(coupon.minSpend)
-                            : isId
-                              ? "Tanpa Min."
-                              : "No Min."}
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                              elig.eligible
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                : "border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300"
+                            }`}
+                          >
+                            {uiIsId ? elig.labelId : elig.labelEn}
+                          </span>
                         </td>
-
                         <td className="px-4 py-3 text-slate-500 dark:text-slate-400 text-[11px]">
                           {coupon.expiresAt
                             ? new Date(coupon.expiresAt).toLocaleDateString(
-                                isId ? "id-ID" : "en-US",
+                                uiIsId ? "id-ID" : "en-US",
                                 { day: "numeric", month: "short", year: "numeric" }
                               )
-                            : t("campaigns.Never Expires", "Never Expires")}
+                            : uiIsId
+                              ? "Tanpa batas"
+                              : "Never"}
                         </td>
-
                         <td className="px-4 py-3 text-right">
                           {isCurrent ? (
                             <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
                               <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>
-                                {t(
-                                  "campaigns.Currently Featured",
-                                  "Currently Featured"
-                                )}
-                              </span>
+                              <span>{uiIsId ? "Dipilih" : "Featured"}</span>
                             </span>
                           ) : (
                             <button
                               type="button"
+                              disabled={!elig.eligible}
+                              title={
+                                elig.eligible
+                                  ? uiIsId
+                                    ? "Jadikan voucher unggulan Flash Sale"
+                                    : "Set as Flash Sale featured voucher"
+                                  : uiIsId
+                                    ? "Hanya kupon Platform yang aktif & belum kedaluwarsa yang dapat dipilih"
+                                    : "Only active, non-expired Platform coupons can be featured"
+                              }
                               onClick={() => {
-                                setForm((prev) => ({
+                                updateForm((prev) => ({
                                   ...prev,
                                   superDiscount: {
                                     ...prev.superDiscount,
@@ -1311,21 +1897,16 @@ export default function AdminCampaignsPage() {
                                   },
                                 }));
                                 setActiveTab("setup");
-                                toast.success(
-                                  isId
-                                    ? `Kupon ${coupon.code} dipilih untuk Mega Offer!`
-                                    : `Coupon ${coupon.code} selected for Mega Offer!`
+                                toast(
+                                  uiIsId
+                                    ? `Kupon ${coupon.code} dipilih. Klik Simpan Perubahan untuk menerbitkan.`
+                                    : `Coupon ${coupon.code} selected. Click Save Changes to publish.`
                                 );
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#034c85] bg-white px-2.5 py-1 text-[11px] font-bold text-[#034c85] transition hover:bg-[#034c85] hover:text-white dark:border-[#034c85] dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-[#034c85]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#034c85] bg-white px-2.5 py-1 text-[11px] font-bold text-[#034c85] transition hover:bg-[#034c85] hover:text-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-sky-400 dark:bg-slate-800 dark:text-sky-300"
                             >
                               <Sparkles className="h-3 w-3" />
-                              <span>
-                                {t(
-                                  "campaigns.Set as Featured",
-                                  "Set as Featured"
-                                )}
-                              </span>
+                              <span>{uiIsId ? "Jadikan Unggulan" : "Set Featured"}</span>
                             </button>
                           )}
                         </td>
@@ -1335,123 +1916,6 @@ export default function AdminCampaignsPage() {
                 )}
               </tbody>
             </table>
-          </div>
-
-          {/* Mobile Card List (< 768px) */}
-          <div className="md:hidden space-y-3">
-            {filteredCoupons.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-400 dark:border-slate-800 dark:bg-slate-900">
-                {t(
-                  "campaigns.No active promotional coupons found.",
-                  "No active promotional coupons found."
-                )}
-              </div>
-            ) : (
-              filteredCoupons.map((coupon) => {
-                const isCurrent =
-                  form.superDiscount.activeCouponCode?.toUpperCase() ===
-                  coupon.code?.toUpperCase();
-
-                return (
-                  <div
-                    key={coupon.id || coupon.code}
-                    className={`rounded-2xl border p-4 shadow-sm space-y-3 transition ${
-                      isCurrent
-                        ? "border-[#034c85] bg-[#034c85]/5 dark:border-sky-500/40 dark:bg-[#034c85]/15"
-                        : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#034c85]/10 text-[#034c85] dark:bg-sky-950/50 dark:text-sky-300">
-                          <Ticket className="h-4 w-4" />
-                        </span>
-                        <div>
-                          <div className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
-                            {coupon.code}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {coupon.campaignName ||
-                              (isId ? "Kupon Platform" : "Platform Voucher")}
-                          </div>
-                        </div>
-                      </div>
-
-                      <span className="inline-flex items-center rounded-lg border border-[#fe6f05]/30 bg-[#fe6f05]/10 px-2 py-0.5 text-xs font-bold text-[#fe6f05]">
-                        {coupon.discountType === "percent"
-                          ? `${coupon.amount}% ${t("campaigns.Off", "Off")}`
-                          : `${formatCurrency(coupon.amount)} ${t(
-                              "campaigns.Off",
-                              "Off"
-                            )}`}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
-                      <span>
-                        Min.{" "}
-                        {coupon.minSpend
-                          ? formatCurrency(coupon.minSpend)
-                          : isId
-                            ? "Tanpa Min."
-                            : "No Min."}
-                      </span>
-                      <span>
-                        {coupon.expiresAt
-                          ? new Date(coupon.expiresAt).toLocaleDateString(
-                              isId ? "id-ID" : "en-US",
-                              { day: "numeric", month: "short", year: "numeric" }
-                            )
-                          : t("campaigns.Never Expires", "Never Expires")}
-                      </span>
-                    </div>
-
-                    <div className="pt-1">
-                      {isCurrent ? (
-                        <div className="flex items-center justify-center gap-1.5 w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2 text-xs font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>
-                            {t(
-                              "campaigns.Currently Featured",
-                              "Currently Featured"
-                            )}
-                          </span>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setForm((prev) => ({
-                              ...prev,
-                              superDiscount: {
-                                ...prev.superDiscount,
-                                enabled: true,
-                                activeCouponCode: coupon.code,
-                              },
-                            }));
-                            setActiveTab("setup");
-                            toast.success(
-                              isId
-                                ? `Kupon ${coupon.code} dipilih untuk Mega Offer!`
-                                : `Coupon ${coupon.code} selected for Mega Offer!`
-                            );
-                          }}
-                          className="flex items-center justify-center gap-1.5 w-full rounded-xl bg-[#034c85] py-2 text-xs font-bold text-white transition hover:bg-[#02335a]"
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>
-                            {t(
-                              "campaigns.Set as Featured",
-                              "Set as Featured"
-                            )}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
           </div>
         </div>
       )}

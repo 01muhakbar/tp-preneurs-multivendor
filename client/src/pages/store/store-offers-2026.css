@@ -565,3 +565,138 @@
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+
+/* ---------------------------------------------------------
+   7. FLASH SALE COUNTDOWN BAR & STATUS BANNERS
+   --------------------------------------------------------- */
+.tp-flash-countdown-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.35rem;
+  padding: 0.65rem 1rem;
+  border-radius: 0.9rem;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(254, 111, 5, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.tp-flash-countdown-bar.is-scheduled {
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.tp-flash-countdown-bar.is-ended {
+  border-color: rgba(148, 163, 184, 0.4);
+  background: rgba(15, 23, 42, 0.75);
+}
+
+.tp-flash-countdown-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #fed7aa;
+}
+
+.tp-flash-countdown-bar.is-scheduled .tp-flash-countdown-label {
+  color: #bae6fd;
+}
+
+.tp-flash-countdown-digits {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.tp-flash-countdown-unit {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 2.55rem;
+  padding: 0.28rem 0.45rem;
+  border-radius: 0.5rem;
+  background: rgba(254, 111, 5, 0.92);
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.tp-flash-countdown-bar.is-scheduled .tp-flash-countdown-unit {
+  background: rgba(3, 76, 133, 0.95);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.tp-flash-countdown-unit strong {
+  font-size: 0.98rem;
+  font-weight: 800;
+}
+
+.tp-flash-countdown-unit span {
+  font-size: 0.58rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  opacity: 0.88;
+}
+
+.tp-flash-countdown-sep {
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.tp-voucher-card__expiry {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  color: #64748b;
+  margin-bottom: 0.75rem;
+}
+
+.dark .tp-voucher-card__expiry {
+  color: #94a3b8;
+}
+
+.tp-offers-load-more-wrap {
+  margin-top: 2rem;
+  display: flex;
+  justify-content: center;
+}
+
+.tp-offers-load-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.65rem;
+  padding: 0 1.45rem;
+  border-radius: 0.75rem;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #034c85;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.tp-offers-load-more-btn:hover {
+  border-color: #034c85;
+  background: rgba(3, 76, 133, 0.05);
+}
+
+.dark .tp-offers-load-more-btn {
+  background: #0f172a;
+  border-color: #334155;
+  color: #38bdf8;
+}
+
+.dark .tp-offers-load-more-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+}

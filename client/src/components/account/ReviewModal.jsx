@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Star, X } from "lucide-react";
 
 const MAX_IMAGES = 4;
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
-const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png"]);
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const normalizeImageUrls = (images) => {
   if (!Array.isArray(images)) return [];
@@ -73,11 +73,11 @@ export default function ReviewModal({
     const validFiles = [];
     for (const file of selected) {
       if (!ACCEPTED_IMAGE_TYPES.has(file.type)) {
-        setImageError("Only .jpeg and .png files are allowed.");
+        setImageError("Only .jpeg, .png, and .webp files are allowed.");
         return;
       }
       if (file.size > MAX_IMAGE_BYTES) {
-        setImageError("Image too large (max 2MB each).");
+        setImageError("Image too large (max 5MB each).");
         return;
       }
       validFiles.push(file);
@@ -175,7 +175,7 @@ export default function ReviewModal({
             <label className="mt-3 flex min-h-[130px] cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-200 px-6 py-6 text-center text-sm text-slate-500">
               <input
                 type="file"
-                accept="image/png, image/jpeg"
+                accept="image/png, image/jpeg, image/webp"
                 className="hidden"
                 multiple
                 onChange={handleFileChange}

@@ -547,16 +547,44 @@ const mergeOffersMediaFallback = (
   const localizedOffers = localized?.offers;
   const fallbackOffers = fallback?.offers;
   if (!fallbackOffers) return localized;
+
+  const isExplicitlyCleared = Boolean(localizedOffers?.pageHeader?.backgroundImageCleared);
+  const resolvedBackground = isExplicitlyCleared
+    ? ""
+    : toText(localizedOffers?.pageHeader?.backgroundImageDataUrl) ||
+      toText(fallbackOffers?.pageHeader?.backgroundImageDataUrl) ||
+      "";
+
+  const localizedFlash = localizedOffers?.flashSale || {};
+  const fallbackFlash = fallbackOffers?.flashSale || {};
+  const hasLocalizedSchedule = Boolean(
+    toText(localizedFlash.startsAt) || toText(localizedFlash.endsAt)
+  );
+  const hasLocalizedCurated =
+    Array.isArray(localizedFlash.productIds) && localizedFlash.productIds.length > 0;
+
   return {
     ...localized,
     offers: {
       ...localizedOffers,
       pageHeader: {
         ...localizedOffers?.pageHeader,
-        backgroundImageDataUrl:
-          toText(localizedOffers?.pageHeader?.backgroundImageDataUrl) ||
-          toText(fallbackOffers?.pageHeader?.backgroundImageDataUrl) ||
-          "",
+        backgroundImageDataUrl: resolvedBackground,
+      },
+      flashSale: {
+        ...fallbackFlash,
+        ...localizedFlash,
+        startsAt: hasLocalizedSchedule
+          ? toText(localizedFlash.startsAt)
+          : toText(fallbackFlash.startsAt),
+        endsAt: hasLocalizedSchedule
+          ? toText(localizedFlash.endsAt)
+          : toText(fallbackFlash.endsAt),
+        productIds: hasLocalizedCurated
+          ? localizedFlash.productIds
+          : Array.isArray(fallbackFlash.productIds)
+            ? fallbackFlash.productIds
+            : [],
       },
     },
   };

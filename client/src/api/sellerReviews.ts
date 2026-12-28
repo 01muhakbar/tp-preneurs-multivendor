@@ -2,6 +2,7 @@ import { api } from "./axios";
 
 export type SellerReviewsQuery = {
   status?: "all" | "pending" | "published" | "hidden";
+  replyState?: "all" | "unreplied" | "replied";
   search?: string;
   sort?: "newest" | "oldest" | "rating_high" | "rating_low";
   productId?: number | string;
@@ -50,6 +51,16 @@ export async function replyToSellerReview(
   const { data } = await api.patch(
     path(storeId, `/${encodeURIComponent(String(reviewId))}/reply`),
     payload
+  );
+  return unwrap(data);
+}
+
+export async function deleteSellerReviewReply(
+  storeId: number | string,
+  reviewId: number | string
+) {
+  const { data } = await api.delete(
+    path(storeId, `/${encodeURIComponent(String(reviewId))}/reply`)
   );
   return unwrap(data);
 }

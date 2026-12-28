@@ -165,8 +165,8 @@ export const ADMIN_NAVIGATION = [
   },
   {
     section: "Catalog",
-    label: "Campaigns",
-    to: "/admin/catalog/campaigns",
+    label: "Flash Sale",
+    to: "/admin/catalog/flash-sale",
     icon: IconTarget,
     perm: "COUPONS_CRUD",
   },

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  deleteSellerReviewReply,
   fetchSellerReviewDetail,
   fetchSellerReviews,
   replyToSellerReview,
@@ -33,6 +34,8 @@ export function useSeller2026Reviews(
     queryFn: async () => buildSellerReviewsViewModel(await fetchSellerReviews(storeId!, query)),
     enabled: Boolean(storeId),
     retry: false,
+    refetchOnWindowFocus: true,
+    staleTime: 15_000,
   });
 }
 
@@ -45,6 +48,7 @@ export function useSeller2026ReviewDetail(
     queryFn: async () => normalizeSellerReview(await fetchSellerReviewDetail(storeId!, reviewId!)),
     enabled: Boolean(storeId && reviewId),
     retry: false,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -57,6 +61,8 @@ export function useSeller2026ReviewMutations(
       queryClient.invalidateQueries({ queryKey: sellerReviewsKeys.all(storeId) }),
       queryClient.invalidateQueries({ queryKey: ["storefront", "product"] }),
       queryClient.invalidateQueries({ queryKey: ["storefront", "products"] }),
+      queryClient.invalidateQueries({ queryKey: ["storefront", "identity"] }),
+      queryClient.invalidateQueries({ queryKey: ["seller2026", "products"] }),
       queryClient.invalidateQueries({ queryKey: ["account", "reviews"] }),
     ]);
   };
@@ -64,6 +70,11 @@ export function useSeller2026ReviewMutations(
   const replyMutation = useMutation({
     mutationFn: ({ reviewId, payload }: { reviewId: number | string; payload: SellerReviewReplyPayload }) =>
       replyToSellerReview(storeId!, reviewId, payload),
+    onSuccess: invalidate,
+  });
+  const deleteReplyMutation = useMutation({
+    mutationFn: ({ reviewId }: { reviewId: number | string }) =>
+      deleteSellerReviewReply(storeId!, reviewId),
     onSuccess: invalidate,
   });
   const statusMutation = useMutation({
@@ -79,9 +90,13 @@ export function useSeller2026ReviewMutations(
 
   return {
     replyMutation,
+    deleteReplyMutation,
     statusMutation,
     reportMutation,
     isMutating:
-      replyMutation.isPending || statusMutation.isPending || reportMutation.isPending,
+      replyMutation.isPending ||
+      deleteReplyMutation.isPending ||
+      statusMutation.isPending ||
+      reportMutation.isPending,
   };
 }

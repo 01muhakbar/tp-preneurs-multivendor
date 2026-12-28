@@ -651,10 +651,11 @@ const DEFAULT_CUSTOMIZATION = {
   offers: {
     pageHeader: {
       enabled: true,
-      eyebrow: "PROMO & PENAWARAN SPESIAL",
-      pageTitle: "Mega Offer Edupreneur",
-      description: "Nikmati penawaran harga terbaik untuk produk kreatif dan karya inovasi mahasiswa.",
+      eyebrow: "FLASH SALE & SPECIAL OFFERS",
+      pageTitle: "Flash Sale",
+      description: "Enjoy limited-time deals on creative products and student innovation works.",
       backgroundImageDataUrl: "",
+      backgroundImageCleared: false,
     },
     superDiscount: {
       enabled: true,
@@ -662,8 +663,17 @@ const DEFAULT_CUSTOMIZATION = {
     },
     dealsSection: {
       enabled: true,
-      title: "Produk Promo Pilihan",
-      description: "Karya inovasi dan produk edupreneur dengan diskon spesial.",
+      title: "Flash Sale Products",
+      description: "Curated student innovation works and edupreneur products with limited-time discounts.",
+    },
+    flashSale: {
+      enabled: true,
+      startsAt: "",
+      endsAt: "",
+      showCountdown: true,
+      selectionMode: "auto_discounted",
+      productIds: [] as number[],
+      maxProducts: 12,
     },
   },
   contactUs: {
@@ -2304,8 +2314,51 @@ const normalizeFaqs = (root: Record<string, any>, lang?: string) => {
   };
 };
 
-const normalizeOffers = (root: Record<string, any>) => {
-  const defaults = cloneStoreCustomizationDefaults().offers;
+const getLocalizedOffersDefaults = (lang?: string) => {
+  const isId = String(lang || "").trim().toLowerCase().startsWith("id");
+  const base = cloneStoreCustomizationDefaults().offers;
+  if (!isId) return base;
+  return {
+    ...base,
+    pageHeader: {
+      ...base.pageHeader,
+      eyebrow: "FLASH SALE & PROMO SPESIAL",
+      pageTitle: "Flash Sale",
+      description:
+        "Nikmati penawaran terbatas untuk produk kreatif dan karya inovasi mahasiswa.",
+    },
+    dealsSection: {
+      ...base.dealsSection,
+      title: "Produk Flash Sale Pilihan",
+      description: "Karya inovasi dan produk edupreneur dengan diskon spesial terbatas.",
+    },
+  };
+};
+
+const normalizeOfferDateIso = (value: unknown) => {
+  const raw = toText(value);
+  if (!raw) return "";
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+};
+
+const normalizeOfferProductIds = (value: unknown, maxCount = 48): number[] => {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const entry of value) {
+    const num = Number(entry);
+    if (Number.isInteger(num) && num > 0 && !seen.has(num)) {
+      seen.add(num);
+      out.push(num);
+      if (out.length >= maxCount) break;
+    }
+  }
+  return out;
+};
+
+const normalizeOffers = (root: Record<string, any>, lang?: string) => {
+  const defaults = getLocalizedOffersDefaults(lang);
   const source = isPlainObject(root.offers) ? root.offers : {};
   const pageHeaderSource = isPlainObject(source.pageHeader) ? source.pageHeader : {};
   const superDiscountSource = isPlainObject(source.superDiscount)
@@ -2314,6 +2367,26 @@ const normalizeOffers = (root: Record<string, any>) => {
   const dealsSectionSource = isPlainObject(source.dealsSection)
     ? source.dealsSection
     : {};
+  const flashSaleSource = isPlainObject(source.flashSale) ? source.flashSale : {};
+
+  const backgroundImageDataUrl = toText(
+    firstText(
+      pageHeaderSource.backgroundImageDataUrl,
+      pageHeaderSource.backgroundImage,
+      pageHeaderSource.imageDataUrl,
+      pageHeaderSource.image
+    ),
+    ""
+  );
+  const backgroundImageCleared = backgroundImageDataUrl
+    ? false
+    : toBool(pageHeaderSource.backgroundImageCleared, false);
+
+  const rawMaxProducts = Number(flashSaleSource.maxProducts);
+  const maxProducts =
+    Number.isFinite(rawMaxProducts) && rawMaxProducts >= 4
+      ? Math.min(48, Math.round(rawMaxProducts))
+      : defaults.flashSale.maxProducts;
 
   return {
     ...defaults,
@@ -2325,15 +2398,8 @@ const normalizeOffers = (root: Record<string, any>) => {
       eyebrow: toText(pageHeaderSource.eyebrow, defaults.pageHeader.eyebrow),
       pageTitle: toText(pageHeaderSource.pageTitle, defaults.pageHeader.pageTitle),
       description: toText(pageHeaderSource.description, defaults.pageHeader.description),
-      backgroundImageDataUrl: toText(
-        firstText(
-          pageHeaderSource.backgroundImageDataUrl,
-          pageHeaderSource.backgroundImage,
-          pageHeaderSource.imageDataUrl,
-          pageHeaderSource.image
-        ),
-        ""
-      ),
+      backgroundImageDataUrl,
+      backgroundImageCleared,
     },
     superDiscount: {
       ...defaults.superDiscount,
@@ -2350,6 +2416,20 @@ const normalizeOffers = (root: Record<string, any>) => {
       enabled: toBool(dealsSectionSource.enabled, defaults.dealsSection.enabled),
       title: toText(dealsSectionSource.title, defaults.dealsSection.title),
       description: toText(dealsSectionSource.description, defaults.dealsSection.description),
+    },
+    flashSale: {
+      ...defaults.flashSale,
+      ...flashSaleSource,
+      enabled: toBool(flashSaleSource.enabled, defaults.flashSale.enabled),
+      startsAt: normalizeOfferDateIso(flashSaleSource.startsAt),
+      endsAt: normalizeOfferDateIso(flashSaleSource.endsAt),
+      showCountdown: toBool(flashSaleSource.showCountdown, defaults.flashSale.showCountdown),
+      selectionMode:
+        toText(flashSaleSource.selectionMode).toLowerCase() === "curated"
+          ? "curated"
+          : "auto_discounted",
+      productIds: normalizeOfferProductIds(flashSaleSource.productIds, 48),
+      maxProducts,
     },
   };
 };
@@ -3130,7 +3210,7 @@ export const sanitizeStoreCustomization = (rawData: unknown, lang?: string) => {
   );
   const normalizedRefundPolicy = normalizePolicyPage(source, "refundPolicy", lang);
   const normalizedFaqs = normalizeFaqs(source, lang);
-  const normalizedOffers = normalizeOffers(source);
+  const normalizedOffers = normalizeOffers(source, lang);
   const normalizedContactUs = normalizeContactUs(source, lang);
   const normalizedCheckout = normalizeCheckout(source);
   const normalizedShoppingCart = normalizeShoppingCart(source);

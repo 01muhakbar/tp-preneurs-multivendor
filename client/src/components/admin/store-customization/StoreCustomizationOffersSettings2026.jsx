@@ -363,21 +363,21 @@ export default function StoreCustomizationOffersSettings2026({
           </div>
         </div>
 
-        {/* Quick Campaign Redirect Notice */}
+        {/* Quick Flash Sale Redirect Notice */}
         <div className="of26-campaigns-notice">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-[#fe6f05] flex-shrink-0" />
             <span>
               {isIndo
-                ? "Kelola banner promosi dan voucher di Katalog > Campaigns."
-                : "Manage campaign hero banners & vouchers in Catalog > Campaigns."}
+                ? "Kelola jadwal Flash Sale, produk pilihan, banner promosi, dan voucher di Katalog > Flash Sale."
+                : "Manage Flash Sale schedules, curated products, hero banners & vouchers in Catalog > Flash Sale."}
             </span>
           </div>
           <Link
-            to="/admin/catalog/campaigns"
+            to="/admin/catalog/flash-sale"
             className="inline-flex items-center gap-1 font-bold text-[#034c85] hover:underline dark:text-sky-300"
           >
-            <span>{isId ? "Buka Campaigns" : "Open Campaigns"}</span>
+            <span>{isId ? "Buka Flash Sale" : "Open Flash Sale"}</span>
             <ChevronRight className="h-3 w-3" />
           </Link>
         </div>
