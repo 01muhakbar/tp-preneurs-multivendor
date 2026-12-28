@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -6,12 +6,10 @@ import { toast } from "react-hot-toast";
 import {
   AlertTriangle,
   Archive,
-  CalendarDays,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Clock3,
   ExternalLink,
   MoreVertical,
   RefreshCcw,
@@ -34,6 +32,24 @@ import {
 import "./AdminStoreApplicationsPage.css";
 
 const QUERY_KEY = "admin-store-applications";
+const MIN_NOTE_LENGTH = 4;
+
+const resolveAdminIsIndonesian = (i18nLanguage) => {
+  try {
+    if (typeof window !== "undefined") {
+      const raw = window.localStorage.getItem("adminLanguage");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const code = String(parsed?.isoCode || parsed?.code || parsed || "").toLowerCase();
+        if (code.startsWith("id")) return true;
+        if (code.startsWith("en")) return false;
+      }
+    }
+  } catch {
+    // ignore storage parse error
+  }
+  return String(i18nLanguage || "en").toLowerCase().startsWith("id");
+};
 
 const getStatusLabels = (isId) => ({
   draft: isId ? "Draf" : "Draft",
@@ -77,23 +93,31 @@ const normalizeMeta = (payload, fallbackLength, params) => {
   const meta = payload?.meta || payload?.pagination || payload?.data?.meta || {};
   const limit = Number(meta.limit ?? meta.perPage ?? meta.pageSize ?? params.limit ?? 10);
   const total = Number(meta.total ?? meta.totalItems ?? fallbackLength);
+  const totalAll = Number(meta.totalAll ?? total);
   return {
     page: Math.max(Number(meta.page ?? meta.currentPage ?? params.page ?? 1) || 1, 1),
     limit: Number.isFinite(limit) && limit > 0 ? limit : 10,
     total: Number.isFinite(total) ? total : fallbackLength,
+    totalAll: Number.isFinite(totalAll) ? totalAll : total,
     totalPages: Math.max(
       Number(meta.totalPages ?? meta.pages ?? Math.ceil((total || fallbackLength) / (limit || 10))) || 1,
       1
     ),
     needsAction: Number(meta.needsAction ?? meta.needs_action),
     verified: Number(meta.verified),
-    ready: Number(meta.ready),
+    approved: Number(meta.approved ?? meta.ready),
+    countsByStatus:
+      meta.countsByStatus && typeof meta.countsByStatus === "object"
+        ? meta.countsByStatus
+        : {},
   };
 };
 
 const getApplicant = (entry, isId) => {
   const applicant = entry?.applicant || entry?.user || entry?.owner || {};
   const identityMatch = applicant?.identityMatch || entry?.identityMatch || {};
+  const matchedCount = Number(identityMatch.matchedCount);
+  const totalComparable = Number(identityMatch.totalComparable);
   const rawMatch = String(
     identityMatch.summaryLabel ||
     applicant.identityMatchLabel ||
@@ -103,13 +127,24 @@ const getApplicant = (entry, isId) => {
 
   let matchLabel = isId ? "Cocok Sebagian" : "Partial Match";
   let matchTone = "orange";
-  if (rawMatch.includes("exact") || rawMatch.includes("full") || rawMatch.includes("all match")) {
+  if (
+    (Number.isFinite(totalComparable) && totalComparable > 0 && matchedCount === totalComparable) ||
+    rawMatch.includes("exact") ||
+    rawMatch.includes("full") ||
+    rawMatch.includes("all match") ||
+    rawMatch.includes("mostly match")
+  ) {
     matchLabel = isId ? "Cocok Penuh" : "Full Match";
     matchTone = "blue";
-  } else if (rawMatch.includes("mismatch") || rawMatch.includes("no match")) {
+  } else if (
+    (Number.isFinite(totalComparable) && totalComparable > 0 && matchedCount === 0) ||
+    rawMatch.includes("mismatch") ||
+    rawMatch.includes("no match") ||
+    rawMatch.includes("do not match")
+  ) {
     matchLabel = isId ? "Tidak Cocok" : "Mismatch";
     matchTone = "orange";
-  } else if (!rawMatch) {
+  } else if (!rawMatch || (Number.isFinite(totalComparable) && totalComparable === 0)) {
     matchLabel = isId ? "Belum Verifikasi" : "Unverified";
     matchTone = "neutral";
   }
@@ -198,9 +233,13 @@ const canMutate = (entry, action) => {
   return true;
 };
 
-function KpiCard({ icon: Icon, label, value, helper, tone }) {
+function KpiCard({ icon: Icon, label, value, helper, tone, isActive, onClick }) {
   return (
-    <section className={`asa-kpi asa-kpi--${tone}`}>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`asa-kpi asa-kpi--${tone} asa-kpi--interactive ${isActive ? "is-active" : ""}`}
+    >
       <span className="asa-kpi__icon" aria-hidden="true">
         <Icon size={20} />
       </span>
@@ -209,7 +248,7 @@ function KpiCard({ icon: Icon, label, value, helper, tone }) {
         <strong>{value}</strong>
         <small>{helper}</small>
       </div>
-    </section>
+    </button>
   );
 }
 
@@ -270,7 +309,7 @@ function RowActions({ entry, isOpen, onToggle, onRequestAction, isId }) {
       >
         {buttonLabel}
       </Link>
-      <div className="asa-kebab">
+      <div className="asa-kebab" data-asa-kebab="true">
         <button
           type="button"
           className="asa-icon-button"
@@ -320,16 +359,85 @@ function RowActions({ entry, isOpen, onToggle, onRequestAction, isId }) {
 
 export default function AdminStoreApplicationsPage() {
   const { i18n } = useTranslation("admin");
-  const isId = String(i18n.language || "").toLowerCase().startsWith("id");
+  const [langTick, setLangTick] = useState(0);
+  useEffect(() => {
+    const sync = () => setLangTick((prev) => prev + 1);
+    i18n.on("languageChanged", sync);
+    window.addEventListener("adminLanguageChange", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      i18n.off("languageChanged", sync);
+      window.removeEventListener("adminLanguageChange", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [i18n]);
+  const isId = useMemo(
+    () => resolveAdminIsIndonesian(i18n.language),
+    [i18n.language, langTick]
+  );
+
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const page = Math.max(Number(searchParams.get("page") || 1) || 1, 1);
+  const perPage = [10, 25, 50].includes(Number(searchParams.get("limit")))
+    ? Number(searchParams.get("limit"))
+    : 10;
+  const appliedStatus = searchParams.get("status") || "";
+  const appliedCompleteness = searchParams.get("completeness") || "";
+  const appliedSearch = searchParams.get("search") || "";
+
   const [filters, setFilters] = useState({
-    status: searchParams.get("status") || "",
-    completeness: searchParams.get("completeness") || "",
-    search: searchParams.get("search") || "",
+    status: appliedStatus,
+    completeness: appliedCompleteness,
+    search: appliedSearch,
   });
   const [openMenuId, setOpenMenuId] = useState(null);
+
+  // Sync local filter inputs when URL searchParams changes (e.g. Back/Forward or KPI click)
+  useEffect(() => {
+    setFilters({
+      status: appliedStatus,
+      completeness: appliedCompleteness,
+      search: appliedSearch,
+    });
+  }, [appliedStatus, appliedCompleteness, appliedSearch]);
+
+  // Debounce live search input (350ms) so Admin doesn't have to click Apply every time
+  const searchDebounceRef = useRef(null);
+  useEffect(() => {
+    if (filters.search === appliedSearch) return undefined;
+    searchDebounceRef.current = window.setTimeout(() => {
+      const next = new URLSearchParams(searchParams);
+      const trimmed = filters.search.trim();
+      if (!trimmed) next.delete("search");
+      else next.set("search", trimmed);
+      next.set("page", "1");
+      setSearchParams(next, { replace: true });
+    }, 350);
+    return () => {
+      if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
+    };
+  }, [filters.search, appliedSearch, searchParams, setSearchParams]);
+
+  // Close kebab menu on outside click or Escape
+  useEffect(() => {
+    if (openMenuId === null) return undefined;
+    const handlePointerDown = (event) => {
+      if (!event.target?.closest?.('[data-asa-kebab="true"]')) {
+        setOpenMenuId(null);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setOpenMenuId(null);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenuId]);
 
   // Action Dialog State
   const [actionDialog, setActionDialog] = useState({
@@ -340,65 +448,39 @@ export default function AdminStoreApplicationsPage() {
     internalNote: "",
   });
 
-  const page = Math.max(Number(searchParams.get("page") || 1) || 1, 1);
-  const perPage = [10, 25, 50].includes(Number(searchParams.get("limit")))
-    ? Number(searchParams.get("limit"))
-    : 10;
-  const appliedStatus = searchParams.get("status") || "";
-  const appliedCompleteness = searchParams.get("completeness") || "";
-  const appliedSearch = searchParams.get("search") || "";
-
   const queryParams = useMemo(
     () => ({
       page,
       limit: perPage,
       status: appliedStatus,
+      completeness: appliedCompleteness,
+      search: appliedSearch,
     }),
-    [appliedStatus, page, perPage]
+    [appliedCompleteness, appliedSearch, appliedStatus, page, perPage]
   );
 
   const applicationsQuery = useQuery({
     queryKey: [QUERY_KEY, queryParams],
     queryFn: () => fetchAdminStoreApplications(queryParams),
+    placeholderData: (previousData) => previousData,
   });
 
-  const rawItems = normalizeItems(applicationsQuery.data);
-  const meta = normalizeMeta(applicationsQuery.data, rawItems.length, queryParams);
-
-  const items = useMemo(() => {
-    const search = appliedSearch.trim().toLowerCase();
-    return rawItems.filter((entry) => {
-      const completion = getCompletion(entry);
-      const status = getStatus(entry);
-      const applicant = getApplicant(entry, isId);
-      const store = getStore(entry, isId);
-      const matchesCompleteness =
-        !appliedCompleteness ||
-        (appliedCompleteness === "complete" && completion.isComplete) ||
-        (appliedCompleteness === "incomplete" && !completion.isComplete) ||
-        (appliedCompleteness === "needs_action" &&
-          ["submitted", "under_review", "revision_requested"].includes(status));
-      const matchesSearch =
-        !search ||
-        [applicant.name, applicant.email, store.name, store.slug, store.description]
-          .some((value) => String(value || "").toLowerCase().includes(search));
-      return matchesCompleteness && matchesSearch;
-    });
-  }, [appliedCompleteness, appliedSearch, isId, rawItems]);
+  const items = normalizeItems(applicationsQuery.data);
+  const meta = normalizeMeta(applicationsQuery.data, items.length, queryParams);
 
   const kpis = useMemo(() => {
-    const needsAction = rawItems.filter((entry) =>
+    const fallbackNeedsAction = items.filter((entry) =>
       ["submitted", "under_review", "revision_requested"].includes(getStatus(entry))
     ).length;
-    const verified = rawItems.filter((entry) => getCompletion(entry).percent === 100).length;
-    const ready = rawItems.filter((entry) => getStatus(entry) === "draft" && getCompletion(entry).percent === 100).length;
+    const fallbackVerified = items.filter((entry) => getCompletion(entry).isComplete).length;
+    const fallbackApproved = items.filter((entry) => getStatus(entry) === "approved").length;
     return {
-      needsAction: Number.isFinite(meta.needsAction) ? meta.needsAction : needsAction,
-      verified: Number.isFinite(meta.verified) ? meta.verified : verified,
-      ready: Number.isFinite(meta.ready) ? meta.ready : ready,
-      total: meta.total || rawItems.length,
+      needsAction: Number.isFinite(meta.needsAction) ? meta.needsAction : fallbackNeedsAction,
+      verified: Number.isFinite(meta.verified) ? meta.verified : fallbackVerified,
+      approved: Number.isFinite(meta.approved) ? meta.approved : fallbackApproved,
+      total: Number.isFinite(meta.totalAll) ? meta.totalAll : meta.total || items.length,
     };
-  }, [meta.needsAction, meta.ready, meta.total, meta.verified, rawItems]);
+  }, [items, meta.approved, meta.needsAction, meta.total, meta.totalAll, meta.verified]);
 
   const mutation = useMutation({
     mutationFn: async ({ action, entry, note, internalNote }) => {
@@ -406,17 +488,31 @@ export default function AdminStoreApplicationsPage() {
         return approveAdminStoreApplication(entry.id, { internalAdminNote: internalNote || null });
       }
       if (action === "revision") {
-        if (!note || !note.trim()) throw new Error(isId ? "Catatan revisi wajib diisi." : "Revision note is required.");
+        const trimmed = String(note || "").trim();
+        if (trimmed.length < MIN_NOTE_LENGTH) {
+          throw new Error(
+            isId
+              ? `Catatan revisi minimal ${MIN_NOTE_LENGTH} karakter.`
+              : `Revision note must be at least ${MIN_NOTE_LENGTH} characters.`
+          );
+        }
         return requestAdminStoreApplicationRevision(entry.id, {
-          revisionNote: note.trim(),
+          revisionNote: trimmed,
           revisionSummary: null,
           internalAdminNote: internalNote || null,
         });
       }
       if (action === "reject") {
-        if (!note || !note.trim()) throw new Error(isId ? "Alasan penolakan wajib diisi." : "Reject reason is required.");
+        const trimmed = String(note || "").trim();
+        if (trimmed.length < MIN_NOTE_LENGTH) {
+          throw new Error(
+            isId
+              ? `Alasan penolakan minimal ${MIN_NOTE_LENGTH} karakter.`
+              : `Reject reason must be at least ${MIN_NOTE_LENGTH} characters.`
+          );
+        }
         return rejectAdminStoreApplication(entry.id, {
-          rejectReason: note.trim(),
+          rejectReason: trimmed,
           internalAdminNote: internalNote || null,
         });
       }
@@ -432,13 +528,32 @@ export default function AdminStoreApplicationsPage() {
       toast.success(message);
       setOpenMenuId(null);
       setActionDialog({ open: false, type: "", entry: null, note: "", internalNote: "" });
-      await queryClient.invalidateQueries({ queryKey: [QUERY_KEY], exact: false });
-      await queryClient.invalidateQueries({ queryKey: ["admin", "store-applications"], exact: false });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [QUERY_KEY], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "store-applications"], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["admin-store-application", String(variables.entry?.id)], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["admin-store-profiles"], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["admin-staff"], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["admin-customers"], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["admin-payment-profiles"], exact: false }),
+        queryClient.invalidateQueries({ queryKey: ["storefront"], exact: false }),
+      ]);
     },
     onError: (error) => {
       toast.error(getErrorMessage(error, isId ? "Gagal memproses aksi." : "Action failed."));
     },
   });
+
+  useEffect(() => {
+    if (!actionDialog.open) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape" && !mutation.isPending) {
+        setActionDialog({ open: false, type: "", entry: null, note: "", internalNote: "" });
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [actionDialog.open, mutation.isPending]);
 
   const handleOpenAction = (type, entry) => {
     setOpenMenuId(null);
@@ -536,13 +651,17 @@ export default function AdminStoreApplicationsPage() {
             disabled={applicationsQuery.isFetching}
             title={isId ? "Segarkan pengajuan toko" : "Refresh store applications"}
           >
-            <RefreshCw size={16} aria-hidden="true" />
+            <RefreshCw
+              size={16}
+              aria-hidden="true"
+              className={applicationsQuery.isFetching ? "asa-spin" : ""}
+            />
             {isId ? "Segarkan" : "Refresh"}
           </button>
         </div>
       </header>
 
-      {/* KPI Cards */}
+      {/* KPI Cards (Global & Clickable Quick Filters) */}
       <section className="asa-kpis" aria-label={isId ? "Ringkasan metrik pengajuan" : "Application metrics"}>
         <KpiCard
           icon={AlertTriangle}
@@ -550,55 +669,74 @@ export default function AdminStoreApplicationsPage() {
           value={kpis.needsAction}
           helper={isId ? "Menunggu peninjauan" : "Awaiting review"}
           tone="orange"
+          isActive={appliedCompleteness === "needs_action" && !appliedStatus}
+          onClick={() => updateParams({ status: "", completeness: "needs_action", page: "1" })}
         />
         <KpiCard
           icon={ShieldCheck}
-          label={isId ? "Terverifikasi" : "Verified"}
+          label={isId ? "Lengkap (100%)" : "Complete (100%)"}
           value={kpis.verified}
-          helper={isId ? "100% lengkap" : "100% complete"}
+          helper={isId ? "Berkas terisi penuh" : "100% complete"}
           tone="blue"
+          isActive={appliedCompleteness === "complete" && !appliedStatus}
+          onClick={() => updateParams({ status: "", completeness: "complete", page: "1" })}
         />
         <KpiCard
-          icon={Clock3}
-          label={isId ? "Siap Diproses" : "Ready"}
-          value={kpis.ready}
-          helper={isId ? "Draf siap proses" : "Ready to process"}
-          tone="orange"
+          icon={CheckCircle2}
+          label={isId ? "Disetujui" : "Approved"}
+          value={kpis.approved}
+          helper={isId ? "Toko aktif & disetujui" : "Approved stores"}
+          tone="blue"
+          isActive={appliedStatus === "approved" && !appliedCompleteness}
+          onClick={() => updateParams({ status: "approved", completeness: "", page: "1" })}
         />
         <KpiCard
           icon={Archive}
           label={isId ? "Total Pengajuan" : "Total"}
           value={kpis.total}
           helper={isId ? "Semua berkas" : "All submissions"}
-          tone="blue"
+          tone="orange"
+          isActive={!appliedStatus && !appliedCompleteness && !appliedSearch}
+          onClick={resetFilters}
         />
       </section>
 
       {/* Filter Tabs & Bar */}
       <section className="asa-filter-panel">
         <div className="asa-status-tabs" role="tablist">
-          {statusOptions.map((option) => (
-            <button
-              key={option.value || "all"}
-              type="button"
-              className={filters.status === option.value ? "is-active" : ""}
-              onClick={() => {
-                setFilters((current) => ({ ...current, status: option.value }));
-                updateParams({ status: option.value, page: "1" });
-              }}
-            >
-              {option.label}
-            </button>
-          ))}
+          {statusOptions.map((option) => {
+            const tabKey = option.value || "all";
+            const tabCount = meta.countsByStatus?.[tabKey];
+            return (
+              <button
+                key={tabKey}
+                type="button"
+                role="tab"
+                aria-selected={appliedStatus === option.value}
+                className={appliedStatus === option.value ? "is-active" : ""}
+                onClick={() => {
+                  setFilters((current) => ({ ...current, status: option.value }));
+                  updateParams({ status: option.value, page: "1" });
+                }}
+              >
+                <span>{option.label}</span>
+                {Number.isFinite(Number(tabCount)) ? (
+                  <span className="asa-tab-count">{Number(tabCount)}</span>
+                ) : null}
+              </button>
+            );
+          })}
         </div>
         <div className="asa-filter-grid">
           <label>
             <span>{isId ? "Kelengkapan" : "Completeness"}</span>
             <select
               value={filters.completeness}
-              onChange={(event) =>
-                setFilters((current) => ({ ...current, completeness: event.target.value }))
-              }
+              onChange={(event) => {
+                const nextCompleteness = event.target.value;
+                setFilters((current) => ({ ...current, completeness: nextCompleteness }));
+                updateParams({ completeness: nextCompleteness, page: "1" });
+              }}
             >
               {completenessOptions.map((option) => (
                 <option key={option.value || "all-levels"} value={option.value}>
@@ -786,15 +924,37 @@ export default function AdminStoreApplicationsPage() {
                       >
                         {isReviewable ? (isId ? "Tinjau" : "Review") : (isId ? "Lihat" : "View")}
                       </Link>
-                      <button
-                        type="button"
-                        className="asa-icon-button"
-                        onClick={() => handleOpenAction("approve", entry)}
-                        title={isId ? "Setujui" : "Approve"}
-                        disabled={!canMutate(entry, "approve")}
-                      >
-                        <CheckCircle2 size={15} />
-                      </button>
+                      {isReviewable && canMutate(entry, "approve") ? (
+                        <>
+                          <button
+                            type="button"
+                            className="asa-icon-button"
+                            onClick={() => handleOpenAction("approve", entry)}
+                            title={isId ? "Setujui" : "Approve"}
+                            aria-label={isId ? "Setujui" : "Approve"}
+                          >
+                            <CheckCircle2 size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="asa-icon-button"
+                            onClick={() => handleOpenAction("revision", entry)}
+                            title={isId ? "Minta Revisi" : "Request Revision"}
+                            aria-label={isId ? "Minta Revisi" : "Request Revision"}
+                          >
+                            <AlertTriangle size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="asa-icon-button"
+                            onClick={() => handleOpenAction("reject", entry)}
+                            title={isId ? "Tolak" : "Reject"}
+                            aria-label={isId ? "Tolak" : "Reject"}
+                          >
+                            <X size={15} />
+                          </button>
+                        </>
+                      ) : null}
                     </div>
                   </div>
                 </article>
@@ -871,6 +1031,16 @@ export default function AdminStoreApplicationsPage() {
             </div>
 
             <div className="asa-modal__body">
+              {actionDialog.entry ? (
+                <div className="asa-modal__target">
+                  <strong>
+                    #{actionDialog.entry.id} • {getStore(actionDialog.entry, isId).name}
+                  </strong>
+                  <small>
+                    {getApplicant(actionDialog.entry, isId).name} ({getApplicant(actionDialog.entry, isId).email})
+                  </small>
+                </div>
+              ) : null}
               <p style={{ margin: 0, fontSize: "13px", color: "var(--asa-muted)" }}>
                 {actionDialog.type === "approve"
                   ? (isId ? "Toko akan diaktifkan dan penjual akan mendapatkan akses ruang kerja toko." : "The store will be provisioned and the seller will gain workspace access.")
@@ -881,13 +1051,25 @@ export default function AdminStoreApplicationsPage() {
 
               {actionDialog.type === "revision" || actionDialog.type === "reject" ? (
                 <label>
-                  <span>{actionDialog.type === "revision" ? (isId ? "Catatan Revisi *" : "Revision Note *") : (isId ? "Alasan Penolakan *" : "Reject Reason *")}</span>
+                  <span>
+                    {actionDialog.type === "revision"
+                      ? (isId ? `Catatan Revisi * (min. ${MIN_NOTE_LENGTH} karakter)` : `Revision Note * (min. ${MIN_NOTE_LENGTH} chars)`)
+                      : (isId ? `Alasan Penolakan * (min. ${MIN_NOTE_LENGTH} karakter)` : `Reject Reason * (min. ${MIN_NOTE_LENGTH} chars)`)}
+                  </span>
                   <textarea
                     value={actionDialog.note}
                     onChange={(e) => setActionDialog((prev) => ({ ...prev, note: e.target.value }))}
                     placeholder={actionDialog.type === "revision" ? (isId ? "Contoh: Mohon unggah KTP yang lebih jelas..." : "e.g. Please re-upload a clearer ID photo...") : (isId ? "Contoh: Kategori produk tidak sesuai kebijakan..." : "e.g. Products violate store policy...")}
+                    minLength={MIN_NOTE_LENGTH}
                     required
                   />
+                  {actionDialog.note.trim().length > 0 && actionDialog.note.trim().length < MIN_NOTE_LENGTH ? (
+                    <small style={{ color: "var(--tp-orange)", fontSize: "11.5px", fontWeight: 600 }}>
+                      {isId
+                        ? `Minimal ${MIN_NOTE_LENGTH} karakter (${actionDialog.note.trim().length}/${MIN_NOTE_LENGTH}).`
+                        : `At least ${MIN_NOTE_LENGTH} characters required (${actionDialog.note.trim().length}/${MIN_NOTE_LENGTH}).`}
+                    </small>
+                  ) : null}
                 </label>
               ) : null}
 
@@ -917,7 +1099,8 @@ export default function AdminStoreApplicationsPage() {
                 onClick={handleConfirmAction}
                 disabled={
                   mutation.isPending ||
-                  ((actionDialog.type === "revision" || actionDialog.type === "reject") && !actionDialog.note.trim())
+                  ((actionDialog.type === "revision" || actionDialog.type === "reject") &&
+                    actionDialog.note.trim().length < MIN_NOTE_LENGTH)
                 }
               >
                 {mutation.isPending

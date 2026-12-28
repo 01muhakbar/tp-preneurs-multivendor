@@ -6,6 +6,7 @@ import {
   updateSellerShowcase,
   deleteSellerShowcase,
   toggleSellerShowcaseActive,
+  reorderSellerShowcases,
   type SellerShowcase,
   type SellerShowcaseWritePayload,
 } from "../../api/sellerShowcases.ts";
@@ -16,9 +17,12 @@ export type ShowcaseFilter = {
   status: "all" | "active" | "inactive";
 };
 
-export function useSellerShowcases(storeId: number | string | null | undefined) {
+export function useSellerShowcases(
+  storeId: number | string | null | undefined,
+  options: { enabled?: boolean } = {}
+) {
   const queryClient = useQueryClient();
-  const enabled = Boolean(storeId);
+  const enabled = Boolean(storeId) && options.enabled !== false;
   const [filters, setFilters] = useState<ShowcaseFilter>({ search: "", status: "all" });
 
   const showcasesQuery = useQuery({
@@ -29,6 +33,7 @@ export function useSellerShowcases(storeId: number | string | null | undefined) 
     },
     enabled,
     staleTime: 30_000,
+    retry: 1,
   });
 
   const storeProductsQuery = useQuery({
@@ -40,9 +45,11 @@ export function useSellerShowcases(storeId: number | string | null | undefined) 
     },
     enabled,
     staleTime: 60_000,
+    retry: 1,
   });
 
   const allShowcases = showcasesQuery.data || [];
+  const storeProducts = storeProductsQuery.data || [];
 
   const filteredShowcases = useMemo(() => {
     return allShowcases.filter((sc) => {
@@ -62,10 +69,20 @@ export function useSellerShowcases(storeId: number | string | null | undefined) 
     const total = allShowcases.length;
     const active = allShowcases.filter((s) => s.isActive).length;
     const inactive = total - active;
+    const validStoreProductIds = new Set<number>(
+      storeProducts.map((p: any) => Number(p?.id)).filter((id) => id > 0)
+    );
     const assignedProductIds = new Set<number>();
-    allShowcases.forEach((s) => (s.productIds || []).forEach((id) => assignedProductIds.add(id)));
+    allShowcases.forEach((s) =>
+      (s.productIds || []).forEach((id) => {
+        const numId = Number(id);
+        if (validStoreProductIds.size === 0 || validStoreProductIds.has(numId)) {
+          assignedProductIds.add(numId);
+        }
+      })
+    );
     const totalAssigned = assignedProductIds.size;
-    const totalStoreProducts = (storeProductsQuery.data || []).length;
+    const totalStoreProducts = storeProducts.length;
     const unassigned = Math.max(0, totalStoreProducts - totalAssigned);
 
     return {
@@ -76,12 +93,14 @@ export function useSellerShowcases(storeId: number | string | null | undefined) 
       totalStoreProducts,
       unassigned,
     };
-  }, [allShowcases, storeProductsQuery.data]);
+  }, [allShowcases, storeProducts]);
 
   const invalidate = async () => {
     await Promise.allSettled([
       queryClient.invalidateQueries({ queryKey: ["seller2026", "showcases"] }),
+      queryClient.invalidateQueries({ queryKey: ["seller2026", "store-products-for-showcases"] }),
       queryClient.invalidateQueries({ queryKey: ["storefront", "showcases"] }),
+      queryClient.invalidateQueries({ queryKey: ["storefront", "microsite"] }),
       queryClient.invalidateQueries({ queryKey: ["storefront", "products"] }),
     ]);
   };
@@ -109,23 +128,36 @@ export function useSellerShowcases(storeId: number | string | null | undefined) 
     onSuccess: invalidate,
   });
 
+  const reorderMutation = useMutation({
+    mutationFn: (items: Array<{ id: number; sortOrder: number }>) =>
+      reorderSellerShowcases(storeId as number | string, items),
+    onSuccess: invalidate,
+  });
+
   return {
     showcases: filteredShowcases,
     allShowcases,
-    storeProducts: storeProductsQuery.data || [],
+    storeProducts,
     stats,
     filters,
     setFilters,
     isLoading: showcasesQuery.isLoading || storeProductsQuery.isLoading,
     isError: showcasesQuery.isError,
+    error: showcasesQuery.error,
+    refetch: () => {
+      void showcasesQuery.refetch();
+      void storeProductsQuery.refetch();
+    },
     createShowcase: createMutation.mutateAsync,
     updateShowcase: updateMutation.mutateAsync,
     deleteShowcase: deleteMutation.mutateAsync,
     toggleActive: toggleActiveMutation.mutateAsync,
+    reorderShowcases: reorderMutation.mutateAsync,
     isMutating:
       createMutation.isPending ||
       updateMutation.isPending ||
       deleteMutation.isPending ||
-      toggleActiveMutation.isPending,
+      toggleActiveMutation.isPending ||
+      reorderMutation.isPending,
   };
 }

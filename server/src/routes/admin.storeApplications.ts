@@ -120,6 +120,50 @@ const maskAccountNumber = (value: unknown) => {
   return `${"*".repeat(Math.max(digits.length - 4, 2))}${digits.slice(-4)}`;
 };
 
+const normalizeComparableText = (value: unknown) =>
+  String(value || "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+
+const normalizeComparablePhone = (value: unknown) => {
+  const digits = String(value || "").replace(/\D+/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("62")) return `0${digits.slice(2)}`;
+  if (digits.startsWith("8")) return `0${digits}`;
+  return digits;
+};
+
+const normalizeAssetEntry = (value: unknown, fallbackKey?: string) => {
+  if (!value) return null;
+  if (typeof value === "string") {
+    const url = toText(value);
+    if (!url) return null;
+    return {
+      key: fallbackKey || "asset",
+      url,
+      fileName: null,
+      mimeType: null,
+      size: null,
+      uploadedAt: null,
+    };
+  }
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const obj = value as Record<string, any>;
+    const url = toText(obj.url || obj.src || obj.href);
+    if (!url) return null;
+    return {
+      key: fallbackKey || toText(obj.key) || "asset",
+      url,
+      fileName: toText(obj.fileName || obj.name),
+      mimeType: toText(obj.mimeType || obj.type),
+      size: toNumber(obj.size),
+      uploadedAt: toText(obj.uploadedAt),
+    };
+  }
+  return null;
+};
+
 const buildApplicantIdentityMatch = (application: any, applicantUser: any) => {
   const snapshots = normalizeStoreApplicationSnapshots(application);
   const accountName = toText(getAttr(applicantUser, "name"));
@@ -127,27 +171,44 @@ const buildApplicantIdentityMatch = (application: any, applicantUser: any) => {
   const accountPhone = toText(getAttr(applicantUser, "phoneNumber"));
   const identityName = toText(snapshots.ownerIdentitySnapshot.fullName);
   const identityEmail = toText(snapshots.ownerIdentitySnapshot.email);
-  const identityPhone = toText(snapshots.ownerIdentitySnapshot.phoneNumber);
+  const identityPhone =
+    toText(snapshots.ownerIdentitySnapshot.phoneNumber) ||
+    toText(snapshots.operationalAddressSnapshot.phoneNumber);
+
+  const normAccountPhone = normalizeComparablePhone(accountPhone);
+  const normIdentityPhone = normalizeComparablePhone(identityPhone);
 
   const matches = [
     {
       key: "name",
       label: "Account name vs identity name",
-      matched: Boolean(accountName && identityName && accountName === identityName),
+      matched: Boolean(
+        accountName &&
+          identityName &&
+          normalizeComparableText(accountName) === normalizeComparableText(identityName)
+      ),
       accountValue: accountName,
       applicationValue: identityName,
     },
     {
       key: "email",
       label: "Account email vs application email",
-      matched: Boolean(accountEmail && identityEmail && accountEmail === identityEmail),
+      matched: Boolean(
+        accountEmail &&
+          identityEmail &&
+          normalizeComparableText(accountEmail) === normalizeComparableText(identityEmail)
+      ),
       accountValue: accountEmail,
       applicationValue: identityEmail,
     },
     {
       key: "phone",
       label: "Account phone vs application phone",
-      matched: Boolean(accountPhone && identityPhone && accountPhone === identityPhone),
+      matched: Boolean(
+        normAccountPhone &&
+          normIdentityPhone &&
+          normAccountPhone === normIdentityPhone
+      ),
       accountValue: accountPhone,
       applicationValue: identityPhone,
     },
@@ -165,10 +226,10 @@ const buildApplicantIdentityMatch = (application: any, applicantUser: any) => {
       totalComparable === 0
         ? "No comparable identity fields"
         : matchedCount === totalComparable
-          ? "Account and application identity mostly match"
+          ? "Exact match"
           : matchedCount === 0
-            ? "Account and application identity do not match"
-            : "Account and application identity partially match",
+            ? "No match"
+            : "Partial match",
     fields: matches,
   };
 };
@@ -340,6 +401,16 @@ const serializeAdminStoreApplicationDetail = (application: any) => {
       supportPhone: toText(snapshots.complianceSnapshot.supportPhone),
       additionalNotes: toText(snapshots.complianceSnapshot.notes),
     },
+    assetsAndDocuments: {
+      storeLogo: normalizeAssetEntry(onboarding.storeLogo, "storeLogo"),
+      storeBanner: normalizeAssetEntry(onboarding.storeBanner, "storeBanner"),
+      qrisImage:
+        normalizeAssetEntry(onboarding.paymentQrisImage, "qrisImage") ||
+        normalizeAssetEntry(snapshots.payoutPaymentSnapshot.qrisImageUrl, "qrisImage"),
+      documents: Object.entries(normalizeObject(onboarding.documents))
+        .map(([docKey, docValue]) => normalizeAssetEntry(docValue, docKey))
+        .filter(Boolean),
+    },
     workflowSummary: {
       applicationStatus: textOrFallback(getAttr(application, "status"), "draft"),
       currentStep: textOrFallback(getAttr(application, "currentStep"), "owner_identity"),
@@ -484,36 +555,113 @@ router.get("/store-applications", async (req, res) => {
     const page = Math.max(Number(req.query.page || 1) || 1, 1);
     const limit = Math.min(Math.max(Number(req.query.limit || 10) || 10, 1), 100);
     const statusParam = textOrFallback(req.query.status);
-    const where: Record<string, any> = {};
+    const completenessParam = textOrFallback(req.query.completeness).toLowerCase();
+    const searchParam = textOrFallback(req.query.search).toLowerCase();
 
-    if (statusParam && LISTABLE_STATUSES.has(statusParam)) {
-      where.status = statusParam;
-    }
-
-    const offset = (page - 1) * limit;
-    const { rows, count } = await StoreApplication.findAndCountAll({
-      where: where as any,
+    const allRows = await StoreApplication.findAll({
       include: applicationInclude as any,
       order: [
         ["submittedAt", "DESC"],
         ["updatedAt", "DESC"],
         ["id", "DESC"],
       ],
-      limit,
-      offset,
     });
+
+    const serializedAll = allRows
+      .map((row: any) => serializeAdminStoreApplicationListItem(row))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+    const countsByStatus: Record<string, number> = {
+      all: serializedAll.length,
+      draft: 0,
+      submitted: 0,
+      under_review: 0,
+      revision_requested: 0,
+      approved: 0,
+      rejected: 0,
+      cancelled: 0,
+    };
+
+    let globalNeedsAction = 0;
+    let globalVerified = 0;
+    let globalApproved = 0;
+
+    for (const item of serializedAll) {
+      const st = String(item.status || "draft").toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(countsByStatus, st)) {
+        countsByStatus[st] += 1;
+      }
+      if (["submitted", "under_review", "revision_requested"].includes(st)) {
+        globalNeedsAction += 1;
+      }
+      if (item.completeness?.isComplete) {
+        globalVerified += 1;
+      }
+      if (st === "approved") {
+        globalApproved += 1;
+      }
+    }
+
+    const filtered = serializedAll.filter((item) => {
+      const st = String(item.status || "draft").toLowerCase();
+      if (statusParam && LISTABLE_STATUSES.has(statusParam) && st !== statusParam) {
+        return false;
+      }
+      if (completenessParam === "complete" && !item.completeness?.isComplete) {
+        return false;
+      }
+      if (completenessParam === "incomplete" && item.completeness?.isComplete) {
+        return false;
+      }
+      if (
+        completenessParam === "needs_action" &&
+        !["submitted", "under_review", "revision_requested"].includes(st)
+      ) {
+        return false;
+      }
+      if (searchParam) {
+        const haystack = [
+          `#${item.id}`,
+          String(item.id),
+          item.applicant?.accountName,
+          item.applicant?.accountEmail,
+          item.applicant?.accountPhone,
+          item.storeInformation?.storeName,
+          item.storeInformation?.storeSlug,
+          item.storeInformation?.storeCategory,
+          item.reviewedBy?.name,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(searchParam)) return false;
+      }
+      return true;
+    });
+
+    const total = filtered.length;
+    const totalPages = Math.max(Math.ceil(total / limit), 1);
+    const safePage = Math.min(page, totalPages);
+    const offset = (safePage - 1) * limit;
+    const paginatedItems = filtered.slice(offset, offset + limit);
 
     return res.json({
       success: true,
-      data: rows
-        .map((row: any) => serializeAdminStoreApplicationListItem(row))
-        .filter(Boolean),
+      data: paginatedItems,
       meta: {
-        page,
+        page: safePage,
         limit,
-        total: Number(count || 0),
-        totalPages: Math.max(Math.ceil(Number(count || 0) / limit), 1),
+        total,
+        totalAll: serializedAll.length,
+        totalPages,
         statusFilter: statusParam || null,
+        completenessFilter: completenessParam || null,
+        search: searchParam || null,
+        needsAction: globalNeedsAction,
+        verified: globalVerified,
+        approved: globalApproved,
+        ready: globalApproved,
+        countsByStatus,
       },
     });
   } catch (error) {
@@ -543,6 +691,8 @@ router.get("/store-applications/:applicationId", async (req, res) => {
     if (detail) {
       const applicantUserId = Number(detail.applicant?.userId || 0);
       const storeIdFromMeta = Number(detail.workflowSummary?.activation?.storeId || 0);
+      const isApproved = String(detail.status || "").toLowerCase() === "approved";
+
       let liveStore = null;
       if (storeIdFromMeta > 0) {
         liveStore = await Store.findByPk(storeIdFromMeta);
@@ -550,11 +700,9 @@ router.get("/store-applications/:applicationId", async (req, res) => {
       if (!liveStore && applicantUserId > 0) {
         liveStore = await Store.findOne({ where: { ownerUserId: applicantUserId } as any });
       }
+
       if (liveStore) {
-        detail.workflowSummary.activation.storeId = Number(liveStore.id);
-        detail.workflowSummary.activation.storeSlug = String(liveStore.slug || "");
-        detail.workflowSummary.activation.storeStatus = String(liveStore.status || "INACTIVE").toUpperCase();
-        detail.liveStore = {
+        const serializedStore = {
           id: Number(liveStore.id),
           name: String(liveStore.name || ""),
           slug: String(liveStore.slug || ""),
@@ -562,6 +710,16 @@ router.get("/store-applications/:applicationId", async (req, res) => {
           ownerIdentity: (liveStore as any).ownerIdentity || null,
           businessDetails: (liveStore as any).businessDetails || null,
         };
+
+        if (isApproved || storeIdFromMeta > 0) {
+          detail.workflowSummary.activation.storeId = serializedStore.id;
+          detail.workflowSummary.activation.storeSlug = serializedStore.slug;
+          detail.workflowSummary.activation.storeStatus = serializedStore.status;
+          detail.liveStore = serializedStore;
+        } else {
+          // Do NOT overwrite readiness activation on unapproved applications; expose separately as informational context
+          detail.existingOwnerStore = serializedStore;
+        }
       }
     }
 
@@ -586,6 +744,15 @@ router.patch("/store-applications/:applicationId/activate-store", async (req, re
     }
     const application = await loadStoreApplicationById(applicationId);
     if (!application) return sendNotFound(res);
+
+    const currentStatus = textOrFallback(getAttr(application, "status"), "draft").toLowerCase();
+    if (currentStatus !== "approved") {
+      return res.status(409).json({
+        success: false,
+        code: "STORE_APPLICATION_NOT_APPROVED",
+        message: "Only approved store applications can activate a store.",
+      });
+    }
 
     const applicantUserId = Number(getAttr(application, "applicantUserId") || 0);
     const meta = getInternalMetadata(application);

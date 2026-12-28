@@ -65,6 +65,76 @@ const formatZodFieldErrors = (error: z.ZodError) =>
 const toPlainCustomer = (customer: any) =>
   customer?.get ? customer.get({ plain: true }) : customer;
 
+const INTERNAL_WORKSPACE_ROLES = ["super_admin", "admin", "staff"] as const;
+
+const normalizeRoleCode = (value: unknown) => {
+  const raw = String(value ?? "").trim().toLowerCase().replace(/\s+/g, "_");
+  if (raw === "superadmin" || raw === "super-admin") return "super_admin";
+  return raw || "user";
+};
+
+const normalizeAvatarUrl = (value: unknown) => {
+  const text = String(value ?? "").trim();
+  if (!text) return null;
+  if (/^https?:\/\//i.test(text)) return text;
+  if (text.startsWith("/uploads/")) return text;
+  if (text.startsWith("uploads/")) return `/${text}`;
+  return null;
+};
+
+const assertCustomerMutationAllowed = ({
+  actorUser,
+  targetUser,
+  action,
+  nextStatus,
+}: {
+  actorUser: any;
+  targetUser: any;
+  action: "update" | "delete";
+  nextStatus?: string;
+}) => {
+  const actorId = Number(actorUser?.id || 0);
+  const actorRole = normalizeRoleCode(actorUser?.role);
+  const targetId = Number(targetUser?.id || 0);
+  const targetRole = normalizeRoleCode(targetUser?.role);
+  const isSelf = actorId > 0 && targetId > 0 && actorId === targetId;
+
+  if (targetRole === "super_admin" && actorRole !== "super_admin") {
+    const error = new Error(
+      action === "delete"
+        ? "Only a Super Admin can delete a Super Admin account."
+        : "Only a Super Admin can modify a Super Admin account."
+    ) as Error & { status?: number };
+    error.status = 403;
+    throw error;
+  }
+
+  if (action === "delete") {
+    if (isSelf) {
+      const error = new Error("You cannot delete your own account.") as Error & {
+        status?: number;
+      };
+      error.status = 409;
+      throw error;
+    }
+    if (targetRole === "super_admin" || targetRole === "admin") {
+      const error = new Error(
+        "Administrator accounts cannot be deleted from customer management."
+      ) as Error & { status?: number };
+      error.status = 403;
+      throw error;
+    }
+  }
+
+  if (action === "update" && isSelf && nextStatus && nextStatus !== "active") {
+    const error = new Error(
+      "You cannot deactivate or block your own account."
+    ) as Error & { status?: number };
+    error.status = 409;
+    throw error;
+  }
+};
+
 const toCustomerSummary = (
   customer: any,
   stats: { orderCount?: number; totalSpent?: number } | number = 0
@@ -80,6 +150,7 @@ const toCustomerSummary = (
     name: plain.name || "",
     email: plain.email || "",
     phone: plain.phoneNumber ?? plain.phone_number ?? null,
+    avatarUrl: normalizeAvatarUrl(plain.avatarUrl ?? plain.avatar_url),
     role: plain.role || "user",
     status: String(plain.status || "active").trim().toLowerCase(),
     createdAt: plain.createdAt ?? plain.created_at ?? null,
@@ -169,8 +240,15 @@ const buildCustomerWhere = (query: Record<string, unknown>) => {
   const roleRaw = String(asSingle(query.role) ?? "").trim().toLowerCase();
   const where: any = {};
 
-  if (roleRaw && roleRaw !== "all") {
-    where.role = roleRaw;
+  if (!roleRaw) {
+    // Default Sales -> Customers view excludes internal admin/staff workspace accounts
+    where.role = { [Op.notIn]: [...INTERNAL_WORKSPACE_ROLES] };
+  } else if (roleRaw === "all") {
+    // Explicit "all" includes internal workspace accounts as well
+  } else if (roleRaw === "customer" || roleRaw === "buyer") {
+    where.role = { [Op.in]: ["customer", "user"] };
+  } else {
+    where.role = normalizeRoleCode(roleRaw);
   }
 
   if (q) {
@@ -267,7 +345,11 @@ router.get("/", requireStaffOrAdmin, async (req, res, next) => {
     const sortField = sortFieldMap[sortKey] || "created_at";
     const order =
       String(req.query.order || "desc").toLowerCase() === "asc" ? "ASC" : "DESC";
-    const { where } = buildCustomerWhere(req.query as Record<string, unknown>);
+    const { where, role } = buildCustomerWhere(req.query as Record<string, unknown>);
+    const kpiScopeWhere: any =
+      role === "all" || INTERNAL_WORKSPACE_ROLES.includes(role as any)
+        ? {}
+        : { role: { [Op.notIn]: [...INTERNAL_WORKSPACE_ROLES] } };
 
     const [customersResult, totalCustomersCount, activeCustomersCount, totalOrdersPlacedCount, pendingOrDisabledCount] =
       await Promise.all([
@@ -278,6 +360,7 @@ router.get("/", requireStaffOrAdmin, async (req, res, next) => {
             "name",
             "email",
             "phoneNumber",
+            "avatarUrl",
             "role",
             "status",
             "created_at",
@@ -287,10 +370,10 @@ router.get("/", requireStaffOrAdmin, async (req, res, next) => {
           limit,
           offset: (page - 1) * limit,
         }),
-        User.count(),
-        User.count({ where: { status: "active" } }),
+        User.count({ where: kpiScopeWhere }),
+        User.count({ where: { ...kpiScopeWhere, status: "active" } }),
         Order.count(),
-        User.count({ where: { status: { [Op.ne]: "active" } } }),
+        User.count({ where: { ...kpiScopeWhere, status: { [Op.ne]: "active" } } }),
       ]);
 
     const { rows, count } = customersResult;
@@ -332,6 +415,7 @@ router.get("/export", requireStaffOrAdmin, async (req, res, next) => {
         "name",
         "email",
         "phoneNumber",
+        "avatarUrl",
         "role",
         "status",
         "created_at",
@@ -428,6 +512,13 @@ router.post(
             );
           }
 
+          assertCustomerMutationAllowed({
+            actorUser: (req as any).user,
+            targetUser: existing,
+            action: "update",
+            nextStatus: row.status,
+          });
+
           await assertCustomerEmailAvailable(Number((existing as any).id), row.email);
           await assertCustomerPhoneAvailable(
             Number((existing as any).id),
@@ -494,6 +585,7 @@ router.get("/:id", requireStaffOrAdmin, async (req, res) => {
       "name",
       "email",
       "phoneNumber",
+      "avatarUrl",
       "role",
       "status",
       "created_at",
@@ -544,6 +636,12 @@ router.put("/:id", requireAdmin, async (req, res) => {
   if (!c) return res.status(404).json({ message: "Customer not found" });
 
   try {
+    assertCustomerMutationAllowed({
+      actorUser: (req as any).user,
+      targetUser: c,
+      action: "update",
+      nextStatus: body.status,
+    });
     await assertCustomerEmailAvailable(idNum, body.email);
     await assertCustomerPhoneAvailable(
       idNum,
@@ -576,9 +674,15 @@ router.delete("/:id", requireAdmin, async (req, res) => {
   });
   if (!c) return res.status(404).json({ message: "Customer not found" });
 
-  if ((c as any).role === "super_admin") {
-    return res.status(403).json({
-      message: "Super admin accounts cannot be deleted from customer management.",
+  try {
+    assertCustomerMutationAllowed({
+      actorUser: (req as any).user,
+      targetUser: c,
+      action: "delete",
+    });
+  } catch (error: any) {
+    return res.status(error?.status || 403).json({
+      message: error?.message || "This account cannot be deleted.",
     });
   }
 
@@ -589,7 +693,22 @@ router.delete("/:id", requireAdmin, async (req, res) => {
         "Customer account already has orders. Disable the account instead of deleting it.",
     });
   }
-  await c.destroy();
+  try {
+    await c.destroy();
+  } catch (destroyError: any) {
+    const errName = String(destroyError?.name || "");
+    const sqlCode = String(destroyError?.parent?.code || destroyError?.original?.code || "");
+    if (
+      errName === "SequelizeForeignKeyConstraintError" ||
+      sqlCode.startsWith("ER_ROW_IS_REFERENCED")
+    ) {
+      return res.status(409).json({
+        message:
+          "This account is linked to existing stores, orders, or applications. Disable the account instead of deleting it.",
+      });
+    }
+    throw destroyError;
+  }
   res.json({ ok: true });
 });
 

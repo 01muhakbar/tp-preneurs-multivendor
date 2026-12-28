@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -189,6 +189,16 @@ export default function AdminStaffPage() {
 
   const actorIsSuperAdmin = isSuperAdminRole(currentUser?.role);
 
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === appliedFilters.q) return undefined;
+    const timer = window.setTimeout(() => {
+      setAppliedFilters((c) => ({ ...c, q: trimmed }));
+      setPage(1);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [appliedFilters.q, searchInput]);
+
   const params = useMemo(
     () => ({
       page,
@@ -215,6 +225,7 @@ export default function AdminStaffPage() {
       setPendingDeleteId(null);
       toast.success(isId ? "Akun berhasil dihapus." : "Account deleted.");
       queryClient.invalidateQueries({ queryKey: ["admin-staff"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
     },
     onError: (error) => {
       const message = error?.response?.data?.message ?? error?.message ?? GENERIC_ERROR;
@@ -233,6 +244,7 @@ export default function AdminStaffPage() {
     onSuccess: () => {
       toast.success(isId ? "Status akun diperbarui." : "Account status updated.");
       queryClient.invalidateQueries({ queryKey: ["admin-staff"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
     },
     onError: (error) => {
       const message = error?.response?.data?.message ?? error?.message ?? GENERIC_ERROR;
@@ -259,6 +271,7 @@ export default function AdminStaffPage() {
             : "Staff account approved. The user can now sign in.")
       );
       queryClient.invalidateQueries({ queryKey: ["admin-staff"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
     },
     onError: (error) => {
       const message = error?.response?.data?.message ?? error?.message ?? GENERIC_ERROR;
@@ -515,9 +528,24 @@ export default function AdminStaffPage() {
         </div>
       </header>
 
-      {/* METRICS SUMMARY KPI CARDS (Global Server Totals) */}
+      {/* METRICS SUMMARY KPI CARDS (Interactive Quick Filters) */}
       <section className="staff-metrics" aria-label="Account summary metrics">
-        <div className="staff-metric-card is-blue">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => selectQuickRole("", "")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              selectQuickRole("", "");
+            }
+          }}
+          className="staff-metric-card is-blue"
+          style={{
+            cursor: "pointer",
+            outline: !appliedFilters.role && !appliedFilters.status ? "2px solid #034c85" : undefined,
+          }}
+        >
           <div className="staff-metric-top">
             <span className="staff-metric-title">{isId ? "Total Akun" : "Total Accounts"}</span>
             <div className="staff-metric-icon">
@@ -530,7 +558,22 @@ export default function AdminStaffPage() {
           </div>
         </div>
 
-        <div className="staff-metric-card is-blue">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => selectQuickRole("admin_group", "")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              selectQuickRole("admin_group", "");
+            }
+          }}
+          className="staff-metric-card is-blue"
+          style={{
+            cursor: "pointer",
+            outline: appliedFilters.role === "admin_group" ? "2px solid #034c85" : undefined,
+          }}
+        >
           <div className="staff-metric-top">
             <span className="staff-metric-title">{isId ? "Admin & Staf" : "Admins & Staff"}</span>
             <div className="staff-metric-icon">
@@ -543,7 +586,22 @@ export default function AdminStaffPage() {
           </div>
         </div>
 
-        <div className="staff-metric-card is-orange">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => selectQuickRole("seller", "")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              selectQuickRole("seller", "");
+            }
+          }}
+          className="staff-metric-card is-orange"
+          style={{
+            cursor: "pointer",
+            outline: appliedFilters.role === "seller" ? "2px solid #fe6f05" : undefined,
+          }}
+        >
           <div className="staff-metric-top">
             <span className="staff-metric-title">{isId ? "Penjual & Pengaju" : "Sellers"}</span>
             <div className="staff-metric-icon">
@@ -556,7 +614,22 @@ export default function AdminStaffPage() {
           </div>
         </div>
 
-        <div className="staff-metric-card is-green">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => selectQuickRole("", "active")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              selectQuickRole("", "active");
+            }
+          }}
+          className="staff-metric-card is-green"
+          style={{
+            cursor: "pointer",
+            outline: appliedFilters.status === "active" ? "2px solid #10b981" : undefined,
+          }}
+        >
           <div className="staff-metric-top">
             <span className="staff-metric-title">{isId ? "Akun Aktif" : "Active Accounts"}</span>
             <div className="staff-metric-icon">
@@ -1094,14 +1167,14 @@ export default function AdminStaffPage() {
         open={isDeleteModalOpen}
         onClose={closeDeleteModal}
         onConfirm={onConfirmDelete}
-        title={isId ? "Hapus Akun Pengguna?" : "Are You Sure! Want to Delete ?"}
+        title={isId ? "Hapus Akun Pengguna?" : "Delete User Account?"}
         description={
           isId
-            ? `Apakah Anda yakin ingin menghapus akun ${deleteTarget?.name || deleteTarget?.email || "ini"}? Tindakan ini tidak dapat dibatalkan.`
-            : `Do you really want to delete ${deleteTarget?.name || deleteTarget?.email || "this staff"}? You cannot undo this action!`
+            ? `Apakah Anda yakin ingin menghapus akun "${deleteTarget?.name || deleteTarget?.email || "ini"}"? Tindakan ini tidak dapat dibatalkan.`
+            : `Are you sure you want to delete "${deleteTarget?.name || deleteTarget?.email || "this account"}"? This action cannot be undone.`
         }
-        cancelLabel={isId ? "Batal" : "No, Keep It"}
-        confirmLabel={isId ? "Ya, Hapus Akun" : "Yes, Delete It"}
+        cancelLabel={isId ? "Batal" : "Cancel"}
+        confirmLabel={isId ? "Ya, Hapus Akun" : "Delete Account"}
         isLoading={isDeletePending}
         errorMessage={deleteModalError}
       />

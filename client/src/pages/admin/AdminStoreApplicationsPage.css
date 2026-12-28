@@ -1073,3 +1073,69 @@
   background: linear-gradient(135deg, var(--tp-blue), #023864);
   color: #ffffff;
 }
+
+/* Interactive KPIs, Tab Count Badges, Modal Target Banner, Refresh Spin */
+.asa-kpi--interactive {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.asa-kpi--interactive.is-active {
+  border-color: var(--tp-blue-light);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+}
+
+.asa-status-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.asa-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+}
+
+.asa-status-tabs button.is-active .asa-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.asa-modal__target {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(3, 76, 133, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.asa-modal__target strong {
+  font-size: 13px;
+  color: var(--asa-text);
+}
+
+.asa-modal__target small {
+  font-size: 11.5px;
+  color: var(--asa-muted);
+}
+
+@keyframes asa-spin-kf {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.asa-spin {
+  animation: asa-spin-kf 0.8s linear infinite;
+}

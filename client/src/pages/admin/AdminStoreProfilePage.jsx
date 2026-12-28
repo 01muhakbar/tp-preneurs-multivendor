@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import {
@@ -1084,7 +1084,12 @@ export default function AdminStoreProfilePage() {
     [i18n.language, langTick]
   );
 
-  const [searchTerm, setSearchTerm] = useState("");
+  const [searchParams] = useSearchParams();
+  const deepLinkStoreId = searchParams.get("storeId") || "";
+  const deepLinkSearch = searchParams.get("search") || "";
+  const deepLinkHandledRef = useRef("");
+
+  const [searchTerm, setSearchTerm] = useState(deepLinkSearch);
   const [activeFilter, setActiveFilter] = useState("all");
   const [sortMode, setSortMode] = useState("priority");
   const [currentSlide, setCurrentSlide] = useState(1);
@@ -1098,6 +1103,29 @@ export default function AdminStoreProfilePage() {
   });
 
   const stores = useMemo(() => normalizeStores(profilesQuery.data), [profilesQuery.data]);
+
+  // Support deep-link from Admin Store Application detail (?storeId=...&search=...)
+  useEffect(() => {
+    if (deepLinkSearch) {
+      setSearchTerm(deepLinkSearch);
+    }
+  }, [deepLinkSearch]);
+
+  useEffect(() => {
+    if (!deepLinkStoreId || !stores.length) return;
+    if (deepLinkHandledRef.current === deepLinkStoreId) return;
+    const matched = stores.find(
+      (entry) => String(getStoreId(entry)) === String(deepLinkStoreId)
+    );
+    if (matched) {
+      deepLinkHandledRef.current = deepLinkStoreId;
+      if (!deepLinkSearch) {
+        const slugOrName = getStoreSlug(matched) || getStoreName(matched);
+        if (slugOrName) setSearchTerm(slugOrName);
+      }
+      setManagingStore(matched);
+    }
+  }, [deepLinkSearch, deepLinkStoreId, stores]);
 
   // Reset to slide 1 on search or filter change
   useEffect(() => {

@@ -1690,7 +1690,7 @@ router.get(
           {
             model: Product,
             as: "products",
-            where: { status: "active", published: true },
+            where: { status: "active", isPublished: true },
             required: false,
             attributes: [
               "id",
@@ -1698,11 +1698,11 @@ router.get(
               "price",
               "salePrice",
               "stock",
-              "images",
+              "promoImagePath",
+              "imagePaths",
               "slug",
-              "rating",
-              "averageRating",
-              "totalReviews",
+              "status",
+              "isPublished",
             ],
             through: { attributes: ["sortOrder"] },
           },
@@ -1714,7 +1714,42 @@ router.get(
       });
 
       const items = showcases.map((sc: any) => {
-        const products = Array.isArray(sc.products) ? sc.products : [];
+        const rawProducts = Array.isArray(sc.products) ? sc.products : [];
+        const products = rawProducts.map((p: any) => {
+          const plain = p?.get ? p.get({ plain: true }) : p || {};
+          const imageCandidates: string[] = [];
+          if (typeof plain.promoImagePath === "string" && plain.promoImagePath.trim()) {
+            imageCandidates.push(plain.promoImagePath.trim());
+          }
+          if (Array.isArray(plain.imagePaths)) {
+            plain.imagePaths.forEach((img: unknown) => {
+              if (typeof img === "string" && img.trim()) imageCandidates.push(img.trim());
+            });
+          } else if (typeof plain.imagePaths === "string" && plain.imagePaths.trim()) {
+            try {
+              const parsed = JSON.parse(plain.imagePaths);
+              if (Array.isArray(parsed)) {
+                parsed.forEach((img: unknown) => {
+                  if (typeof img === "string" && img.trim()) imageCandidates.push(img.trim());
+                });
+              }
+            } catch {
+              imageCandidates.push(plain.imagePaths.trim());
+            }
+          }
+          const images = Array.from(new Set(imageCandidates));
+          return {
+            id: Number(plain.id),
+            name: String(plain.name || ""),
+            price: Number(plain.price || 0),
+            salePrice: plain.salePrice != null ? Number(plain.salePrice) : null,
+            stock: Number(plain.stock || 0),
+            slug: plain.slug || null,
+            promoImagePath: images[0] || null,
+            imagePaths: images,
+            images,
+          };
+        });
         return {
           id: sc.id,
           storeId: sc.storeId,

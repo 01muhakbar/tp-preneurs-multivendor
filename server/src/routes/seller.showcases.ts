@@ -2,14 +2,115 @@ import { Router } from "express";
 import { Op } from "sequelize";
 import { z } from "zod";
 import requireSellerStoreAccess from "../middleware/requireSellerStoreAccess.js";
-import { Store, StoreShowcase, StoreShowcaseProduct, Product } from "../models/index.js";
+import { StoreShowcase, StoreShowcaseProduct, Product } from "../models/index.js";
 
 const router = Router();
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 
+const PRODUCT_SHOWCASE_ATTRIBUTES = [
+  "id",
+  "name",
+  "price",
+  "salePrice",
+  "stock",
+  "promoImagePath",
+  "imagePaths",
+  "slug",
+  "status",
+  "isPublished",
+];
+
+let showcaseTablesReadyPromise: Promise<void> | null = null;
+const ensureStoreShowcaseTables = async () => {
+  if (!showcaseTablesReadyPromise) {
+    showcaseTablesReadyPromise = (async () => {
+      await StoreShowcase.sync();
+      await StoreShowcaseProduct.sync();
+    })().catch((err) => {
+      showcaseTablesReadyPromise = null;
+      throw err;
+    });
+  }
+  await showcaseTablesReadyPromise;
+};
+
 const toText = (value: unknown) => String(value ?? "").trim();
+
+const parseImageList = (promoImagePath: unknown, imagePaths: unknown): string[] => {
+  const candidates: string[] = [];
+  if (typeof promoImagePath === "string" && promoImagePath.trim()) {
+    candidates.push(promoImagePath.trim());
+  }
+  if (Array.isArray(imagePaths)) {
+    for (const entry of imagePaths) {
+      if (typeof entry === "string" && entry.trim()) candidates.push(entry.trim());
+    }
+  } else if (typeof imagePaths === "string" && imagePaths.trim()) {
+    try {
+      const parsed = JSON.parse(imagePaths);
+      if (Array.isArray(parsed)) {
+        for (const entry of parsed) {
+          if (typeof entry === "string" && entry.trim()) candidates.push(entry.trim());
+        }
+      } else {
+        candidates.push(imagePaths.trim());
+      }
+    } catch {
+      candidates.push(imagePaths.trim());
+    }
+  }
+  return Array.from(new Set(candidates));
+};
+
+const serializeShowcaseProduct = (raw: any) => {
+  const plain = raw?.get ? raw.get({ plain: true }) : raw || {};
+  const price = Number(plain.price || 0);
+  const salePriceRaw =
+    plain.salePrice != null && plain.salePrice !== "" ? Number(plain.salePrice) : null;
+  const salePrice =
+    salePriceRaw != null && Number.isFinite(salePriceRaw) && salePriceRaw > 0 && salePriceRaw < price
+      ? salePriceRaw
+      : null;
+  const images = parseImageList(plain.promoImagePath, plain.imagePaths);
+  return {
+    id: Number(plain.id),
+    name: String(plain.name || ""),
+    slug: plain.slug || null,
+    price,
+    salePrice,
+    effectivePrice: salePrice ?? price,
+    stock: Number(plain.stock || 0),
+    status: String(plain.status || "draft").toLowerCase(),
+    isPublished: Boolean(plain.isPublished ?? plain.published),
+    promoImagePath: images[0] || null,
+    imagePaths: images,
+    images,
+  };
+};
+
+const serializeShowcaseRow = (row: any) => {
+  const plain = row?.get ? row.get({ plain: true }) : row || {};
+  const rawProducts = Array.isArray(plain.products) ? plain.products : [];
+  const products = rawProducts.map(serializeShowcaseProduct);
+  return {
+    id: Number(plain.id),
+    storeId: Number(plain.storeId),
+    name: String(plain.name || ""),
+    slug: String(plain.slug || ""),
+    description: plain.description || null,
+    icon: plain.icon || null,
+    sortOrder: Number(plain.sortOrder || 0),
+    isActive: Boolean(plain.isActive),
+    productCount: products.length,
+    productsCount: products.length,
+    productIds: products.map((p: any) => Number(p.id)),
+    products,
+    createdAt: plain.createdAt,
+    updatedAt: plain.updatedAt,
+  };
+};
 
 const buildSlug = (name: string, suffix = "") => {
   const base = String(name || "")
@@ -26,12 +127,13 @@ const buildSlug = (name: string, suffix = "") => {
 };
 
 const resolveUniqueSlug = async (storeId: number, name: string) => {
-  const baseSlug = String(name || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)+/g, "")
-    .slice(0, 60) || "showcase";
+  const baseSlug =
+    String(name || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)+/g, "")
+      .slice(0, 60) || "showcase";
 
   const directMatch = await StoreShowcase.findOne({
     where: { storeId, slug: baseSlug },
@@ -62,11 +164,15 @@ router.get(
   requireSellerStoreAccess(["CATEGORY_VIEW"]),
   async (req, res, next) => {
     try {
+      await ensureStoreShowcaseTables();
       const storeId = Number(req.params.storeId || 0);
       const q = toText(req.query.q);
       const activeParam = req.query.isActive ?? req.query.active;
       const page = Math.max(1, Number(req.query.page || 1) || 1);
-      const limit = Math.min(MAX_LIMIT, Math.max(1, Number(req.query.limit || DEFAULT_LIMIT) || DEFAULT_LIMIT));
+      const limit = Math.min(
+        MAX_LIMIT,
+        Math.max(1, Number(req.query.limit || DEFAULT_LIMIT) || DEFAULT_LIMIT)
+      );
       const offset = (page - 1) * limit;
 
       const where: Record<string, any> = { storeId };
@@ -80,8 +186,9 @@ router.get(
           {
             model: Product,
             as: "products",
-            attributes: ["id", "name", "price", "stock", "images", "slug"],
+            attributes: PRODUCT_SHOWCASE_ATTRIBUTES,
             through: { attributes: ["sortOrder"] },
+            required: false,
           },
         ],
         order: [
@@ -93,25 +200,7 @@ router.get(
         distinct: true,
       });
 
-      const items = rows.map((row: any) => {
-        const products = Array.isArray(row.products) ? row.products : [];
-        return {
-          id: row.id,
-          storeId: row.storeId,
-          name: row.name,
-          slug: row.slug,
-          description: row.description || null,
-          icon: row.icon || null,
-          sortOrder: row.sortOrder,
-          isActive: Boolean(row.isActive),
-          productCount: products.length,
-          productsCount: products.length,
-          productIds: products.map((p: any) => Number(p.id)),
-          products,
-          createdAt: row.createdAt,
-          updatedAt: row.updatedAt,
-        };
-      });
+      const items = rows.map(serializeShowcaseRow);
 
       return res.json({
         success: true,
@@ -137,15 +226,23 @@ router.post(
   requireSellerStoreAccess(["CATEGORY_MANAGE"]),
   async (req, res, next) => {
     try {
+      await ensureStoreShowcaseTables();
       const storeId = Number(req.params.storeId || 0);
       const body = showcaseInputSchema.parse(req.body);
 
       const name = toText(body.name);
-      const slug = body.slug ? toText(body.slug).toLowerCase() : await resolveUniqueSlug(storeId, name);
+      const slug = body.slug
+        ? toText(body.slug).toLowerCase()
+        : await resolveUniqueSlug(storeId, name);
       const description = toText(body.description) || null;
       const icon = toText(body.icon) || null;
       const isActive = body.isActive !== false;
-      const sortOrder = typeof body.sortOrder === "number" ? body.sortOrder : 0;
+
+      let sortOrder = typeof body.sortOrder === "number" ? body.sortOrder : 0;
+      if (typeof body.sortOrder !== "number") {
+        const currentMax = await StoreShowcase.max("sortOrder", { where: { storeId } });
+        sortOrder = Number.isFinite(Number(currentMax)) ? Number(currentMax) + 1 : 0;
+      }
 
       const showcase = await StoreShowcase.create({
         storeId,
@@ -157,20 +254,20 @@ router.post(
         sortOrder,
       });
 
-      // Synchronize product assignments if provided
       if (Array.isArray(body.productIds) && body.productIds.length > 0) {
-        // Validate products belong to this store
+        const uniqueIds = Array.from(new Set(body.productIds));
         const validProducts = await Product.findAll({
           attributes: ["id"],
           where: {
-            id: { [Op.in]: body.productIds },
+            id: { [Op.in]: uniqueIds },
             storeId,
           },
           raw: true,
         });
-        const validProductIds = validProducts.map((p: any) => Number(p.id));
+        const validIdSet = new Set(validProducts.map((p: any) => Number(p.id)));
+        const orderedValidIds = uniqueIds.filter((id) => validIdSet.has(id));
 
-        const pivotRows = validProductIds.map((productId, idx) => ({
+        const pivotRows = orderedValidIds.map((productId, idx) => ({
           showcaseId: showcase.id,
           productId,
           sortOrder: idx,
@@ -186,34 +283,68 @@ router.post(
           {
             model: Product,
             as: "products",
-            attributes: ["id", "name", "price", "stock", "images", "slug"],
+            attributes: PRODUCT_SHOWCASE_ATTRIBUTES,
             through: { attributes: ["sortOrder"] },
+            required: false,
           },
         ],
       });
 
-      const products = Array.isArray((created as any)?.products) ? (created as any).products : [];
-
       return res.status(201).json({
         success: true,
-        data: {
-          id: showcase.id,
-          storeId: showcase.storeId,
-          name: showcase.name,
-          slug: showcase.slug,
-          description: showcase.description,
-          icon: showcase.icon,
-          sortOrder: showcase.sortOrder,
-          isActive: showcase.isActive,
-          productCount: products.length,
-          productsCount: products.length,
-          productIds: products.map((p: any) => Number(p.id)),
-          products,
-          createdAt: showcase.createdAt,
-          updatedAt: showcase.updatedAt,
-        },
+        data: serializeShowcaseRow(created || showcase),
       });
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.name === "ZodError") {
+        return res.status(400).json({
+          success: false,
+          message: error.issues?.[0]?.message || "Invalid showcase payload.",
+        });
+      }
+      return next(error);
+    }
+  }
+);
+
+// PUT /api/seller/stores/:storeId/showcases/reorder (MUST be declared BEFORE /:showcaseId)
+router.put(
+  "/stores/:storeId/showcases/reorder",
+  requireSellerStoreAccess(["CATEGORY_MANAGE"]),
+  async (req, res, next) => {
+    try {
+      await ensureStoreShowcaseTables();
+      const storeId = Number(req.params.storeId || 0);
+      const schema = z.object({
+        items: z.array(
+          z.object({
+            id: z.number().int().positive(),
+            sortOrder: z.number().int(),
+          })
+        ),
+      });
+
+      const { items } = schema.parse(req.body);
+
+      await Promise.all(
+        items.map((item) =>
+          StoreShowcase.update(
+            { sortOrder: item.sortOrder },
+            { where: { id: item.id, storeId } }
+          )
+        )
+      );
+
+      return res.json({
+        success: true,
+        message: "Showcase order updated successfully.",
+      });
+    } catch (error: any) {
+      if (error?.name === "ZodError") {
+        return res.status(400).json({
+          success: false,
+          message: error.issues?.[0]?.message || "Invalid reorder payload.",
+        });
+      }
       return next(error);
     }
   }
@@ -225,8 +356,17 @@ router.get(
   requireSellerStoreAccess(["CATEGORY_VIEW"]),
   async (req, res, next) => {
     try {
+      await ensureStoreShowcaseTables();
       const storeId = Number(req.params.storeId || 0);
       const showcaseId = Number(req.params.showcaseId || 0);
+
+      if (!Number.isInteger(showcaseId) || showcaseId <= 0) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_SHOWCASE_ID",
+          message: "Invalid showcase ID.",
+        });
+      }
 
       const showcase = await StoreShowcase.findOne({
         where: { id: showcaseId, storeId },
@@ -234,8 +374,9 @@ router.get(
           {
             model: Product,
             as: "products",
-            attributes: ["id", "name", "price", "stock", "images", "slug"],
+            attributes: PRODUCT_SHOWCASE_ATTRIBUTES,
             through: { attributes: ["sortOrder"] },
+            required: false,
           },
         ],
       });
@@ -248,26 +389,9 @@ router.get(
         });
       }
 
-      const products = Array.isArray((showcase as any).products) ? (showcase as any).products : [];
-
       return res.json({
         success: true,
-        data: {
-          id: showcase.id,
-          storeId: showcase.storeId,
-          name: showcase.name,
-          slug: showcase.slug,
-          description: showcase.description,
-          icon: showcase.icon,
-          sortOrder: showcase.sortOrder,
-          isActive: showcase.isActive,
-          productCount: products.length,
-          productsCount: products.length,
-          productIds: products.map((p: any) => Number(p.id)),
-          products,
-          createdAt: showcase.createdAt,
-          updatedAt: showcase.updatedAt,
-        },
+        data: serializeShowcaseRow(showcase),
       });
     } catch (error) {
       return next(error);
@@ -281,8 +405,17 @@ router.put(
   requireSellerStoreAccess(["CATEGORY_MANAGE"]),
   async (req, res, next) => {
     try {
+      await ensureStoreShowcaseTables();
       const storeId = Number(req.params.storeId || 0);
       const showcaseId = Number(req.params.showcaseId || 0);
+
+      if (!Number.isInteger(showcaseId) || showcaseId <= 0) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_SHOWCASE_ID",
+          message: "Invalid showcase ID.",
+        });
+      }
 
       const showcase = await StoreShowcase.findOne({
         where: { id: showcaseId, storeId },
@@ -330,32 +463,33 @@ router.put(
         await showcase.update(patch);
       }
 
-      // Update product associations if provided
       if (Array.isArray(body.productIds)) {
-        // Validate products belong to store
-        const validProducts = await Product.findAll({
-          attributes: ["id"],
-          where: {
-            id: { [Op.in]: body.productIds },
-            storeId,
-          },
-          raw: true,
-        });
-        const validProductIds = validProducts.map((p: any) => Number(p.id));
-
-        // Delete old pivot rows
         await StoreShowcaseProduct.destroy({
           where: { showcaseId: showcase.id },
         });
 
-        const pivotRows = validProductIds.map((productId, idx) => ({
-          showcaseId: showcase.id,
-          productId,
-          sortOrder: idx,
-        }));
+        const uniqueIds = Array.from(new Set(body.productIds));
+        if (uniqueIds.length > 0) {
+          const validProducts = await Product.findAll({
+            attributes: ["id"],
+            where: {
+              id: { [Op.in]: uniqueIds },
+              storeId,
+            },
+            raw: true,
+          });
+          const validIdSet = new Set(validProducts.map((p: any) => Number(p.id)));
+          const orderedValidIds = uniqueIds.filter((id) => validIdSet.has(id));
 
-        if (pivotRows.length > 0) {
-          await StoreShowcaseProduct.bulkCreate(pivotRows as any, { ignoreDuplicates: true });
+          const pivotRows = orderedValidIds.map((productId, idx) => ({
+            showcaseId: showcase.id,
+            productId,
+            sortOrder: idx,
+          }));
+
+          if (pivotRows.length > 0) {
+            await StoreShowcaseProduct.bulkCreate(pivotRows as any, { ignoreDuplicates: true });
+          }
         }
       }
 
@@ -364,34 +498,24 @@ router.put(
           {
             model: Product,
             as: "products",
-            attributes: ["id", "name", "price", "stock", "images", "slug"],
+            attributes: PRODUCT_SHOWCASE_ATTRIBUTES,
             through: { attributes: ["sortOrder"] },
+            required: false,
           },
         ],
       });
 
-      const products = Array.isArray((updated as any)?.products) ? (updated as any).products : [];
-
       return res.json({
         success: true,
-        data: {
-          id: showcase.id,
-          storeId: showcase.storeId,
-          name: showcase.name,
-          slug: showcase.slug,
-          description: showcase.description,
-          icon: showcase.icon,
-          sortOrder: showcase.sortOrder,
-          isActive: showcase.isActive,
-          productCount: products.length,
-          productsCount: products.length,
-          productIds: products.map((p: any) => Number(p.id)),
-          products,
-          createdAt: showcase.createdAt,
-          updatedAt: showcase.updatedAt,
-        },
+        data: serializeShowcaseRow(updated || showcase),
       });
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.name === "ZodError") {
+        return res.status(400).json({
+          success: false,
+          message: error.issues?.[0]?.message || "Invalid showcase payload.",
+        });
+      }
       return next(error);
     }
   }
@@ -403,8 +527,17 @@ router.patch(
   requireSellerStoreAccess(["CATEGORY_MANAGE"]),
   async (req, res, next) => {
     try {
+      await ensureStoreShowcaseTables();
       const storeId = Number(req.params.storeId || 0);
       const showcaseId = Number(req.params.showcaseId || 0);
+
+      if (!Number.isInteger(showcaseId) || showcaseId <= 0) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_SHOWCASE_ID",
+          message: "Invalid showcase ID.",
+        });
+      }
 
       const showcase = await StoreShowcase.findOne({
         where: { id: showcaseId, storeId },
@@ -447,8 +580,17 @@ router.delete(
   requireSellerStoreAccess(["CATEGORY_MANAGE"]),
   async (req, res, next) => {
     try {
+      await ensureStoreShowcaseTables();
       const storeId = Number(req.params.storeId || 0);
       const showcaseId = Number(req.params.showcaseId || 0);
+
+      if (!Number.isInteger(showcaseId) || showcaseId <= 0) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_SHOWCASE_ID",
+          message: "Invalid showcase ID.",
+        });
+      }
 
       const showcase = await StoreShowcase.findOne({
         where: { id: showcaseId, storeId },
@@ -462,7 +604,6 @@ router.delete(
         });
       }
 
-      // Delete association rows first
       await StoreShowcaseProduct.destroy({
         where: { showcaseId: showcase.id },
       });
@@ -472,43 +613,6 @@ router.delete(
       return res.json({
         success: true,
         message: "Store showcase deleted successfully.",
-      });
-    } catch (error) {
-      return next(error);
-    }
-  }
-);
-
-// PUT /api/seller/stores/:storeId/showcases/reorder
-router.put(
-  "/stores/:storeId/showcases/reorder",
-  requireSellerStoreAccess(["CATEGORY_MANAGE"]),
-  async (req, res, next) => {
-    try {
-      const storeId = Number(req.params.storeId || 0);
-      const schema = z.object({
-        items: z.array(
-          z.object({
-            id: z.number().int().positive(),
-            sortOrder: z.number().int(),
-          })
-        ),
-      });
-
-      const { items } = schema.parse(req.body);
-
-      await Promise.all(
-        items.map((item) =>
-          StoreShowcase.update(
-            { sortOrder: item.sortOrder },
-            { where: { id: item.id, storeId } }
-          )
-        )
-      );
-
-      return res.json({
-        success: true,
-        message: "Showcase order updated successfully.",
       });
     } catch (error) {
       return next(error);

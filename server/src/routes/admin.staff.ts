@@ -11,6 +11,7 @@ import {
   approveAdminPendingStaffAccount,
 } from "../services/adminPublicAuth.service.js";
 import { ensureSellerStoreForUser } from "../services/seller/provisionSellerStore.js";
+import { saveMediaAssetToDb } from "../services/mediaAsset.service.js";
 
 const { User, Store, StoreApplication } = models as {
   User?: any;
@@ -321,9 +322,36 @@ async function ensurePhoneNumberAvailable(phoneNumber?: string | null, excludeId
   }
 }
 
-function buildAvatarPath(file?: Express.Multer.File) {
+async function persistStaffAvatarFile(
+  file?: Express.Multer.File,
+  uploadedByUserId?: number | null
+): Promise<string | null> {
   if (!file) return null;
-  return `/uploads/staff/${file.filename}`;
+  const storageKey = `/uploads/staff/${file.filename}`;
+  await saveMediaAssetToDb({
+    storageKey,
+    filePath: file.path,
+    mimeType: file.mimetype || "image/jpeg",
+    uploadedByUserId: uploadedByUserId && uploadedByUserId > 0 ? uploadedByUserId : null,
+  });
+
+  const mirrorDirs = [
+    path.resolve(process.cwd(), "server/public/uploads/staff"),
+    path.resolve(process.cwd(), "public/uploads/staff"),
+    path.resolve(process.cwd(), "server/uploads/staff"),
+  ];
+  for (const dir of mirrorDirs) {
+    try {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const dest = path.join(dir, file.filename);
+      if (file.path && file.path !== dest && !fs.existsSync(dest)) {
+        fs.copyFileSync(file.path, dest);
+      }
+    } catch {
+      // best-effort disk cache mirror
+    }
+  }
+  return storageKey;
 }
 
 function isSelfSuperAdminDemotion(input: {
@@ -620,6 +648,11 @@ router.post("/", staffImageUpload, async (req, res) => {
     if (!isManagedRole(role)) {
       throw fail("Unsupported account role.");
     }
+    const actorUser = (req as any).user;
+    const actorRole = normalizeRole(String(actorUser?.role ?? ""));
+    if (role === "super_admin" && actorRole !== "super_admin") {
+      throw fail("Only a Super Admin can create a Super Admin account.", 403);
+    }
 
     await ensureEmailAvailable(email);
     await ensurePhoneNumberAvailable(phoneNumber);
@@ -629,12 +662,16 @@ router.post("/", staffImageUpload, async (req, res) => {
       sellerRoleCode: req.body.sellerRoleCode,
     });
 
+    const avatarUrl = await persistStaffAvatarFile(
+      req.file ?? undefined,
+      Number(actorUser?.id || 0) || null
+    );
     const passwordHash = await bcrypt.hash(password, 10);
     const created = await (User as any).create({
       name,
       email,
       phoneNumber,
-      avatarUrl: buildAvatarPath(req.file ?? undefined),
+      avatarUrl,
       role,
       sellerRoleCode: sellerAccess.sellerRoleCode,
       permissionKeys: sellerAccess.permissionKeys.length
@@ -763,7 +800,10 @@ router.patch("/:id", staffImageUpload, async (req, res) => {
     }
 
     if (req.file) {
-      update.avatarUrl = buildAvatarPath(req.file);
+      update.avatarUrl = await persistStaffAvatarFile(
+        req.file,
+        Number(actorUser?.id || 0) || null
+      );
     } else if (removeAvatar) {
       update.avatarUrl = null;
     }

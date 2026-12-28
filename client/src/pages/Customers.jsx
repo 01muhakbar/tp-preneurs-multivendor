@@ -32,6 +32,7 @@ import {
   updateAdminCustomer,
 } from "../lib/adminApi.js";
 import { api } from "../api/axios.ts";
+import { resolveAssetUrl } from "../lib/assetUrl.js";
 import DeleteCouponModal from "../components/admin/coupons/DeleteCouponModal.jsx";
 import { UiErrorState, UiSkeleton } from "../components/primitives/state/index.js";
 import { GENERIC_ERROR } from "../constants/uiMessages.js";
@@ -48,12 +49,13 @@ const customerStatusOptions = [
 ];
 
 const customerRoleOptions = [
-  { value: "", labelEn: "All Roles", labelId: "Semua Peran" },
-  { value: "customer", labelEn: "Customer", labelId: "Pelanggan" },
-  { value: "user", labelEn: "Buyer", labelId: "Pembeli" },
-  { value: "seller", labelEn: "Seller", labelId: "Penjual" },
+  { value: "", labelEn: "Customers & Sellers", labelId: "Pelanggan & Penjual" },
+  { value: "customer", labelEn: "Customers / Buyers", labelId: "Pelanggan / Pembeli" },
+  { value: "seller", labelEn: "Sellers", labelId: "Penjual" },
+  { value: "all", labelEn: "All Roles (incl. Internal)", labelId: "Semua Peran (Termasuk Internal)" },
   { value: "staff", labelEn: "Staff", labelId: "Staf" },
   { value: "admin", labelEn: "Admin", labelId: "Admin" },
+  { value: "super_admin", labelEn: "Super Admin", labelId: "Super Admin" },
 ];
 
 const toText = (value) => String(value ?? "").trim();
@@ -199,12 +201,35 @@ export default function Customers() {
 
   const isId =
     String(i18n.language || "").toLowerCase().startsWith("id") ||
-    String(localStorage.getItem("admin_locale_lang") || "").toLowerCase().startsWith("id") ||
-    String(localStorage.getItem("store_language") || "").toLowerCase().startsWith("id");
+    String(localStorage.getItem("admin_locale_lang") || "").toLowerCase().startsWith("id");
 
   const qc = useQueryClient();
   const { user } = useAuth() || {};
   const canMutateCustomers = can(user, "CUSTOMERS_UPDATE");
+  const actorRole = toText(user?.role).toLowerCase().replace(/\s+/g, "_");
+  const actorIsSuperAdmin = actorRole === "super_admin" || actorRole === "superadmin";
+  const isSelfCustomer = (customer) =>
+    Number(user?.id || 0) > 0 && Number(getCustomerId(customer) || 0) === Number(user?.id);
+  const canEditCustomerRow = (customer) => {
+    if (!canMutateCustomers || !getCustomerId(customer)) return false;
+    const targetRole = getCustomerRole(customer);
+    if ((targetRole === "super_admin" || targetRole === "superadmin") && !actorIsSuperAdmin) {
+      return false;
+    }
+    return true;
+  };
+  const canDeleteCustomerRow = (customer) => {
+    if (!canEditCustomerRow(customer)) return false;
+    if (isSelfCustomer(customer)) return false;
+    const targetRole = getCustomerRole(customer);
+    if (["super_admin", "superadmin", "admin"].includes(targetRole)) return false;
+    return true;
+  };
+  const canToggleCustomerRow = (customer) => {
+    if (!canEditCustomerRow(customer)) return false;
+    if (isSelfCustomer(customer)) return false;
+    return ["active", "inactive"].includes(getCustomerStatus(customer));
+  };
   const fileInputRef = useRef(null);
 
   const [page, setPage] = useState(1);
@@ -244,6 +269,15 @@ export default function Customers() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isEditOpen]);
 
+  useEffect(() => {
+    if (searchInput.trim() === appliedSearch) return undefined;
+    const timer = window.setTimeout(() => {
+      setAppliedSearch(searchInput.trim());
+      setPage(1);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [appliedSearch, searchInput]);
+
   const params = useMemo(
     () => ({
       page,
@@ -271,6 +305,7 @@ export default function Customers() {
       setRowError("");
       setNotice(isId ? "Pelanggan berhasil dihapus." : "Customer deleted successfully.");
       qc.invalidateQueries({ queryKey: ["admin-customers"] });
+      qc.invalidateQueries({ queryKey: ["admin-staff"] });
     },
   });
 
@@ -297,6 +332,8 @@ export default function Customers() {
       }
       qc.invalidateQueries({ queryKey: ["admin-customers"] });
       qc.invalidateQueries({ queryKey: ["admin-customer", String(id)] });
+      qc.invalidateQueries({ queryKey: ["admin-staff"] });
+      qc.invalidateQueries({ queryKey: ["admin-staff-detail", String(id)] });
     },
     onError: (error, variables) => {
       const message = error?.response?.data?.message || (isId ? "Terjadi kesalahan." : GENERIC_ERROR);
@@ -494,10 +531,27 @@ export default function Customers() {
         </div>
       </div>
 
-      {/* 4 KPI Summary Cards (Refined with Top Accent Borders) */}
+      {/* 4 KPI Summary Cards (Interactive Quick Filters) */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {/* Card 1: Total Customers */}
-        <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 border-t-2 border-t-[#034c85] bg-white p-4 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:border-t-[#034c85] dark:bg-slate-900">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            setStatusFilter("");
+            setPage(1);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setStatusFilter("");
+              setPage(1);
+            }
+          }}
+          className={`relative cursor-pointer overflow-hidden rounded-2xl border border-slate-200/90 border-t-2 border-t-[#034c85] bg-white p-4 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:border-t-[#034c85] dark:bg-slate-900 ${
+            !statusFilter ? "ring-2 ring-[#034c85]/40" : ""
+          }`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {isId ? "Total Pelanggan" : "Total Customers"}
@@ -516,7 +570,24 @@ export default function Customers() {
         </div>
 
         {/* Card 2: Active Customers */}
-        <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 border-t-2 border-t-emerald-500 bg-white p-4 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:border-t-emerald-500 dark:bg-slate-900">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            setStatusFilter("active");
+            setPage(1);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setStatusFilter("active");
+              setPage(1);
+            }
+          }}
+          className={`relative cursor-pointer overflow-hidden rounded-2xl border border-slate-200/90 border-t-2 border-t-emerald-500 bg-white p-4 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:border-t-emerald-500 dark:bg-slate-900 ${
+            statusFilter === "active" ? "ring-2 ring-emerald-500/40" : ""
+          }`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {isId ? "Pelanggan Aktif" : "Active Customers"}
@@ -554,7 +625,24 @@ export default function Customers() {
         </div>
 
         {/* Card 4: Pending / Disabled */}
-        <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 border-t-2 border-t-amber-500 bg-white p-4 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:border-t-amber-500 dark:bg-slate-900">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            setStatusFilter("inactive");
+            setPage(1);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setStatusFilter("inactive");
+              setPage(1);
+            }
+          }}
+          className={`relative cursor-pointer overflow-hidden rounded-2xl border border-slate-200/90 border-t-2 border-t-amber-500 bg-white p-4 shadow-sm transition-all hover:shadow-md dark:border-slate-800 dark:border-t-amber-500 dark:bg-slate-900 ${
+            statusFilter === "inactive" ? "ring-2 ring-amber-500/40" : ""
+          }`}
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {isId ? "Menunggu / Nonaktif" : "Pending / Disabled"}
@@ -811,20 +899,27 @@ export default function Customers() {
                   const id = getCustomerId(customer);
                   const status = getCustomerStatus(customer);
                   const role = getCustomerRole(customer);
-                  const canToggle = canMutateCustomers && ["active", "inactive"].includes(status);
+                  const canToggle = canToggleCustomerRow(customer);
+                  const canEditRow = canEditCustomerRow(customer);
+                  const canDeleteRow = canDeleteCustomerRow(customer);
                   const name = getCustomerName(customer);
                   const orderCount = getOrderCount(customer);
+                  const avatarSrc = customer?.avatarUrl ? resolveAssetUrl(customer.avatarUrl) : "";
 
                   return (
                     <tr
                       key={id || `${name}-${getCustomerEmail(customer)}`}
                       className="transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/50"
                     >
-                      {/* Column 1: Customer (Luminous Avatar, Name, Role badge, #ID, Joined Date) */}
+                      {/* Column 1: Customer (Avatar/Initials, Name, Role badge, #ID, Joined Date) */}
                       <td className={tableCell}>
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#034c85]/40 bg-gradient-to-br from-[#034c85] to-[#0a4d80] text-xs font-bold text-white shadow-sm shadow-[#034c85]/25 ring-1 ring-white/10 dark:from-[#034c85] dark:to-[#023b68]">
-                            {getCustomerInitials(name)}
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#034c85]/40 bg-gradient-to-br from-[#034c85] to-[#0a4d80] text-xs font-bold text-white shadow-sm shadow-[#034c85]/25 ring-1 ring-white/10 dark:from-[#034c85] dark:to-[#023b68]">
+                            {avatarSrc ? (
+                              <img src={avatarSrc} alt={name} className="h-full w-full object-cover" />
+                            ) : (
+                              getCustomerInitials(name)
+                            )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
@@ -938,9 +1033,17 @@ export default function Customers() {
                           <button
                             type="button"
                             onClick={() => openEdit(customer)}
-                            disabled={!canMutateCustomers || !id}
+                            disabled={!canEditRow}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-[#fe6f05] hover:bg-[#fe6f05]/10 hover:text-[#fe6f05] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-[#fe6f05] dark:hover:bg-[#fe6f05]/20 dark:hover:text-[#fe6f05]"
-                            title={isId ? "Edit data pelanggan" : "Edit customer"}
+                            title={
+                              canEditRow
+                                ? isId
+                                  ? "Edit data pelanggan"
+                                  : "Edit customer"
+                                : isId
+                                  ? "Akun ini dilindungi dari pengeditan"
+                                  : "This account is protected from editing"
+                            }
                             aria-label={isId ? "Edit data pelanggan" : "Edit customer"}
                           >
                             <Pencil className="h-4 w-4" />
@@ -953,9 +1056,17 @@ export default function Customers() {
                               setDeleteTarget(customer);
                               setDeleteModalError("");
                             }}
-                            disabled={!canMutateCustomers || !id}
+                            disabled={!canDeleteRow}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-rose-400 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-rose-500/50 dark:hover:bg-rose-950/40 dark:hover:text-rose-400"
-                            title={isId ? "Hapus pelanggan" : "Delete customer"}
+                            title={
+                              canDeleteRow
+                                ? isId
+                                  ? "Hapus pelanggan"
+                                  : "Delete customer"
+                                : isId
+                                  ? "Akun administrator / akun sendiri dilindungi dari penghapusan"
+                                  : "Protected account cannot be deleted"
+                            }
                             aria-label={isId ? "Hapus pelanggan" : "Delete customer"}
                           >
                             <Trash2 className="h-4 w-4" />
@@ -975,16 +1086,23 @@ export default function Customers() {
               const id = getCustomerId(customer);
               const status = getCustomerStatus(customer);
               const role = getCustomerRole(customer);
-              const canToggle = canMutateCustomers && ["active", "inactive"].includes(status);
+              const canToggle = canToggleCustomerRow(customer);
+              const canEditRow = canEditCustomerRow(customer);
+              const canDeleteRow = canDeleteCustomerRow(customer);
               const name = getCustomerName(customer);
               const orderCount = getOrderCount(customer);
+              const avatarSrc = customer?.avatarUrl ? resolveAssetUrl(customer.avatarUrl) : "";
 
               return (
                 <div key={id || `${name}-${getCustomerEmail(customer)}`} className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#034c85]/40 bg-gradient-to-br from-[#034c85] to-[#0a4d80] text-xs font-bold text-white shadow-sm shadow-[#034c85]/20 ring-1 ring-white/10 dark:from-[#034c85] dark:to-[#023b68]">
-                        {getCustomerInitials(name)}
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#034c85]/40 bg-gradient-to-br from-[#034c85] to-[#0a4d80] text-xs font-bold text-white shadow-sm shadow-[#034c85]/20 ring-1 ring-white/10 dark:from-[#034c85] dark:to-[#023b68]">
+                        {avatarSrc ? (
+                          <img src={avatarSrc} alt={name} className="h-full w-full object-cover" />
+                        ) : (
+                          getCustomerInitials(name)
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -1053,7 +1171,8 @@ export default function Customers() {
                       <button
                         type="button"
                         onClick={() => openEdit(customer)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-[#fe6f05] hover:text-[#fe6f05] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-[#fe6f05] dark:hover:text-[#fe6f05]"
+                        disabled={!canEditRow}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:border-[#fe6f05] hover:text-[#fe6f05] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-[#fe6f05] dark:hover:text-[#fe6f05]"
                         title={isId ? "Edit" : "Edit"}
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -1064,7 +1183,8 @@ export default function Customers() {
                           setDeleteTarget(customer);
                           setDeleteModalError("");
                         }}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-500 hover:border-rose-400 dark:border-slate-700 dark:bg-slate-800 dark:text-rose-400"
+                        disabled={!canDeleteRow}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-rose-500 hover:border-rose-400 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-rose-400"
                         title={isId ? "Hapus" : "Delete"}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -1148,13 +1268,21 @@ export default function Customers() {
             </header>
 
             {/* Scrollable Form Body */}
-            <form onSubmit={submitEdit} className="flex min-h-0 flex-1 flex-col">
+            <form onSubmit={submitEdit} autoComplete="off" className="flex min-h-0 flex-1 flex-col">
               <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
                 {/* Identity Summary Card */}
                 {editTarget ? (
                   <div className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#034c85]/40 bg-gradient-to-br from-[#034c85] to-[#0a4d80] text-sm font-bold text-white shadow-md shadow-[#034c85]/20 ring-1 ring-white/10 dark:from-[#034c85] dark:to-[#023b68]">
-                      {getCustomerInitials(getCustomerName(editTarget))}
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#034c85]/40 bg-gradient-to-br from-[#034c85] to-[#0a4d80] text-sm font-bold text-white shadow-md shadow-[#034c85]/20 ring-1 ring-white/10 dark:from-[#034c85] dark:to-[#023b68]">
+                      {editTarget?.avatarUrl ? (
+                        <img
+                          src={resolveAssetUrl(editTarget.avatarUrl)}
+                          alt={getCustomerName(editTarget)}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        getCustomerInitials(getCustomerName(editTarget))
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -1268,8 +1396,8 @@ export default function Customers() {
                       setEditForm((prev) => ({ ...prev, status: event.target.value }));
                       setEditFieldErrors((prev) => ({ ...prev, status: "" }));
                     }}
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-800 transition focus:border-[#034c85] focus:outline-none focus:ring-2 focus:ring-[#034c85]/15 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-[#034c85]"
-                    disabled={updateMutation.isPending}
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-800 transition focus:border-[#034c85] focus:outline-none focus:ring-2 focus:ring-[#034c85]/15 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:border-[#034c85]"
+                    disabled={updateMutation.isPending || isSelfCustomer(editTarget)}
                   >
                     {customerStatusOptions.map((option) => (
                       <option key={option.value} value={option.value}>
@@ -1278,9 +1406,13 @@ export default function Customers() {
                     ))}
                   </select>
                   <p className="text-[11px] text-slate-400">
-                    {isId
-                      ? "Menentukan hak akses masuk dan transaksi pelanggan di marketplace."
-                      : "Determines sign in and shopping access permissions for this customer."}
+                    {isSelfCustomer(editTarget)
+                      ? isId
+                        ? "Status akun Anda sendiri dikunci aktif agar tidak terkunci keluar sistem."
+                        : "Your own account status is locked active to prevent self-lockout."
+                      : isId
+                        ? "Menentukan hak akses masuk dan transaksi pelanggan di marketplace."
+                        : "Determines sign in and shopping access permissions for this customer."}
                   </p>
                 </div>
 

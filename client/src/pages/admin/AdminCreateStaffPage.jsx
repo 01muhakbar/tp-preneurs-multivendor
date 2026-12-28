@@ -130,6 +130,7 @@ export default function AdminCreateStaffPage() {
         isId ? "Akun baru berhasil dibuat!" : "New workspace account created!"
       );
       queryClient.invalidateQueries({ queryKey: ["admin-staff"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
       navigate("/admin/all-accounts");
     },
     onError: (error) => {
@@ -139,6 +140,42 @@ export default function AdminCreateStaffPage() {
       setValidationError(msg);
     },
   });
+
+  const isDirty = useMemo(
+    () =>
+      Boolean(
+        form.name.trim() ||
+          form.email.trim() ||
+          form.phoneNumber.trim() ||
+          form.password ||
+          form.passwordConfirm ||
+          form.storeName.trim() ||
+          imageFile
+      ),
+    [form, imageFile]
+  );
+
+  useEffect(() => {
+    if (!isDirty || createMutation.isSuccess) return undefined;
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [createMutation.isSuccess, isDirty]);
+
+  const handleLeaveConfirm = (event) => {
+    if (!isDirty || createMutation.isPending) return;
+    const confirmed = window.confirm(
+      isId
+        ? "Data akun baru belum disimpan. Yakin ingin keluar dari halaman ini?"
+        : "Your new account details have not been saved. Are you sure you want to leave?"
+    );
+    if (!confirmed) {
+      event.preventDefault();
+    }
+  };
 
   const handleFieldChange = (key, value) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -287,6 +324,7 @@ export default function AdminCreateStaffPage() {
 
         <Link
           to="/admin/all-accounts"
+          onClick={handleLeaveConfirm}
           className="create-staff-btn"
           title={isId ? "Kembali ke daftar akun" : "Back to accounts list"}
         >
@@ -315,8 +353,8 @@ export default function AdminCreateStaffPage() {
         </div>
       )}
 
-      {/* MAIN FORM */}
-      <form onSubmit={handleSubmit} className="create-staff-form" noValidate>
+      {/* MAIN FORM (autoComplete="off" prevents browser credential autofill onto new accounts) */}
+      <form onSubmit={handleSubmit} autoComplete="off" className="create-staff-form" noValidate>
         {/* CARD 1: PROFILE PICTURE */}
         <div className="create-staff-card">
           <div className="create-staff-card-header">
@@ -402,6 +440,8 @@ export default function AdminCreateStaffPage() {
                 <User size={14} className="create-staff-icon-left" />
                 <input
                   type="text"
+                  name="create-account-full-name"
+                  autoComplete="off"
                   required
                   value={form.name}
                   onChange={(e) => handleFieldChange("name", e.target.value)}
@@ -420,6 +460,8 @@ export default function AdminCreateStaffPage() {
                 <Mail size={14} className="create-staff-icon-left" />
                 <input
                   type="email"
+                  name="create-account-email"
+                  autoComplete="off"
                   required
                   value={form.email}
                   onChange={(e) => handleFieldChange("email", e.target.value)}
@@ -437,6 +479,8 @@ export default function AdminCreateStaffPage() {
                 <Phone size={14} className="create-staff-icon-left" />
                 <input
                   type="tel"
+                  name="create-account-phone"
+                  autoComplete="off"
                   value={form.phoneNumber}
                   onChange={(e) => handleFieldChange("phoneNumber", e.target.value)}
                   placeholder="+62 812 3456 7890"
@@ -466,6 +510,45 @@ export default function AdminCreateStaffPage() {
                   : "Define the authorization level and scope of access"}
               </p>
             </div>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              padding: "12px 14px",
+              borderRadius: "12px",
+              border: "1px solid var(--staff-border, rgba(148,163,184,0.2))",
+              background: "rgba(15, 23, 42, 0.35)",
+              marginBottom: "14px",
+            }}
+          >
+            <div>
+              <strong style={{ display: "block", fontSize: "0.85rem" }}>
+                {isId ? "Status Akun Awal" : "Initial Account Status"}
+              </strong>
+              <span style={{ fontSize: "0.75rem", opacity: 0.78 }}>
+                {form.isActive
+                  ? isId
+                    ? "Aktif — pengguna langsung dapat masuk setelah akun dibuat."
+                    : "Active — user can sign in immediately after creation."
+                  : isId
+                    ? "Nonaktif — akun dibuat dalam kondisi ditangguhkan sementara."
+                    : "Inactive — account is created in a disabled state."}
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(form.isActive)}
+              onClick={() => handleFieldChange("isActive", !form.isActive)}
+              className={`staff-toggle-switch ${form.isActive ? "is-on" : "is-off"}`}
+              title={isId ? "Ubah status aktif awal" : "Toggle initial active state"}
+            >
+              <span className="staff-toggle-knob" />
+            </button>
           </div>
 
           <div className="create-staff-roles-list">
@@ -586,6 +669,8 @@ export default function AdminCreateStaffPage() {
                 <Lock size={14} className="create-staff-icon-left" />
                 <input
                   type={passwordVisible ? "text" : "password"}
+                  name="create-account-password"
+                  autoComplete="new-password"
                   required
                   value={form.password}
                   onChange={(e) => handleFieldChange("password", e.target.value)}
@@ -617,6 +702,8 @@ export default function AdminCreateStaffPage() {
                 <Lock size={14} className="create-staff-icon-left" />
                 <input
                   type={passwordConfirmVisible ? "text" : "password"}
+                  name="create-account-password-confirm"
+                  autoComplete="new-password"
                   required
                   value={form.passwordConfirm}
                   onChange={(e) => handleFieldChange("passwordConfirm", e.target.value)}
@@ -644,13 +731,19 @@ export default function AdminCreateStaffPage() {
 
         {/* BOTTOM ACTION BAR */}
         <div className="create-staff-actions-bar">
-          <Link
-            to="/admin/all-accounts"
+          <button
+            type="button"
             className="create-staff-btn"
             disabled={createMutation.isPending}
+            onClick={(event) => {
+              handleLeaveConfirm(event);
+              if (!event.defaultPrevented) {
+                navigate("/admin/all-accounts");
+              }
+            }}
           >
             {isId ? "Batal" : "Cancel"}
-          </Link>
+          </button>
 
           <button
             type="submit"

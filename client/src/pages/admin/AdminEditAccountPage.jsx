@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -101,9 +101,10 @@ export default function AdminEditAccountPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, refreshUser } = useAuth() || {};
   const { i18n } = useTranslation("admin");
   const isId = String(i18n.language || "").toLowerCase().startsWith("id");
+  const hydratedIdRef = useRef(null);
 
   const [form, setForm] = useState(initialForm);
   const [baselineSnapshot, setBaselineSnapshot] = useState("");
@@ -119,12 +120,16 @@ export default function AdminEditAccountPage() {
     queryKey: ["admin-staff-detail", id],
     queryFn: () => fetchStaffById(id),
     enabled: Boolean(id),
+    refetchOnWindowFocus: false,
   });
 
   const staff = staffQuery.data;
 
   useEffect(() => {
     if (!staff) return;
+    const key = String(id || staff.id || "");
+    if (hydratedIdRef.current === key) return;
+    hydratedIdRef.current = key;
 
     const normalizedRole = toRoleValue(staff.role) || "staff";
     const preset = getSellerPreset(staff.sellerRoleCode || defaultSellerPreset?.value);
@@ -153,7 +158,7 @@ export default function AdminEditAccountPage() {
     setImagePreview("");
     setRemoveAvatar(false);
     setValidationError("");
-  }, [staff]);
+  }, [id, staff]);
 
   useEffect(() => {
     return () => {
@@ -207,14 +212,35 @@ export default function AdminEditAccountPage() {
     );
   }, [baselineSnapshot, form, imageFile, removeAvatar]);
 
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const handleBeforeUnload = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty]);
+
   const updateMutation = useMutation({
     mutationFn: (payload) => updateStaff(id, payload),
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       toast.success(
         isId ? "Perubahan akun berhasil disimpan!" : "Account changes saved successfully!"
       );
+      hydratedIdRef.current = null;
       queryClient.setQueryData(["admin-staff-detail", id], updated);
       queryClient.invalidateQueries({ queryKey: ["admin-staff"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-customers"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-customer", String(id)] });
+      queryClient.invalidateQueries({ queryKey: ["admin-me"] });
+      if (isEditingOwnAccount && typeof refreshUser === "function") {
+        try {
+          await refreshUser();
+        } catch {
+          // ignore
+        }
+      }
       navigate(`/admin/all-accounts/${id}`);
     },
     onError: (error) => {
@@ -945,6 +971,11 @@ export default function AdminEditAccountPage() {
                   {passwordConfirmVisible ? <EyeOff size={15} /> : <Eye size={15} />}
                 </button>
               </div>
+              {form.passwordConfirm && form.password !== form.passwordConfirm ? (
+                <span style={{ fontSize: "0.75rem", color: "#ef4444", marginTop: 4, display: "block" }}>
+                  {isId ? "Konfirmasi kata sandi tidak cocok." : "Passwords do not match."}
+                </span>
+              ) : null}
             </div>
           </div>
         </section>

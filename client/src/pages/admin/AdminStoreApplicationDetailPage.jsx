@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -8,11 +8,14 @@ import {
   ArrowLeft,
   CalendarDays,
   CheckCircle2,
+  CreditCard,
   Database,
   ExternalLink,
   FileText,
   GitBranch,
   Globe2,
+  Image as ImageIcon,
+  Info,
   Settings,
   ShieldCheck,
   UserRound,
@@ -26,11 +29,85 @@ import {
   rejectAdminStoreApplication,
   requestAdminStoreApplicationRevision,
 } from "../../api/adminStoreApplications.ts";
+import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import "./AdminStoreApplicationDetailPage.css";
 
 const DASH = "-";
 const DETAIL_QUERY_KEY = "admin-store-application";
 const LIST_QUERY_KEY = "admin-store-applications";
+const MIN_NOTE_LENGTH = 4;
+
+const resolveAdminIsIndonesian = (i18nLanguage) => {
+  try {
+    if (typeof window !== "undefined") {
+      const raw = window.localStorage.getItem("adminLanguage");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const code = String(parsed?.isoCode || parsed?.code || parsed || "").toLowerCase();
+        if (code.startsWith("id")) return true;
+        if (code.startsWith("en")) return false;
+      }
+    }
+  } catch {
+    // ignore storage parse error
+  }
+  return String(i18nLanguage || "en").toLowerCase().startsWith("id");
+};
+
+const formatStepLabel = (stepCode, fallbackLabel, isId) => {
+  const code = String(stepCode || "").toLowerCase();
+  const map = {
+    owner_identity: isId ? "Identitas Pemilik" : "Owner Identity",
+    store_information: isId ? "Informasi Toko" : "Store Information",
+    operational_address: isId ? "Alamat Operasional" : "Operational Address",
+    payout_payment: isId ? "Profil Pembayaran" : "Payment Profile",
+    compliance: isId ? "Kepatuhan" : "Compliance",
+    review: isId ? "Peninjauan" : "Review",
+  };
+  return map[code] || fallbackLabel || (isId ? "Peninjauan" : "Review");
+};
+
+const formatRoleLabel = (role, isId) => {
+  const code = String(role || "").toLowerCase();
+  const map = {
+    super_admin: "Super Admin",
+    admin: "Admin",
+    staff: isId ? "Staf" : "Staff",
+    seller: isId ? "Penjual (Seller)" : "Seller",
+    customer: isId ? "Pelanggan" : "Customer",
+    buyer: isId ? "Pembeli" : "Buyer",
+    client: isId ? "Pelanggan" : "Client",
+  };
+  return map[code] || (role ? String(role) : null);
+};
+
+const formatAccountStatusLabel = (status, isId) => {
+  const code = String(status || "").toLowerCase();
+  const map = {
+    active: isId ? "Aktif" : "Active",
+    inactive: isId ? "Nonaktif" : "Inactive",
+    pending: isId ? "Menunggu" : "Pending",
+    suspended: isId ? "Ditangguhkan" : "Suspended",
+    banned: isId ? "Diblokir" : "Banned",
+  };
+  return map[code] || (status ? String(status) : null);
+};
+
+const formatDocumentLabel = (docKey, isId) => {
+  const key = String(docKey || "").toLowerCase();
+  if (key.includes("idcard") || key.includes("ktp")) return isId ? "Kartu Identitas (KTP / Paspor)" : "ID Card (KTP / Passport)";
+  if (key.includes("npwp") || key.includes("tax")) return isId ? "Dokumen NPWP" : "Tax ID (NPWP) Document";
+  if (key.includes("license") || key.includes("nib") || key.includes("siup")) return isId ? "Izin Usaha / NIB" : "Business License / NIB";
+  if (key.includes("selfie")) return isId ? "Swafoto dengan KTP" : "Selfie with ID";
+  return docKey ? String(docKey).replace(/([A-Z])/g, " $1").trim() : (isId ? "Dokumen Pendukung" : "Supporting Document");
+};
+
+const isPdfAsset = (asset) => {
+  const mime = String(asset?.mimeType || "").toLowerCase();
+  const url = String(asset?.url || "").toLowerCase();
+  const fileName = String(asset?.fileName || "").toLowerCase();
+  return mime.includes("pdf") || url.endsWith(".pdf") || fileName.endsWith(".pdf");
+};
 
 const text = (value, fallback = DASH) => {
   const normalized = String(value ?? "").trim();
@@ -193,21 +270,42 @@ const normalizeDetail = (payload, fallbackId, isId) => {
   const actionGovernance = firstObject(workflow.actionGovernance, application.actionGovernance);
 
   // Parse match status concisely
+  const matchedCount = Number(identityMatch.matchedCount);
+  const totalComparable = Number(identityMatch.totalComparable);
   const rawMatchSummary = String(identityMatch.summaryLabel || application.identityMatchLabel || "").toLowerCase();
   let matchSummary = isId ? "Cocok Sebagian" : "Partial Match";
-  if (rawMatchSummary.includes("exact") || rawMatchSummary.includes("full") || rawMatchSummary.includes("all match")) {
+  let matchTone = "orange";
+  if (
+    (Number.isFinite(totalComparable) && totalComparable > 0 && matchedCount === totalComparable) ||
+    rawMatchSummary.includes("exact") ||
+    rawMatchSummary.includes("full") ||
+    rawMatchSummary.includes("all match") ||
+    rawMatchSummary.includes("mostly match")
+  ) {
     matchSummary = isId ? "Cocok Penuh" : "Full Match";
-  } else if (rawMatchSummary.includes("mismatch") || rawMatchSummary.includes("no match")) {
+    matchTone = "blue";
+  } else if (
+    (Number.isFinite(totalComparable) && totalComparable > 0 && matchedCount === 0) ||
+    rawMatchSummary.includes("mismatch") ||
+    rawMatchSummary.includes("no match") ||
+    rawMatchSummary.includes("do not match")
+  ) {
     matchSummary = isId ? "Tidak Cocok" : "Mismatch";
-  } else if (!rawMatchSummary) {
+    matchTone = "orange";
+  } else if (!rawMatchSummary || (Number.isFinite(totalComparable) && totalComparable === 0)) {
     matchSummary = isId ? "Belum Verifikasi" : "Unverified";
+    matchTone = "neutral";
   }
 
   return {
     id: application.id || fallbackId,
     status,
     statusLabel: getStatusLabel(status, isId),
-    stepLabel: currentStep.label || text(application.currentStep || workflow.currentStep, isId ? "Peninjauan" : "Review"),
+    stepLabel: formatStepLabel(
+      currentStep.code || application.currentStep || workflow.currentStep,
+      currentStep.label,
+      isId
+    ),
     submittedAt: application.submittedAt || workflow.submittedAt,
     reviewedAt: application.reviewedAt || workflow.reviewedAt,
     reviewer: {
@@ -217,13 +315,24 @@ const normalizeDetail = (payload, fallbackId, isId) => {
     actionGovernance,
     completeness,
     activation,
+    existingOwnerStore: application.existingOwnerStore || null,
+    assetsAndDocuments: {
+      storeLogo: application.assetsAndDocuments?.storeLogo || null,
+      storeBanner: application.assetsAndDocuments?.storeBanner || null,
+      qrisImage:
+        application.assetsAndDocuments?.qrisImage ||
+        (payout.qrisImageUrl ? { key: "qrisImage", url: payout.qrisImageUrl, fileName: "QRIS" } : null),
+      documents: Array.isArray(application.assetsAndDocuments?.documents)
+        ? application.assetsAndDocuments.documents.filter(Boolean)
+        : [],
+    },
     applicant: {
       userId: applicant.userId || applicant.id || application.applicantUserId,
       name: applicant.accountName || applicant.name || ownerIdentity.fullName,
       email: applicant.accountEmail || applicant.email,
       phone: applicant.accountPhone || applicant.phone || applicant.phoneNumber,
-      role: applicant.accountRole || applicant.role,
-      status: applicant.accountStatus || applicant.status,
+      role: formatRoleLabel(applicant.accountRole || applicant.role, isId),
+      status: formatAccountStatusLabel(applicant.accountStatus || applicant.status, isId),
     },
     identity: {
       number: ownerIdentity.identityNumber,
@@ -249,6 +358,7 @@ const normalizeDetail = (payload, fallbackId, isId) => {
     },
     identityMatch: {
       summary: matchSummary,
+      tone: matchTone,
       name: getMatchValue(matchFields, "name"),
       email: getMatchValue(matchFields, "email"),
       phone: getMatchValue(matchFields, "phone"),
@@ -282,10 +392,12 @@ const normalizeDetail = (payload, fallbackId, isId) => {
     },
     financial: {
       provider: payout.providerCode || payout.bankChannel || payout.bankName,
+      bankChannel: payout.bankChannel || payout.bankName,
       paymentType: payout.paymentType || payout.payoutMethod || payout.method,
       accountName: payout.accountName || payout.accountHolderName,
       merchantName: payout.merchantName,
-      merchantId: payout.merchantId || payout.accountNumberMasked || payout.accountNumber,
+      merchantId: payout.merchantId,
+      accountNumberMasked: payout.accountNumberMasked || payout.accountNumber,
       qrisImageUrl: payout.qrisImageUrl,
       qrisPayload: payout.qrisPayload,
       instructionText: payout.instructionText,
@@ -452,7 +564,23 @@ function ErrorState({ message, onRetry, isId }) {
 
 export default function AdminStoreApplicationDetailPage() {
   const { i18n } = useTranslation("admin");
-  const isId = String(i18n.language || "").toLowerCase().startsWith("id");
+  const [langTick, setLangTick] = useState(0);
+  useEffect(() => {
+    const sync = () => setLangTick((prev) => prev + 1);
+    i18n.on("languageChanged", sync);
+    window.addEventListener("adminLanguageChange", sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      i18n.off("languageChanged", sync);
+      window.removeEventListener("adminLanguageChange", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [i18n]);
+  const isId = useMemo(
+    () => resolveAdminIsIndonesian(i18n.language),
+    [i18n.language, langTick]
+  );
+
   const params = useParams();
   const applicationId = params.applicationId || params.id;
   const numericId = Number(applicationId);
@@ -485,6 +613,11 @@ export default function AdminStoreApplicationDetailPage() {
       queryClient.invalidateQueries({ queryKey: ["admin", "store-application", applicationId] }),
       queryClient.invalidateQueries({ queryKey: [LIST_QUERY_KEY], exact: false }),
       queryClient.invalidateQueries({ queryKey: ["admin", "store-applications"], exact: false }),
+      queryClient.invalidateQueries({ queryKey: ["admin-store-profiles"], exact: false }),
+      queryClient.invalidateQueries({ queryKey: ["admin-staff"], exact: false }),
+      queryClient.invalidateQueries({ queryKey: ["admin-customers"], exact: false }),
+      queryClient.invalidateQueries({ queryKey: ["admin-payment-profiles"], exact: false }),
+      queryClient.invalidateQueries({ queryKey: ["storefront"], exact: false }),
     ]);
   };
 
@@ -589,13 +722,29 @@ export default function AdminStoreApplicationDetailPage() {
   const ownerAccess = Boolean(detail.activation.ownerMembershipId);
   const sellerAccess = Boolean(detail.activation.sellerAccessReady);
   const statusTone = getStatusTone(detail.status);
+  const resolvedStoreSlug = detail.activation.storeSlug || detail.store.slug || "";
+  const storeProfileUrl = useMemo(() => {
+    const query = new URLSearchParams();
+    if (detail.activation.storeId) query.set("storeId", String(detail.activation.storeId));
+    if (resolvedStoreSlug) query.set("search", resolvedStoreSlug);
+    else if (detail.store.name) query.set("search", detail.store.name);
+    const qs = query.toString();
+    return qs ? `/admin/online-store/store-profile?${qs}` : "/admin/online-store/store-profile";
+  }, [detail.activation.storeId, detail.store.name, resolvedStoreSlug]);
+
+  const qrisPreviewUrl = resolveAssetUrl(
+    detail.assetsAndDocuments?.qrisImage?.url || detail.financial?.qrisImageUrl
+  );
+  const storeLogoUrl = resolveAssetUrl(detail.assetsAndDocuments?.storeLogo?.url);
+  const storeBannerUrl = resolveAssetUrl(detail.assetsAndDocuments?.storeBanner?.url);
+  const uploadedDocs = detail.assetsAndDocuments?.documents || [];
 
   return (
     <div className="asad-page">
       <header className="asad-header">
         <div>
           <nav className="asad-breadcrumb" aria-label="Breadcrumb">
-            <Link to="/admin">{isId ? "Toko Online" : "Online Store"}</Link>
+            <Link to="/admin">{isId ? "Admin" : "Admin"}</Link>
             <span>/</span>
             <Link to="/admin/store/applications">{isId ? "Pengajuan Toko" : "Store Applications"}</Link>
             <span>/</span>
@@ -631,7 +780,7 @@ export default function AdminStoreApplicationDetailPage() {
               {isId ? "Tinjau Pengajuan" : "Review Application"}
             </button>
           ) : detail.status === "approved" ? (
-            <Link to="/admin/online-store/store-profile" className="asad-primary-button">
+            <Link to={storeProfileUrl} className="asad-primary-button">
               <Settings size={16} aria-hidden="true" />
               {isId ? "Lihat Profil Toko" : "View Store Profile"}
             </Link>
@@ -679,7 +828,7 @@ export default function AdminStoreApplicationDetailPage() {
           label={isId ? "Kecocokan Identitas" : "Identity Match"}
           value={detail.identityMatch.summary}
           helper={isId ? "Verifikasi KTP & Akun" : "KYC & Account data"}
-          tone="orange"
+          tone={detail.identityMatch.tone || "orange"}
         />
       </section>
 
@@ -714,14 +863,26 @@ export default function AdminStoreApplicationDetailPage() {
                 isReady={sellerAccess}
               />
             </div>
-            <div className="asad-notice">
-              <AlertTriangle size={15} aria-hidden="true" />
-              <span>
-                {isId
-                  ? "Persetujuan akan mengaktifkan ruang kerja toko dan akses penjual."
-                  : "Approval provisions store workspace & seller access."}
-              </span>
-            </div>
+            {detail.status !== "approved" && detail.status !== "rejected" && detail.status !== "cancelled" ? (
+              <div className="asad-notice">
+                <AlertTriangle size={15} aria-hidden="true" />
+                <span>
+                  {isId
+                    ? "Persetujuan akan mengaktifkan ruang kerja toko dan akses penjual."
+                    : "Approval provisions store workspace & seller access."}
+                </span>
+              </div>
+            ) : null}
+            {detail.status !== "approved" && detail.existingOwnerStore ? (
+              <div className="asad-info-notice">
+                <Info size={15} aria-hidden="true" />
+                <span>
+                  {isId
+                    ? `Akun pemohon sudah terhubung dengan toko eksisting "${detail.existingOwnerStore.name}" (@${detail.existingOwnerStore.slug}, status: ${detail.existingOwnerStore.status}). Persetujuan akan menyinkronkan profil toko tersebut dan mengaktifkan akses pemilik.`
+                    : `Applicant account already owns an existing store "${detail.existingOwnerStore.name}" (@${detail.existingOwnerStore.slug}, status: ${detail.existingOwnerStore.status}). Approving will synchronize that store and activate owner access.`}
+                </span>
+              </div>
+            ) : null}
           </Section>
 
           <Section title={isId ? "Identitas Pemohon" : "Applicant Identity"}>
@@ -798,6 +959,191 @@ export default function AdminStoreApplicationDetailPage() {
             />
           </Section>
         </div>
+
+        {/* Full-Width Section: Payment & QRIS Verification */}
+        <Section
+          title={isId ? "Verifikasi Pembayaran & QRIS" : "Payment & QRIS Verification"}
+          subtitle={
+            isId
+              ? "Data metode pembayaran & kode QRIS statis yang diajukan oleh penjual."
+              : "Submitted payout account and static QRIS payment details."
+          }
+          className="asad-section--full"
+        >
+          <div className="asad-payment-layout">
+            <div className="asad-payment-fields">
+              <FieldGrid
+                columns="2"
+                isId={isId}
+                fields={[
+                  { label: isId ? "Penyedia / Kanal" : "Provider / Channel", value: detail.financial.provider },
+                  { label: isId ? "Tipe Pembayaran" : "Payment Type", value: detail.financial.paymentType },
+                  { label: isId ? "Nama Akun / Pemilik" : "Account Name", value: detail.financial.accountName },
+                  { label: isId ? "Nama Merchant QRIS" : "Merchant Name", value: detail.financial.merchantName },
+                  { label: isId ? "Merchant ID" : "Merchant ID", value: detail.financial.merchantId },
+                  { label: isId ? "Bank / No. Rekening" : "Bank / Masked Account", value: [detail.financial.bankChannel, detail.financial.accountNumberMasked].filter(Boolean).join(" • ") || null },
+                  { label: isId ? "Instruksi Pembayaran" : "Payment Instruction", value: detail.financial.instructionText, wide: true },
+                  { label: isId ? "Catatan Penjual" : "Seller Note", value: detail.financial.sellerNote, wide: true },
+                ]}
+              />
+            </div>
+
+            <div className="asad-media-card asad-media-card--qris">
+              <div className="asad-media-card__head">
+                <span className="asad-media-card__title">
+                  <CreditCard size={14} aria-hidden="true" />
+                  {isId ? "Gambar QRIS Statis" : "Static QRIS Image"}
+                </span>
+                {qrisPreviewUrl ? (
+                  <a
+                    href={qrisPreviewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="asad-media-link"
+                  >
+                    <ExternalLink size={13} aria-hidden="true" />
+                    {isId ? "Buka Penuh" : "View Full"}
+                  </a>
+                ) : null}
+              </div>
+              {qrisPreviewUrl ? (
+                <a
+                  href={qrisPreviewUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="asad-media-preview asad-media-preview--qris"
+                >
+                  <img
+                    src={qrisPreviewUrl}
+                    alt={isId ? "Pratinjau QRIS toko" : "Store QRIS preview"}
+                    loading="lazy"
+                  />
+                </a>
+              ) : (
+                <div className="asad-media-empty">
+                  <ImageIcon size={22} aria-hidden="true" />
+                  <span>{isId ? "Belum ada gambar QRIS diunggah" : "No QRIS image uploaded"}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </Section>
+
+        {/* Full-Width Section: Store Assets & KYC Documents */}
+        <Section
+          title={isId ? "Aset Toko & Dokumen KYC" : "Store Assets & KYC Documents"}
+          subtitle={
+            isId
+              ? "Logo, banner toko, serta berkas identitas/legalitas yang diunggah saat onboarding."
+              : "Store branding assets and identity/legal documents uploaded during onboarding."
+          }
+          className="asad-section--full"
+        >
+          <div className="asad-media-grid">
+            {/* Store Logo */}
+            <div className="asad-media-card">
+              <div className="asad-media-card__head">
+                <span className="asad-media-card__title">
+                  <ImageIcon size={14} aria-hidden="true" />
+                  {isId ? "Logo Toko" : "Store Logo"}
+                </span>
+                {storeLogoUrl ? (
+                  <a href={storeLogoUrl} target="_blank" rel="noreferrer" className="asad-media-link">
+                    <ExternalLink size={13} aria-hidden="true" />
+                    {isId ? "Lihat" : "View"}
+                  </a>
+                ) : null}
+              </div>
+              {storeLogoUrl ? (
+                <a href={storeLogoUrl} target="_blank" rel="noreferrer" className="asad-media-preview">
+                  <img src={storeLogoUrl} alt={isId ? "Logo toko" : "Store logo"} loading="lazy" />
+                </a>
+              ) : (
+                <div className="asad-media-empty">
+                  <ImageIcon size={20} aria-hidden="true" />
+                  <span>{isId ? "Tidak diunggah" : "Not uploaded"}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Store Banner */}
+            <div className="asad-media-card">
+              <div className="asad-media-card__head">
+                <span className="asad-media-card__title">
+                  <ImageIcon size={14} aria-hidden="true" />
+                  {isId ? "Banner Toko" : "Store Banner"}
+                </span>
+                {storeBannerUrl ? (
+                  <a href={storeBannerUrl} target="_blank" rel="noreferrer" className="asad-media-link">
+                    <ExternalLink size={13} aria-hidden="true" />
+                    {isId ? "Lihat" : "View"}
+                  </a>
+                ) : null}
+              </div>
+              {storeBannerUrl ? (
+                <a href={storeBannerUrl} target="_blank" rel="noreferrer" className="asad-media-preview">
+                  <img src={storeBannerUrl} alt={isId ? "Banner toko" : "Store banner"} loading="lazy" />
+                </a>
+              ) : (
+                <div className="asad-media-empty">
+                  <ImageIcon size={20} aria-hidden="true" />
+                  <span>{isId ? "Tidak diunggah" : "Not uploaded"}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Uploaded KYC / Legal Documents */}
+            {uploadedDocs.length > 0 ? (
+              uploadedDocs.map((doc) => {
+                const resolvedDocUrl = resolveAssetUrl(doc.url);
+                const pdf = isPdfAsset(doc);
+                return (
+                  <div key={doc.key || doc.url} className="asad-media-card">
+                    <div className="asad-media-card__head">
+                      <span className="asad-media-card__title">
+                        <FileText size={14} aria-hidden="true" />
+                        {formatDocumentLabel(doc.key, isId)}
+                      </span>
+                      {resolvedDocUrl ? (
+                        <a href={resolvedDocUrl} target="_blank" rel="noreferrer" className="asad-media-link">
+                          <ExternalLink size={13} aria-hidden="true" />
+                          {pdf ? (isId ? "Buka PDF" : "Open PDF") : (isId ? "Lihat" : "View")}
+                        </a>
+                      ) : null}
+                    </div>
+                    {resolvedDocUrl && !pdf ? (
+                      <a href={resolvedDocUrl} target="_blank" rel="noreferrer" className="asad-media-preview">
+                        <img
+                          src={resolvedDocUrl}
+                          alt={doc.fileName || formatDocumentLabel(doc.key, isId)}
+                          loading="lazy"
+                        />
+                      </a>
+                    ) : (
+                      <div className="asad-media-empty">
+                        <FileText size={20} aria-hidden="true" />
+                        <span>{doc.fileName || (pdf ? "PDF Document" : isId ? "Berkas terlampir" : "Attached file")}</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            ) : (
+              <div className="asad-media-card">
+                <div className="asad-media-card__head">
+                  <span className="asad-media-card__title">
+                    <FileText size={14} aria-hidden="true" />
+                    {isId ? "Dokumen KYC / Legalitas" : "KYC / Legal Documents"}
+                  </span>
+                </div>
+                <div className="asad-media-empty">
+                  <FileText size={20} aria-hidden="true" />
+                  <span>{isId ? "Belum ada dokumen diunggah" : "No documents uploaded"}</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </Section>
 
         {/* Full-Width Section: Compliance & Risk */}
         <Section title={isId ? "Kepatuhan & Penilaian Risiko" : "Compliance & Risk"} className="asad-section--full">
@@ -936,7 +1282,7 @@ export default function AdminStoreApplicationDetailPage() {
                     )}
 
                     <Link
-                      to="/admin/online-store/store-profile"
+                      to={storeProfileUrl}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -955,27 +1301,29 @@ export default function AdminStoreApplicationDetailPage() {
                       {isId ? "Profil Toko" : "Store Profile"}
                     </Link>
 
-                    <a
-                      href={`/store/${encodeURIComponent(detail.store.slug || "")}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        padding: "8px 14px",
-                        borderRadius: "10px",
-                        fontSize: 12,
-                        fontWeight: 600,
-                        background: "rgba(254, 111, 5, 0.12)",
-                        color: "#fe6f05",
-                        border: "1px solid rgba(254, 111, 5, 0.35)",
-                        textDecoration: "none",
-                      }}
-                    >
-                      <ExternalLink size={14} />
-                      {isId ? "Buka Etalase" : "Visit Storefront"}
-                    </a>
+                    {resolvedStoreSlug ? (
+                      <a
+                        href={`/store/${encodeURIComponent(resolvedStoreSlug)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "8px 14px",
+                          borderRadius: "10px",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          background: "rgba(254, 111, 5, 0.12)",
+                          color: "#fe6f05",
+                          border: "1px solid rgba(254, 111, 5, 0.35)",
+                          textDecoration: "none",
+                        }}
+                      >
+                        <ExternalLink size={14} />
+                        {isId ? "Buka Etalase" : "Visit Storefront"}
+                      </a>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -1108,13 +1456,25 @@ export default function AdminStoreApplicationDetailPage() {
                 {activeAction === "revision" ? (
                   <>
                     <label>
-                      <span>{isId ? "Catatan Revisi untuk Penjual *" : "Revision Note for Seller *"}</span>
+                      <span>
+                        {isId
+                          ? `Catatan Revisi untuk Penjual * (min. ${MIN_NOTE_LENGTH} karakter)`
+                          : `Revision Note for Seller * (min. ${MIN_NOTE_LENGTH} chars)`}
+                      </span>
                       <textarea
                         value={revisionNote}
                         onChange={(event) => setRevisionNote(event.target.value)}
                         placeholder={isId ? "Tuliskan data yang perlu diperbaiki oleh penjual..." : "Explain required corrections for the seller..."}
+                        minLength={MIN_NOTE_LENGTH}
                         required
                       />
+                      {revisionNote.trim().length > 0 && revisionNote.trim().length < MIN_NOTE_LENGTH ? (
+                        <small className="asad-field-hint">
+                          {isId
+                            ? `Minimal ${MIN_NOTE_LENGTH} karakter (${revisionNote.trim().length}/${MIN_NOTE_LENGTH}).`
+                            : `At least ${MIN_NOTE_LENGTH} characters required (${revisionNote.trim().length}/${MIN_NOTE_LENGTH}).`}
+                        </small>
+                      ) : null}
                     </label>
                     <label>
                       <span>{isId ? "Ringkasan Revisi (Opsional)" : "Summary (Optional)"}</span>
@@ -1135,7 +1495,7 @@ export default function AdminStoreApplicationDetailPage() {
                     <button
                       type="button"
                       className="asad-submit asad-submit--revision"
-                      disabled={isBusy || !revisionNote.trim()}
+                      disabled={isBusy || revisionNote.trim().length < MIN_NOTE_LENGTH}
                       onClick={() => revisionMutation.mutate()}
                     >
                       {revisionMutation.isPending
@@ -1148,13 +1508,25 @@ export default function AdminStoreApplicationDetailPage() {
                 {activeAction === "reject" ? (
                   <>
                     <label>
-                      <span>{isId ? "Alasan Penolakan *" : "Reject Reason *"}</span>
+                      <span>
+                        {isId
+                          ? `Alasan Penolakan * (min. ${MIN_NOTE_LENGTH} karakter)`
+                          : `Reject Reason * (min. ${MIN_NOTE_LENGTH} chars)`}
+                      </span>
                       <textarea
                         value={rejectReason}
                         onChange={(event) => setRejectReason(event.target.value)}
                         placeholder={isId ? "Tuliskan alasan penolakan secara jelas..." : "Explain reason for rejection..."}
+                        minLength={MIN_NOTE_LENGTH}
                         required
                       />
+                      {rejectReason.trim().length > 0 && rejectReason.trim().length < MIN_NOTE_LENGTH ? (
+                        <small className="asad-field-hint">
+                          {isId
+                            ? `Minimal ${MIN_NOTE_LENGTH} karakter (${rejectReason.trim().length}/${MIN_NOTE_LENGTH}).`
+                            : `At least ${MIN_NOTE_LENGTH} characters required (${rejectReason.trim().length}/${MIN_NOTE_LENGTH}).`}
+                        </small>
+                      ) : null}
                     </label>
                     <label>
                       <span>{isId ? "Catatan Internal Admin (Opsional)" : "Internal Admin Note (Optional)"}</span>
@@ -1167,7 +1539,7 @@ export default function AdminStoreApplicationDetailPage() {
                     <button
                       type="button"
                       className="asad-submit asad-submit--reject"
-                      disabled={isBusy || !rejectReason.trim()}
+                      disabled={isBusy || rejectReason.trim().length < MIN_NOTE_LENGTH}
                       onClick={() => rejectMutation.mutate()}
                     >
                       {rejectMutation.isPending

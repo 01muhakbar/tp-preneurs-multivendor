@@ -140,6 +140,12 @@ const normalizeDetail = (value: any) => {
       identityNumber: textOrNull(value?.ownerIdentity?.identityNumber),
       identityLegalName: textOrNull(value?.ownerIdentity?.identityLegalName),
       birthDate: textOrNull(value?.ownerIdentity?.birthDate),
+      residentialAddress: textOrNull(value?.ownerIdentity?.residentialAddress),
+      country: textOrNull(value?.ownerIdentity?.country),
+      province: textOrNull(value?.ownerIdentity?.province),
+      city: textOrNull(value?.ownerIdentity?.city),
+      subdistrict: textOrNull(value?.ownerIdentity?.subdistrict),
+      postalCode: textOrNull(value?.ownerIdentity?.postalCode),
     },
     storeInformation: {
       storeName: textOrNull(value?.storeInformation?.storeName),
@@ -195,6 +201,14 @@ const normalizeDetail = (value: any) => {
       supportEmail: textOrNull(value?.complianceRisk?.supportEmail),
       supportPhone: textOrNull(value?.complianceRisk?.supportPhone),
       additionalNotes: textOrNull(value?.complianceRisk?.additionalNotes),
+    },
+    assetsAndDocuments: {
+      storeLogo: value?.assetsAndDocuments?.storeLogo || null,
+      storeBanner: value?.assetsAndDocuments?.storeBanner || null,
+      qrisImage: value?.assetsAndDocuments?.qrisImage || null,
+      documents: Array.isArray(value?.assetsAndDocuments?.documents)
+        ? value.assetsAndDocuments.documents.filter(Boolean)
+        : [],
     },
     workflowSummary: {
       applicationStatus: textOrFallback(value?.workflowSummary?.applicationStatus, "draft"),
@@ -278,6 +292,14 @@ const normalizeDetail = (value: any) => {
           businessDetails: value.liveStore.businessDetails || null,
         }
       : null,
+    existingOwnerStore: value?.existingOwnerStore
+      ? {
+          id: numberOrZero(value.existingOwnerStore.id),
+          name: textOrFallback(value.existingOwnerStore.name),
+          slug: textOrFallback(value.existingOwnerStore.slug),
+          status: textOrFallback(value.existingOwnerStore.status, "INACTIVE"),
+        }
+      : null,
   };
 };
 
@@ -290,8 +312,17 @@ export const fetchAdminStoreApplications = async (params: {
   page?: number;
   limit?: number;
   status?: string;
+  search?: string;
+  completeness?: string;
 } = {}) => {
-  const { data } = await api.get("/admin/store-applications", { params });
+  const cleanedParams: Record<string, any> = {};
+  if (params.page) cleanedParams.page = params.page;
+  if (params.limit) cleanedParams.limit = params.limit;
+  if (params.status) cleanedParams.status = params.status;
+  if (params.search && params.search.trim()) cleanedParams.search = params.search.trim();
+  if (params.completeness) cleanedParams.completeness = params.completeness;
+
+  const { data } = await api.get("/admin/store-applications", { params: cleanedParams });
   const items = Array.isArray(data?.data) ? data.data.map(normalizeListItem).filter(Boolean) : [];
   return {
     items,
@@ -299,8 +330,27 @@ export const fetchAdminStoreApplications = async (params: {
       page: numberOrZero(data?.meta?.page) || 1,
       limit: numberOrZero(data?.meta?.limit) || 10,
       total: numberOrZero(data?.meta?.total),
+      totalAll: numberOrZero(data?.meta?.totalAll ?? data?.meta?.total),
       totalPages: numberOrZero(data?.meta?.totalPages) || 1,
       statusFilter: textOrNull(data?.meta?.statusFilter),
+      completenessFilter: textOrNull(data?.meta?.completenessFilter),
+      search: textOrNull(data?.meta?.search),
+      needsAction: Number.isFinite(Number(data?.meta?.needsAction))
+        ? Number(data.meta.needsAction)
+        : undefined,
+      verified: Number.isFinite(Number(data?.meta?.verified))
+        ? Number(data.meta.verified)
+        : undefined,
+      approved: Number.isFinite(Number(data?.meta?.approved))
+        ? Number(data.meta.approved)
+        : undefined,
+      ready: Number.isFinite(Number(data?.meta?.ready))
+        ? Number(data.meta.ready)
+        : undefined,
+      countsByStatus:
+        data?.meta?.countsByStatus && typeof data.meta.countsByStatus === "object"
+          ? data.meta.countsByStatus
+          : {},
     },
   };
 };
