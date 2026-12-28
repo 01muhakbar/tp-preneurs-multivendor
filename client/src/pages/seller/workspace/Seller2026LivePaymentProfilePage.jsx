@@ -20,10 +20,12 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Upload,
   Wallet,
 } from "lucide-react";
 import { useSeller2026PaymentProfile } from "../../../hooks/seller2026/useSeller2026PaymentProfile.ts";
+import { resolveAssetUrl } from "../../../lib/assetUrl.js";
 import { useSellerWorkspaceRoute } from "../../../utils/sellerWorkspaceRoute.js";
 import { getSeller2026PagePermissions } from "./seller2026PagePermissions.js";
 import "./SellerPaymentSetupPage.css";
@@ -42,13 +44,41 @@ const POPULAR_BANKS = [
   "SeaBank",
 ];
 
+const matchPopularBankOption = (rawBankName) => {
+  const clean = String(rawBankName || "").trim();
+  if (!clean) return { matchedOption: "", isOther: false };
+  const lower = clean.toLowerCase();
+  const exact = POPULAR_BANKS.find((b) => b.toLowerCase() === lower);
+  if (exact) return { matchedOption: exact, isOther: false };
+  const aliasMap = [
+    { match: ["bca", "bank bca", "bank central asia"], target: "BCA (Bank Central Asia)" },
+    { match: ["mandiri", "bank mandiri"], target: "Bank Mandiri" },
+    { match: ["bri", "bank bri", "bank rakyat indonesia"], target: "BRI (Bank Rakyat Indonesia)" },
+    { match: ["bni", "bank bni", "bank negara indonesia"], target: "BNI (Bank Negara Indonesia)" },
+    { match: ["bsi", "bank bsi", "bank syariah indonesia"], target: "BSI (Bank Syariah Indonesia)" },
+    { match: ["cimb", "cimb niaga", "bank cimb niaga"], target: "Bank CIMB Niaga" },
+    { match: ["permata", "bank permata"], target: "Bank Permata" },
+    { match: ["danamon", "bank danamon"], target: "Bank Danamon" },
+    { match: ["jago", "bank jago"], target: "Bank Jago" },
+    { match: ["blu", "bca digital", "blu by bca digital"], target: "Blu by BCA Digital" },
+    { match: ["seabank", "sea bank"], target: "SeaBank" },
+  ];
+  const alias = aliasMap.find((entry) => entry.match.includes(lower));
+  if (alias) return { matchedOption: alias.target, isOther: false };
+  return { matchedOption: "", isOther: true };
+};
+
 const formatDate = (val, isId = false) => {
   if (!val) return "-";
   const d = new Date(val);
   if (Number.isNaN(d.getTime())) return "-";
-  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
+  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
   }).format(d);
 };
 
@@ -94,16 +124,20 @@ export default function Seller2026LivePaymentProfilePage() {
 
   useEffect(() => {
     if (profile?.form) {
-      setForm(profile.form);
-      const isKnown = POPULAR_BANKS.some((b) =>
-        b.toLowerCase().includes(String(profile.form.bankName || "").toLowerCase())
-      );
-      if (profile.form.bankName && !isKnown) {
+      const { matchedOption, isOther } = matchPopularBankOption(profile.form.bankName);
+      setForm({
+        ...profile.form,
+        bankName: matchedOption || profile.form.bankName || "",
+      });
+      if (profile.form.bankName && isOther) {
         setIsOtherBank(true);
         setCustomBank(profile.form.bankName);
       } else {
         setIsOtherBank(false);
         setCustomBank("");
+      }
+      if (profile.form.qrisImageUrl) {
+        setShowQrisAccordion(true);
       }
     }
   }, [profile?.form]);
@@ -115,16 +149,26 @@ export default function Seller2026LivePaymentProfilePage() {
     profile?.checkoutReady ||
     (profile?.activeSnapshot?.isActive &&
       profile?.activeSnapshot?.verificationStatus === "ACTIVE");
-  const isUnderReview = profile?.requestStatus?.isSubmitted;
+  const isUnderReview = Boolean(
+    profile?.requestStatus?.isSubmitted || profile?.governance?.isReviewLocked
+  );
   const isRevision = String(profile?.review?.code || "")
     .toUpperCase()
     .includes("REVISION");
+  const isFormLocked = !canEdit || isUnderReview;
 
-  const handleCopyAccount = (accountNo) => {
+  const handleCopyAccount = async (accountNo) => {
     if (!accountNo) return;
-    navigator.clipboard.writeText(accountNo);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(accountNo);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setNotice({
+        type: "error",
+        message: isId ? "Gagal menyalin nomor rekening." : "Failed to copy account number.",
+      });
+    }
   };
 
   const setField = (key, val) => {
@@ -199,7 +243,9 @@ export default function Seller2026LivePaymentProfilePage() {
       setField("qrisImageUrl", url);
       setNotice({
         type: "success",
-        message: isId ? "Gambar QRIS berhasil diunggah." : "QRIS image uploaded successfully.",
+        message: isId
+          ? "Gambar QRIS berhasil diunggah. Klik 'Simpan Draf' atau 'Kirim untuk Verifikasi Admin' untuk menyimpan perubahan."
+          : "QRIS image uploaded. Click 'Save Draft' or 'Submit for Admin Review' to persist changes.",
       });
     } catch (err) {
       setNotice({
@@ -269,8 +315,8 @@ export default function Seller2026LivePaymentProfilePage() {
           <h1>{isId ? "Pengaturan Pembayaran & Rekening Pencairan" : "Payment & Payout Setup"}</h1>
           <p>
             {isId
-              ? "Kelola rekening bank untuk pencairan dana toko Anda. Pembayaran pembeli diproses otomatis via Duitku Gateway."
-              : "Manage your payout bank details for store revenue disbursements. Buyer checkout is processed via Duitku Gateway."}
+              ? "Kelola rekening bank untuk pencairan dana toko Anda. Pembayaran pembeli diproses otomatis via Payment Gateway TP Preneurs (iPaymu, Duitku & Direct Pay)."
+              : "Manage your payout bank details for store revenue disbursements. Buyer checkout is processed via TP Preneurs Payment Gateways (iPaymu, Duitku & Direct Pay)."}
           </p>
         </div>
 
@@ -307,7 +353,7 @@ export default function Seller2026LivePaymentProfilePage() {
             <span>{isId ? "Penarikan Dana" : "Withdrawals"}</span>
           </Link>
 
-          {!isEditing && canEdit && (
+          {hasActiveAccount && !isEditing && !isFormLocked && (
             <button
               type="button"
               className="s26-btn s26-btn--primary"
@@ -409,8 +455,10 @@ export default function Seller2026LivePaymentProfilePage() {
           </div>
           <div className="s26-kpi-card__body">
             <span className="s26-kpi-card__label">{isId ? "Pembayaran Pembeli" : "Buyer Checkout"}</span>
-            <strong className="s26-kpi-card__value">Duitku Gateway</strong>
-            <span className="s26-kpi-card__sub">{isId ? "Otomatis & Terpusat" : "Automated & Central"}</span>
+            <strong className="s26-kpi-card__value">Multi-Gateway</strong>
+            <span className="s26-kpi-card__sub">
+              {isId ? "iPaymu, Duitku & Direct Pay" : "iPaymu, Duitku & Direct Pay"}
+            </span>
           </div>
         </article>
       </section>
@@ -432,7 +480,7 @@ export default function Seller2026LivePaymentProfilePage() {
               </p>
             </div>
 
-            {hasActiveAccount && !isEditing && canEdit && (
+            {hasActiveAccount && !isEditing && !isFormLocked && (
               <button
                 type="button"
                 className="s26-btn s26-btn--outline"
@@ -444,14 +492,40 @@ export default function Seller2026LivePaymentProfilePage() {
             )}
           </div>
 
-          {/* VIEW MODE: Sleek ATM Bank Card */}
-          {hasActiveAccount && !isEditing ? (
+          {/* REVIEW LOCKED BANNER (when pending admin verification) */}
+          {isUnderReview && (
+            <div
+              className="s26-alert s26-alert--warning"
+              style={{ marginBottom: "16px" }}
+            >
+              <Clock3 size={18} />
+              <div>
+                <strong>
+                  {isId
+                    ? "Pengajuan Rekening Sedang Ditinjau Admin"
+                    : "Bank Account Submission Under Admin Review"}
+                </strong>
+                <div style={{ fontSize: "12.5px", marginTop: "2px", opacity: 0.9 }}>
+                  {isId
+                    ? "Formulir dikunci sementara hingga Admin menyetujui atau meminta revisi atas pengajuan terbaru Anda."
+                    : "Editing is temporarily locked until Admin approves or requests revisions on your latest submission."}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* VIEW MODE: Sleek ATM Bank Card OR Pending Review Read-Only Card */}
+          {(hasActiveAccount && !isEditing) || isUnderReview ? (
             <div>
               <div className="s26-atm-card">
                 <div className="s26-atm-card__top">
                   <span className="s26-atm-card__bank">
-                    {active.bankName
-                      ? `BANK ${String(active.bankName).toUpperCase()}`
+                    {(hasActiveAccount && !isUnderReview ? active.bankName : form.bankName || active?.bankName)
+                      ? `BANK ${String(
+                          hasActiveAccount && !isUnderReview
+                            ? active.bankName
+                            : form.bankName || active?.bankName
+                        ).toUpperCase()}`
                       : "BANK TRANSFER"}
                   </span>
                   <div className="s26-atm-card__chip" />
@@ -459,17 +533,29 @@ export default function Seller2026LivePaymentProfilePage() {
 
                 <div className="s26-atm-card__number-wrap">
                   <span className="s26-atm-card__number">
-                    {active.accountNumber || "•••• •••• ••••"}
+                    {(hasActiveAccount && !isUnderReview
+                      ? active.accountNumber
+                      : form.accountNumber || active?.accountNumber) || "•••• •••• ••••"}
                   </span>
-                  <button
-                    type="button"
-                    className="s26-atm-card__copy"
-                    onClick={() => handleCopyAccount(active.accountNumber)}
-                    title={isId ? "Salin nomor rekening" : "Copy account number"}
-                  >
-                    {copied ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copied ? (isId ? "Tersalin" : "Copied") : (isId ? "Salin" : "Copy")}</span>
-                  </button>
+                  {(hasActiveAccount && !isUnderReview
+                    ? active.accountNumber
+                    : form.accountNumber || active?.accountNumber) && (
+                    <button
+                      type="button"
+                      className="s26-atm-card__copy"
+                      onClick={() =>
+                        handleCopyAccount(
+                          hasActiveAccount && !isUnderReview
+                            ? active.accountNumber
+                            : form.accountNumber || active?.accountNumber
+                        )
+                      }
+                      title={isId ? "Salin nomor rekening" : "Copy account number"}
+                    >
+                      {copied ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copied ? (isId ? "Tersalin" : "Copied") : (isId ? "Salin" : "Copy")}</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="s26-atm-card__bottom">
@@ -478,16 +564,36 @@ export default function Seller2026LivePaymentProfilePage() {
                       {isId ? "Nama Pemilik Rekening" : "Account Holder"}
                     </span>
                     <div className="s26-atm-card__holder-name">
-                      {active.accountHolderName ||
-                        active.accountName ||
+                      {(hasActiveAccount && !isUnderReview
+                        ? active.accountHolderName || active.accountName
+                        : form.accountHolderName || active?.accountHolderName || active?.accountName) ||
                         sellerContext?.store?.name ||
                         "-"}
                     </div>
                   </div>
 
-                  <div className="s26-atm-card__verified">
-                    <CheckCircle2 size={13} />
-                    <span>{isId ? "Terverifikasi" : "Verified"}</span>
+                  <div
+                    className="s26-atm-card__verified"
+                    style={
+                      isUnderReview
+                        ? {
+                            background: "rgba(245, 158, 11, 0.2)",
+                            color: "#fbbf24",
+                            borderColor: "rgba(245, 158, 11, 0.35)",
+                          }
+                        : undefined
+                    }
+                  >
+                    {isUnderReview ? <Clock3 size={13} /> : <CheckCircle2 size={13} />}
+                    <span>
+                      {isUnderReview
+                        ? isId
+                          ? "Menunggu Verifikasi"
+                          : "Pending Review"
+                        : isId
+                        ? "Terverifikasi"
+                        : "Verified"}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -502,7 +608,7 @@ export default function Seller2026LivePaymentProfilePage() {
                   <span>{isId ? "Buka Penarikan Dana" : "Go to Withdrawals"}</span>
                 </Link>
 
-                {canEdit && (
+                {!isFormLocked && (
                   <button
                     type="button"
                     className="s26-btn s26-btn--outline"
@@ -650,8 +756,8 @@ export default function Seller2026LivePaymentProfilePage() {
                   <div className="s26-accordion__content">
                     <p style={{ margin: "0 0 10px", fontSize: "12px", color: "var(--s26-muted)" }}>
                       {isId
-                        ? "Opsional. Seluruh checkout pembeli ditangani secara terpusat oleh Payment Gateway Duitku."
-                        : "Optional. All buyer checkouts are processed via centralized Duitku Payment Gateway."}
+                        ? "Opsional. Seluruh checkout pembeli ditangani secara terpusat oleh Payment Gateway TP Preneurs (iPaymu, Duitku & Direct Pay)."
+                        : "Optional. All buyer checkouts are processed via centralized TP Preneurs Payment Gateways (iPaymu, Duitku & Direct Pay)."}
                     </p>
                     <input
                       ref={fileInputRef}
@@ -660,26 +766,56 @@ export default function Seller2026LivePaymentProfilePage() {
                       hidden
                       onChange={handleUploadQris}
                     />
-                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
                       <button
                         type="button"
                         className="s26-btn s26-btn--outline"
                         onClick={() => fileInputRef.current?.click()}
-                        disabled={profileQuery.uploading}
+                        disabled={profileQuery.uploading || isFormLocked}
                       >
                         <Upload size={14} />
                         <span>
                           {profileQuery.uploading
                             ? (isId ? "Mengunggah..." : "Uploading...")
+                            : form.qrisImageUrl
+                            ? (isId ? "Ganti Gambar QRIS" : "Replace QRIS")
                             : (isId ? "Unggah Gambar QRIS" : "Upload QRIS")}
                         </span>
                       </button>
+                      {form.qrisImageUrl && !isFormLocked && (
+                        <button
+                          type="button"
+                          className="s26-btn s26-btn--outline"
+                          style={{ color: "#f87171", borderColor: "rgba(239,68,68,0.35)" }}
+                          onClick={() => setField("qrisImageUrl", "")}
+                        >
+                          <Trash2 size={14} />
+                          <span>{isId ? "Hapus QRIS" : "Remove QRIS"}</span>
+                        </button>
+                      )}
                       {form.qrisImageUrl && (
                         <span style={{ fontSize: "12px", color: "var(--s26-green)" }}>
                           ✓ {isId ? "Gambar QRIS Terpasang" : "QRIS Attached"}
                         </span>
                       )}
                     </div>
+                    {form.qrisImageUrl && (
+                      <div style={{ marginTop: "12px" }}>
+                        <img
+                          src={resolveAssetUrl(form.qrisImageUrl)}
+                          alt={isId ? "Pratinjau QRIS Toko" : "Store QRIS Preview"}
+                          style={{
+                            maxWidth: "200px",
+                            maxHeight: "200px",
+                            borderRadius: "8px",
+                            border: "1px solid var(--s26-border, rgba(255,255,255,0.12))",
+                            background: "#ffffff",
+                            padding: "6px",
+                            objectFit: "contain",
+                          }}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -689,7 +825,7 @@ export default function Seller2026LivePaymentProfilePage() {
                 <button
                   type="submit"
                   className="s26-btn s26-btn--orange"
-                  disabled={profileQuery.submitting || profileQuery.saving}
+                  disabled={isFormLocked || profileQuery.submitting || profileQuery.saving}
                 >
                   <Send size={15} />
                   <span>
@@ -703,7 +839,7 @@ export default function Seller2026LivePaymentProfilePage() {
                   type="button"
                   className="s26-btn s26-btn--outline"
                   onClick={handleSaveDraft}
-                  disabled={profileQuery.submitting || profileQuery.saving}
+                  disabled={isFormLocked || profileQuery.submitting || profileQuery.saving}
                 >
                   <Save size={15} />
                   <span>

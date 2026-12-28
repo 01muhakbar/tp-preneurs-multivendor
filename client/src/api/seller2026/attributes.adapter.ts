@@ -14,6 +14,8 @@ export type Seller2026AttributeListItem = {
   id: string;
   name: string;
   displayName: string;
+  scope: "global" | "store";
+  managedByAdmin: boolean;
   optionType: Seller2026AttributeOptionType;
   values: string[];
   valuesCount: number;
@@ -168,7 +170,10 @@ export const adaptSeller2026Attributes = (
     const usageCount = toNumber(attr.usageCount, 0);
     const isArchived = toText(attr.status).toLowerCase() === "archived";
     const isPublished = Boolean(attr.published ?? attr.isPublished);
-    const editable = Boolean(attr.editable ?? true) && !isArchived;
+    const scope: "global" | "store" =
+      toText(attr.scope, "global").toLowerCase() === "store" ? "store" : "global";
+    const managedByAdmin = Boolean(attr.managedByAdmin ?? scope === "global");
+    const editable = Boolean(attr.editable ?? scope === "store") && !isArchived && !managedByAdmin;
     const status: Seller2026AttributeStatus = isArchived
       ? "inactive"
       : isPublished
@@ -179,6 +184,8 @@ export const adaptSeller2026Attributes = (
       id,
       name,
       displayName,
+      scope,
+      managedByAdmin,
       optionType: normalizeSeller2026AttributeOptionType(attr.type ?? attr.optionType),
       values,
       valuesCount,
@@ -244,7 +251,7 @@ export const buildSeller2026AttributePayload = (form: Seller2026AttributeForm) =
   displayName: toText(form.displayName || form.name),
   type: form.optionType,
   values: Array.from(new Set(form.values.map((value) => toText(value)).filter(Boolean))),
-  published: Boolean(form.visible && form.published),
+  published: Boolean(form.published),
 });
 
 export const emptySeller2026Attributes: Seller2026AttributesViewModel = {

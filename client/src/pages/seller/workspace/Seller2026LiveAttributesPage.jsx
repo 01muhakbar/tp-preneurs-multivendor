@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import {
   bulkSellerAttributes,
+  deleteSellerAttribute,
   exportSellerAttributes,
   importSellerAttributes,
 } from "../../../api/sellerAttributes.ts";
@@ -178,12 +179,29 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
       if (isCreateRoute) {
         navigate(workspaceRoutes.attributes(), { replace: true });
       }
-    } catch {
-      toast.error(activeAttribute ? (isId ? "Gagal memperbarui atribut" : "Unable to update attribute") : (isId ? "Gagal membuat atribut" : "Unable to create attribute"));
+    } catch (error) {
+      const serverMsg = error?.response?.data?.message || error?.message;
+      toast.error(
+        serverMsg ||
+          (activeAttribute
+            ? isId
+              ? "Gagal memperbarui atribut"
+              : "Unable to update attribute"
+            : isId
+              ? "Gagal membuat atribut"
+              : "Unable to create attribute")
+      );
     }
   };
 
+  const editableVisibleAttributes = useMemo(
+    () => attributes.filter((attribute) => attribute.permissions.canEdit && !attribute.managedByAdmin),
+    [attributes]
+  );
+
   const toggleSelection = (attributeId) => {
+    const target = attributes.find((attribute) => attribute.id === attributeId);
+    if (!target || !target.permissions.canEdit || target.managedByAdmin) return;
     setSelectedIds((current) =>
       current.includes(attributeId)
         ? current.filter((id) => id !== attributeId)
@@ -192,17 +210,26 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
   };
 
   const toggleAllVisible = () => {
-    const visibleIds = attributes.map((attribute) => attribute.id);
-    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+    const visibleEditableIds = editableVisibleAttributes.map((attribute) => attribute.id);
+    if (visibleEditableIds.length === 0) return;
+    const allSelected = visibleEditableIds.every((id) => selectedIds.includes(id));
     setSelectedIds(
       allSelected
-        ? selectedIds.filter((id) => !visibleIds.includes(id))
-        : Array.from(new Set([...selectedIds, ...visibleIds]))
+        ? selectedIds.filter((id) => !visibleEditableIds.includes(id))
+        : Array.from(new Set([...selectedIds, ...visibleEditableIds]))
     );
   };
 
   const handleBulkAction = async (action) => {
     if (!storeId || selectedIds.length === 0) return;
+    if (action === "delete") {
+      const confirmed = window.confirm(
+        isId
+          ? `Hapus / arsipkan ${selectedIds.length} atribut toko yang dipilih?`
+          : `Delete / archive ${selectedIds.length} selected store attribute(s)?`
+      );
+      if (!confirmed) return;
+    }
     setIsBulkLoading(true);
     try {
       await bulkSellerAttributes(storeId, action, selectedIds.map(Number));
@@ -216,10 +243,42 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
             ? isId ? "Atribut terpilih berhasil dipublikasikan" : "Selected attributes published"
             : isId ? "Atribut terpilih dijadikan draf" : "Selected attributes set to draft"
       );
-    } catch {
-      toast.error(isId ? "Gagal memproses aksi massal" : "Failed to process bulk action");
+    } catch (error) {
+      toast.error(
+        error?.response?.data?.message ||
+          (isId ? "Gagal memproses aksi massal" : "Failed to process bulk action")
+      );
     } finally {
       setIsBulkLoading(false);
+    }
+  };
+
+  const handleDeleteRow = async (attribute) => {
+    if (!storeId || !attribute?.id || attribute.managedByAdmin) return;
+    const confirmed = window.confirm(
+      isId
+        ? `Hapus atribut "${attribute.name}"? (Jika sudah dipakai produk, atribut akan diarsipkan otomatis)`
+        : `Delete attribute "${attribute.name}"? (Used attributes will be archived automatically)`
+    );
+    if (!confirmed) return;
+    try {
+      const res = await deleteSellerAttribute(storeId, attribute.id);
+      await refetch();
+      setSelectedIds((prev) => prev.filter((id) => id !== attribute.id));
+      toast.success(
+        res?.archived
+          ? isId
+            ? "Atribut diarsipkan karena sedang digunakan produk"
+            : "Attribute archived because it is in use"
+          : isId
+            ? "Atribut berhasil dihapus"
+            : "Attribute deleted"
+      );
+    } catch (error) {
+      toast.error(
+        error?.response?.data?.message ||
+          (isId ? "Gagal menghapus atribut" : "Failed to delete attribute")
+      );
     }
   };
 
@@ -236,8 +295,10 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
       link.click();
       window.URL.revokeObjectURL(url);
       toast.success(isId ? "Atribut berhasil diekspor" : "Attributes exported");
-    } catch {
-      toast.error(isId ? "Gagal mengekspor atribut" : "Unable to export attributes");
+    } catch (error) {
+      toast.error(
+        error?.message || (isId ? "Gagal mengekspor atribut" : "Unable to export attributes")
+      );
     } finally {
       setIsExporting(false);
     }
@@ -249,11 +310,20 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
     if (!file || !storeId) return;
     setIsImporting(true);
     try {
-      await importSellerAttributes(storeId, file);
+      const res = await importSellerAttributes(storeId, file);
       await refetch();
-      toast.success(isId ? "Atribut berhasil diimpor" : "Attributes imported");
-    } catch {
-      toast.error(isId ? "Gagal mengimpor atribut" : "Unable to import attributes");
+      toast.success(
+        isId
+          ? `Impor selesai (${res?.data?.created || 0} dibuat, ${res?.data?.updated || 0} diperbarui)`
+          : `Import completed (${res?.data?.created || 0} created, ${res?.data?.updated || 0} updated)`
+      );
+    } catch (error) {
+      toast.error(
+        error?.response?.data?.message ||
+          (isId
+            ? "Gagal mengimpor atribut. Pastikan format CSV atau JSON valid."
+            : "Unable to import attributes. Ensure valid CSV or JSON format.")
+      );
     } finally {
       setIsImporting(false);
     }
@@ -285,6 +355,22 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
     ? (isId ? `Aksi Massal (${selectedIds.length})` : `Bulk Actions (${selectedIds.length})`)
     : (isId ? "Aksi Massal" : "Bulk Actions");
 
+  if (drawerOpen) {
+    return (
+      <Seller2026Shell section="taxonomy" mode="embedded" storeContext={sellerContext} activeNavOverride="attributes">
+        <Seller2026AttributeDrawer
+          isOpen={true}
+          layoutMode="page"
+          onClose={handleCloseDrawer}
+          attribute={activeAttribute}
+          onSave={saveAttribute}
+          isSaving={isCreating || isUpdating}
+          isId={isId}
+        />
+      </Seller2026Shell>
+    );
+  }
+
   return (
     <Seller2026Shell section="taxonomy" mode="embedded" storeContext={sellerContext} activeNavOverride="attributes">
       <section className="seller2026-attributes" data-seller2026-live-attributes="true">
@@ -297,10 +383,14 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
             <button className="seller2026-btn-outline" type="button" onClick={exportAttributes} disabled={isExporting}>
               <Download size={16} /> {isId ? "Ekspor" : "Export"}
             </button>
-            <button className="seller2026-btn-outline" type="button" onClick={() => importInputRef.current?.click()} disabled={isImporting}>
-              <Upload size={16} /> {isId ? "Impor" : "Import"}
-            </button>
-            <input ref={importInputRef} type="file" accept=".json,.csv" hidden onChange={importAttributes} />
+            {canCreate ? (
+              <>
+                <button className="seller2026-btn-outline" type="button" onClick={() => importInputRef.current?.click()} disabled={isImporting}>
+                  <Upload size={16} /> {isId ? "Impor" : "Import"}
+                </button>
+                <input ref={importInputRef} type="file" accept=".json,.csv" hidden onChange={importAttributes} />
+              </>
+            ) : null}
 
             {/* Bulk Action Popover Menu */}
             <div className="seller2026-bulk-wrap" ref={bulkMenuRef}>
@@ -469,9 +559,13 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
               <tr>
                 <th style={{ width: "44px" }}>
                   <input
-                    aria-label={isId ? "Pilih semua atribut" : "Select visible attributes"}
+                    aria-label={isId ? "Pilih semua atribut toko" : "Select visible store attributes"}
                     type="checkbox"
-                    checked={attributes.length > 0 && attributes.every((attribute) => selectedIds.includes(attribute.id))}
+                    disabled={editableVisibleAttributes.length === 0}
+                    checked={
+                      editableVisibleAttributes.length > 0 &&
+                      editableVisibleAttributes.every((attribute) => selectedIds.includes(attribute.id))
+                    }
                     onChange={toggleAllVisible}
                   />
                 </th>
@@ -513,18 +607,51 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
                         <input
                           aria-label={`Select ${attribute.name}`}
                           type="checkbox"
+                          disabled={!attribute.permissions.canEdit || attribute.managedByAdmin}
+                          title={
+                            attribute.managedByAdmin
+                              ? isId
+                                ? "Atribut Global dikelola oleh Admin (hanya baca)"
+                                : "Global attribute managed by Admin (read-only)"
+                              : undefined
+                          }
                           checked={selectedIds.includes(attribute.id)}
                           onChange={() => toggleSelection(attribute.id)}
                         />
                       </td>
                       <td data-label={isId ? "Nama" : "Name"} className="seller2026-attr-name-cell">
-                        <strong
-                          className={attribute.permissions.canEdit ? "is-clickable" : ""}
-                          title={attribute.permissions.canEdit ? (isId ? "Klik untuk mengedit atribut" : "Click to edit attribute") : undefined}
-                          onClick={attribute.permissions.canEdit ? () => { setActiveAttribute(attribute); setDrawerOpen(true); } : undefined}
-                        >
-                          {attribute.name}
-                        </strong>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                          <strong
+                            className={attribute.permissions.canEdit ? "is-clickable" : ""}
+                            title={attribute.permissions.canEdit ? (isId ? "Klik untuk mengedit atribut" : "Click to edit attribute") : undefined}
+                            onClick={attribute.permissions.canEdit ? () => { setActiveAttribute(attribute); setDrawerOpen(true); } : undefined}
+                          >
+                            {attribute.name}
+                          </strong>
+                          <span
+                            style={{
+                              fontSize: "10px",
+                              fontWeight: 700,
+                              padding: "1px 6px",
+                              borderRadius: "999px",
+                              background: attribute.managedByAdmin
+                                ? "rgba(56, 189, 248, 0.14)"
+                                : "rgba(254, 111, 5, 0.16)",
+                              color: attribute.managedByAdmin ? "#38bdf8" : "#fe6f05",
+                              border: attribute.managedByAdmin
+                                ? "1px solid rgba(56, 189, 248, 0.25)"
+                                : "1px solid rgba(254, 111, 5, 0.3)",
+                            }}
+                          >
+                            {attribute.managedByAdmin
+                              ? isId
+                                ? "Global (Admin)"
+                                : "Global (Admin)"
+                              : isId
+                                ? "Toko"
+                                : "Store"}
+                          </span>
+                        </div>
                         {attribute.displayName && (
                           <span className="seller2026-attr-display-sub">
                             {isId ? "Tampilan:" : "Display:"} <em>{attribute.displayName}</em>
@@ -577,7 +704,15 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
                             className="seller2026-btn-action"
                             type="button"
                             aria-label={isId ? "Edit Atribut" : "Edit Attribute"}
-                            title={isId ? "Edit Rincian Atribut" : "Edit Attribute"}
+                            title={
+                              attribute.managedByAdmin
+                                ? isId
+                                  ? "Atribut Global dikelola oleh Admin"
+                                  : "Global attribute is managed by Admin"
+                                : isId
+                                  ? "Edit Rincian Atribut"
+                                  : "Edit Attribute"
+                            }
                             onClick={() => { setActiveAttribute(attribute); setDrawerOpen(true); }}
                             disabled={!attribute.permissions.canEdit}
                           >
@@ -591,6 +726,18 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
                           >
                             <SlidersHorizontal size={15} />
                           </Link>
+                          {canDelete && !attribute.managedByAdmin ? (
+                            <button
+                              className="seller2026-btn-action"
+                              type="button"
+                              aria-label={isId ? "Hapus Atribut" : "Delete Attribute"}
+                              title={isId ? "Hapus / Arsipkan Atribut Toko" : "Delete / Archive Store Attribute"}
+                              style={{ color: "#f87171" }}
+                              onClick={() => handleDeleteRow(attribute)}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          ) : null}
                         </div>
                       </td>
                     </tr>
@@ -615,24 +762,27 @@ export default function Seller2026LiveAttributesPage({ initialCreateOpen = false
               <option value="50">50</option>
             </select>
             <button type="button" disabled={pagination.page <= 1} onClick={() => updateQuery("page", pagination.page - 1)} title={isId ? "Sebelumnya" : "Previous"}>{"<"}</button>
-            {Array.from({ length: Math.min(3, pagination.totalPages) }, (_, index) => index + 1).map((page) => (
-              <button key={page} type="button" className={pagination.page === page ? "active" : ""} onClick={() => updateQuery("page", page)}>
-                {page}
-              </button>
-            ))}
+            {(() => {
+              const total = Math.max(1, pagination.totalPages);
+              const startPage = Math.max(1, Math.min(pagination.page - 2, total - 4));
+              const endPage = Math.min(total, startPage + 4);
+              const pages = [];
+              for (let p = startPage; p <= endPage; p += 1) pages.push(p);
+              return pages.map((page) => (
+                <button
+                  key={page}
+                  type="button"
+                  className={pagination.page === page ? "active" : ""}
+                  onClick={() => updateQuery("page", page)}
+                >
+                  {page}
+                </button>
+              ));
+            })()}
             <button type="button" disabled={pagination.page >= pagination.totalPages} onClick={() => updateQuery("page", pagination.page + 1)} title={isId ? "Berikutnya" : "Next"}>{">"}</button>
           </div>
         </footer>
       </section>
-
-      <Seller2026AttributeDrawer
-        isOpen={drawerOpen}
-        onClose={handleCloseDrawer}
-        attribute={activeAttribute}
-        onSave={saveAttribute}
-        isSaving={isCreating || isUpdating}
-        isId={isId}
-      />
     </Seller2026Shell>
   );
 }

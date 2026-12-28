@@ -969,11 +969,47 @@ function VariantsStep({
   onVariantFieldChange,
   onRemoveVariant,
   onVariantImageUpload,
+  onRemoveVariantImage,
+  onSyncStockFromVariants,
 }) {
   const { t, i18n } = useTranslation("admin");
   const isId = String(i18n.language || "").toLowerCase().startsWith("id");
   const [bulkPrice, setBulkPrice] = useState("");
   const [bulkStock, setBulkStock] = useState("");
+
+  const canGenerateVariants = useMemo(() => {
+    if (selectedAttributes.length === 0) return false;
+    return selectedAttributes.every((attr) => {
+      const entry = selectedAttributeValues.find(
+        (item) => Number(item.attributeId) === Number(attr.id)
+      );
+      return Array.isArray(entry?.values) && entry.values.length > 0;
+    });
+  }, [selectedAttributes, selectedAttributeValues]);
+
+  const expectedCombinationCount = useMemo(() => {
+    if (!canGenerateVariants) return 0;
+    return selectedAttributes.reduce((acc, attr) => {
+      const entry = selectedAttributeValues.find(
+        (item) => Number(item.attributeId) === Number(attr.id)
+      );
+      return acc * (entry?.values?.length || 0);
+    }, 1);
+  }, [canGenerateVariants, selectedAttributes, selectedAttributeValues]);
+
+  const isVariantsOutOfSync = useMemo(() => {
+    if (!canGenerateVariants) return false;
+    if (variants.length === 0) return true;
+    return variants.length !== expectedCombinationCount;
+  }, [canGenerateVariants, expectedCombinationCount, variants.length]);
+
+  const totalActiveVariantStock = useMemo(
+    () =>
+      variants
+        .filter((v) => (v.status || "active") !== "inactive")
+        .reduce((sum, v) => sum + Math.max(0, Number(v.quantity || 0)), 0),
+    [variants]
+  );
 
   const handleApplyBulkPrice = () => {
     const val = Number(bulkPrice);
@@ -998,16 +1034,21 @@ function VariantsStep({
       .toUpperCase()
       .replace(/[^A-Z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 16);
+      .slice(0, 16) || "PRD";
+    const seen = new Set();
 
-    variants.forEach((v) => {
-      const combClean = String(v.combination || "")
+    variants.forEach((v, idx) => {
+      const combClean = String(v.combination || `V${idx + 1}`)
         .toUpperCase()
         .replace(/[^A-Z0-9]+/g, "-")
         .replace(/^-+|-+$/g, "")
         .slice(0, 24);
-      const generated = `${base}-${combClean}`;
-      onVariantFieldChange(v.id, "sku", generated);
+      let candidate = `${base}-${combClean}`;
+      if (seen.has(candidate)) {
+        candidate = `${candidate}-${idx + 1}`;
+      }
+      seen.add(candidate);
+      onVariantFieldChange(v.id, "sku", candidate);
     });
   };
 
@@ -1050,11 +1091,22 @@ function VariantsStep({
                       onChange={(event) => onPendingAttributeChange(event.target.value)}
                     >
                       <option value="">{t("productForm.Select an attribute...")}</option>
-                      {availableAttributes.map((attribute) => (
-                        <option key={attribute.id} value={String(attribute.id)}>
-                          {attribute.displayName || attribute.display_name || attribute.name}
-                        </option>
-                      ))}
+                      {availableAttributes.map((attribute) => {
+                        const label =
+                          attribute.displayName || attribute.display_name || attribute.name;
+                        const scopeSuffix =
+                          String(attribute.scope || "global").toLowerCase() === "store"
+                            ? isId
+                              ? " [Toko]"
+                              : " [Store]"
+                            : " [Global]";
+                        return (
+                          <option key={attribute.id} value={String(attribute.id)}>
+                            {label}
+                            {scopeSuffix}
+                          </option>
+                        );
+                      })}
                     </select>
                     <button
                       type="button"
@@ -1109,6 +1161,12 @@ function VariantsStep({
                     )
                   );
 
+                  const allFilteredSelected =
+                    filteredValues.length > 0 &&
+                    filteredValues.every((value) =>
+                      selectedValueKeys.has(String(value.id ?? value.value).toLowerCase())
+                    );
+
                   return (
                     <div key={attribute.id} className="apf26-panel">
                       <div className="apf26-section-title apf26-section-title--compact">
@@ -1119,9 +1177,16 @@ function VariantsStep({
                         <button
                           type="button"
                           className="apf26-link-button"
+                          disabled={filteredValues.length === 0}
                           onClick={() => onSelectAllAttributeValues(attribute, filteredValues)}
                         >
-                          {t("productForm.Select All")}
+                          {allFilteredSelected
+                            ? isId
+                              ? "Hapus Semua"
+                              : "Clear All"
+                            : isId
+                              ? "Pilih Semua"
+                              : t("productForm.Select All")}
                         </button>
                       </div>
                       <input
@@ -1160,6 +1225,32 @@ function VariantsStep({
               </div>
             </div>
 
+            {isVariantsOutOfSync ? (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  padding: "10px 14px",
+                  borderRadius: "10px",
+                  background: "rgba(254, 111, 5, 0.12)",
+                  border: "1px solid rgba(254, 111, 5, 0.35)",
+                  fontSize: "0.82rem",
+                }}
+              >
+                <span>
+                  {variants.length === 0
+                    ? isId
+                      ? `${expectedCombinationCount} kombinasi varian siap dibuat. Klik "Generate Kombinasi Varian" di bawah.`
+                      : `${expectedCombinationCount} variant combination(s) ready. Click "Generate Variants" below.`
+                    : isId
+                      ? `Pilihan nilai atribut berubah (target ${expectedCombinationCount} kombinasi, saat ini ${variants.length}). Klik "Generate Kombinasi Varian" untuk memperbarui tabel.`
+                      : `Attribute selections changed (expected ${expectedCombinationCount}, currently ${variants.length}). Click "Generate Variants" to refresh the table.`}
+                </span>
+              </div>
+            ) : null}
+
             <div className="apf26-variant-actions">
               <button
                 type="button"
@@ -1169,8 +1260,21 @@ function VariantsStep({
               >
                 {isId ? "Hapus Semua Varian" : t("productForm.Clear Variants")}
               </button>
-              <button type="button" className="apf26-button apf26-button--primary" onClick={onGenerateVariants}>
+              <button
+                type="button"
+                className="apf26-button apf26-button--primary"
+                disabled={!canGenerateVariants}
+                title={
+                  !canGenerateVariants
+                    ? isId
+                      ? "Pilih minimal 1 atribut dan 1 nilai pada setiap atribut terlebih dahulu"
+                      : "Select at least 1 attribute and 1 value per attribute first"
+                    : undefined
+                }
+                onClick={onGenerateVariants}
+              >
                 {isId ? "Generate Kombinasi Varian" : t("productForm.Generate Variants")}
+                {canGenerateVariants ? ` (${expectedCombinationCount})` : ""}
               </button>
             </div>
 
@@ -1225,6 +1329,23 @@ function VariantsStep({
                   <Sparkles size={14} style={{ marginRight: 6 }} />
                   {isId ? "Generate SKU Otomatis" : "Auto Generate SKU"}
                 </button>
+
+                {typeof onSyncStockFromVariants === "function" ? (
+                  <button
+                    type="button"
+                    className="apf26-button apf26-bulk-btn"
+                    onClick={onSyncStockFromVariants}
+                    title={
+                      isId
+                        ? "Samakan Stok Induk produk dengan jumlah total stok seluruh varian aktif"
+                        : "Sync parent product stock with total active variant stock"
+                    }
+                  >
+                    {isId
+                      ? `Sinkron Stok Induk (${totalActiveVariantStock})`
+                      : `Sync Parent Stock (${totalActiveVariantStock})`}
+                  </button>
+                ) : null}
               </div>
             )}
 
@@ -1253,7 +1374,15 @@ function VariantsStep({
                       </td>
                     </tr>
                   ) : (
-                    variants.map((variant) => (
+                    variants.map((variant) => {
+                      const hasSaleError =
+                        variant.salePrice !== "" &&
+                        variant.salePrice != null &&
+                        variant.price !== "" &&
+                        variant.price != null &&
+                        Number(variant.salePrice) >= Number(variant.price);
+
+                      return (
                       <tr key={variant.id} className={variant.status === "inactive" ? "apf26-row-inactive" : ""}>
                         <td>
                           <div className="apf26-variant-image-cell">
@@ -1264,19 +1393,37 @@ function VariantsStep({
                                 "IMG"
                               )}
                             </span>
-                            <label className="apf26-file-button">
-                              {variantImageUploadingId === variant.id
-                                ? t("productForm.Uploading...")
-                                : t("productForm.Change")}
-                              <input
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp"
-                                onChange={(event) => {
-                                  onVariantImageUpload(variant.id, event.target.files?.[0] || null);
-                                  event.target.value = "";
-                                }}
-                              />
-                            </label>
+                            <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                              <label className="apf26-file-button">
+                                {variantImageUploadingId === variant.id
+                                  ? t("productForm.Uploading...")
+                                  : t("productForm.Change")}
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  onChange={(event) => {
+                                    onVariantImageUpload(variant.id, event.target.files?.[0] || null);
+                                    event.target.value = "";
+                                  }}
+                                />
+                              </label>
+                              {variant.image ? (
+                                <button
+                                  type="button"
+                                  className="apf26-icon-button"
+                                  style={{ width: 22, height: 22 }}
+                                  title={isId ? "Hapus foto varian" : "Remove variant image"}
+                                  aria-label={isId ? "Hapus foto varian" : "Remove variant image"}
+                                  onClick={() =>
+                                    typeof onRemoveVariantImage === "function"
+                                      ? onRemoveVariantImage(variant.id)
+                                      : onVariantFieldChange(variant.id, "image", null)
+                                  }
+                                >
+                                  <X size={12} />
+                                </button>
+                              ) : null}
+                            </div>
                           </div>
                         </td>
                         <td>
@@ -1318,6 +1465,18 @@ function VariantsStep({
                             type="number"
                             min="0"
                             step="0.01"
+                            style={
+                              hasSaleError
+                                ? { borderColor: "#ef4444", boxShadow: "0 0 0 1px rgba(239,68,68,0.4)" }
+                                : undefined
+                            }
+                            title={
+                              hasSaleError
+                                ? isId
+                                  ? "Harga promo harus lebih rendah dari harga normal"
+                                  : "Sale price must be lower than regular price"
+                                : undefined
+                            }
                             value={variant.salePrice ?? ""}
                             onChange={(event) =>
                               onVariantFieldChange(variant.id, "salePrice", event.target.value)
@@ -1366,7 +1525,8 @@ function VariantsStep({
                           </button>
                         </td>
                       </tr>
-                    ))
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -1958,6 +2118,8 @@ export default function AdminProductForm2026View({
   onVariantFieldChange,
   onRemoveVariant,
   onVariantImageUpload,
+  onRemoveVariantImage,
+  onSyncStockFromVariants,
   onToggleCategory,
   onTagInputChange,
   onTagKeyDown,
@@ -2109,6 +2271,8 @@ export default function AdminProductForm2026View({
                 onVariantFieldChange={onVariantFieldChange}
                 onRemoveVariant={onRemoveVariant}
                 onVariantImageUpload={onVariantImageUpload}
+                onRemoveVariantImage={onRemoveVariantImage}
+                onSyncStockFromVariants={onSyncStockFromVariants}
               />
             ) : null}
             {activeStep === 5 ? (

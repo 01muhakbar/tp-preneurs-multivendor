@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import { ChevronRight, X } from "lucide-react";
@@ -21,7 +21,11 @@ const invalidateAttributeSurfaces = (queryClient) => {
 };
 
 export default function AdminAttributeCreatePage() {
-  const { t } = useTranslation("admin");
+  const { t, i18n } = useTranslation("admin");
+  const isId =
+    String(i18n.language || "").toLowerCase().startsWith("id") ||
+    (typeof window !== "undefined" &&
+      String(window.localStorage.getItem("adminLanguage") || "").toLowerCase().includes("id"));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [submitError, setSubmitError] = useState("");
@@ -30,11 +34,20 @@ export default function AdminAttributeCreatePage() {
     mutationFn: createAdminAttribute,
     onSuccess: () => {
       invalidateAttributeSurfaces(queryClient);
-      toast.success(t("attributes.Attribute created successfully.", "Attribute created successfully."));
+      toast.success(
+        isId
+          ? "Atribut baru berhasil dibuat."
+          : t("attributes.Attribute created successfully.", "Attribute created successfully.")
+      );
       navigate("/admin/catalog/attributes", { replace: true });
     },
     onError: (error) => {
-      setSubmitError(error?.response?.data?.message || t("attributes.Failed to save attribute.", "Failed to save attribute."));
+      setSubmitError(
+        error?.response?.data?.message ||
+          (isId
+            ? "Gagal menyimpan atribut."
+            : t("attributes.Failed to save attribute.", "Failed to save attribute."))
+      );
     },
   });
 
@@ -52,13 +65,15 @@ export default function AdminAttributeCreatePage() {
     <div className="apf26-shell aaf26-shell">
       <header className="apf26-header aaf26-header">
         <div className="min-w-0">
-          <h1>{t("attributes.New Attribute", "New Attribute")}</h1>
+          <h1>{isId ? "Tambah Atribut Baru" : t("attributes.New Attribute", "New Attribute")}</h1>
           <nav className="aaf26-breadcrumb" aria-label="Breadcrumb">
-            <span>{t("attributes.Catalog", "Catalog")}</span>
+            <span>{isId ? "Katalog" : t("attributes.Catalog", "Catalog")}</span>
             <ChevronRight size={14} />
-            <span>{t("attributes.Attributes", "Attributes")}</span>
+            <Link to="/admin/catalog/attributes" className="hover:underline">
+              {isId ? "Atribut" : t("attributes.Attributes", "Attributes")}
+            </Link>
             <ChevronRight size={14} />
-            <span>{t("attributes.New Attribute", "New Attribute")}</span>
+            <span>{isId ? "Atribut Baru" : t("attributes.New Attribute", "New Attribute")}</span>
           </nav>
         </div>
 
@@ -67,7 +82,7 @@ export default function AdminAttributeCreatePage() {
             type="button"
             className="apf26-close"
             onClick={handleCancel}
-            aria-label={t("attributes.Close", "Close")}
+            aria-label={isId ? "Tutup" : t("attributes.Close", "Close")}
             disabled={createMutation.isPending}
           >
             <X size={20} />
@@ -78,7 +93,6 @@ export default function AdminAttributeCreatePage() {
       <main className="apf26-content aaf26-content">
         <div className="aaf26-layout">
           <AttributeFormPanel
-            layoutMode="page"
             mode="create"
             attribute={null}
             onSubmit={handleSubmit}

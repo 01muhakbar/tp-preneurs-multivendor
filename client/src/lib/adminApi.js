@@ -1021,6 +1021,8 @@ export const exportAdminCoupons = async (params = {}) => {
     Object.entries({
       q: params?.q || undefined,
       scopeType: params?.scopeType || undefined,
+      discountType: params?.discountType || undefined,
+      status: params?.status || undefined,
     }).filter(([, value]) => value !== undefined && value !== null && value !== "")
   ).toString();
   const endpoint = query ? `/api/admin/coupons/export?${query}` : "/api/admin/coupons/export";

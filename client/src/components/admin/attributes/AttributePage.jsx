@@ -2,9 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Boxes, CheckCircle2, ChevronDown, Database, Layers3, Moon, Plus, Sun, Trash2 } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { useAdminAuth } from "../../../auth/authDomainHooks.js";
-import { UiErrorState, UiSkeleton } from "../../primitives/state/index.js";
 import {
   bulkAdminAttributes,
   createAdminAttribute,
@@ -14,8 +13,10 @@ import {
   importAdminAttributes,
   updateAdminAttribute,
 } from "../../../lib/adminApi.js";
-import AttributeModal from "./AttributeModal.jsx";
+import { AttributeFormPanel } from "./AttributeModal.jsx";
 import AdminAttributes2026View from "./AdminAttributes2026View.jsx";
+import "../../../pages/admin/productForm2026/admin-product-form-2026.css";
+import "../../../pages/admin/attributeForm2026/admin-attribute-form-2026.css";
 
 const defaultFilters = {
   q: "",
@@ -25,6 +26,7 @@ const defaultFilters = {
   status: "",
   createdByRole: "",
   storeId: "",
+  sort: "date_added",
   page: 1,
   limit: 20,
 };
@@ -130,7 +132,11 @@ const validateImportFile = async (file) => {
 };
 
 export default function AttributePage() {
-  const { t } = useTranslation("admin");
+  const { t, i18n } = useTranslation("admin");
+  const isId =
+    String(i18n.language || "").toLowerCase().startsWith("id") ||
+    (typeof window !== "undefined" &&
+      String(window.localStorage.getItem("adminLanguage") || "").toLowerCase().includes("id"));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const bulkMenuRef = useRef(null);
@@ -140,22 +146,18 @@ export default function AttributePage() {
       String(role || "").trim().toLowerCase()
     );
 
-  const [draftFilters, setDraftFilters] = useState(defaultFilters);
   const [appliedFilters, setAppliedFilters] = useState(defaultFilters);
   const [selectedIds, setSelectedIds] = useState([]);
-  const [columnVisibility, setColumnVisibility] = useState(DEFAULT_COLUMN_VISIBILITY);
   const [notice, setNotice] = useState(null);
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
-  const [modalState, setModalState] = useState({
-    open: false,
-    mode: "create",
-    attribute: null,
-  });
+  const [editingAttribute, setEditingAttribute] = useState(null);
   const [modalSubmitError, setModalSubmitError] = useState("");
-  const [pendingImportFile, setPendingImportFile] = useState(null);
-  const [pendingImportCount, setPendingImportCount] = useState(0);
-  const [exportingFormat, setExportingFormat] = useState("");
-  const [visualMode, setVisualMode] = useState("light");
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const queryParams = useMemo(
     () => ({
@@ -167,6 +169,7 @@ export default function AttributePage() {
       status: toText(appliedFilters.status) || undefined,
       createdByRole: toText(appliedFilters.createdByRole) || undefined,
       storeId: toText(appliedFilters.storeId) || undefined,
+      sort: toText(appliedFilters.sort) || undefined,
       published:
         appliedFilters.published === ""
           ? undefined
@@ -189,21 +192,29 @@ export default function AttributePage() {
     limit: queryParams.limit,
     total: 0,
     totalPages: 1,
+    summary: null,
   };
-  const warning = attributesQuery.data?.warning || "";
   const canManageAttribute = (attribute) =>
     String(attribute?.scope || "global") !== "store" || isSuperAdmin;
-  const pageStats = useMemo(() => {
+  const globalStats = useMemo(() => {
+    if (meta.summary) {
+      return {
+        total: Number(meta.summary.total || 0),
+        published: Number(meta.summary.published || 0),
+        global: Number(meta.summary.global || 0),
+        store: Number(meta.summary.store || 0),
+      };
+    }
     const published = attributes.filter((attribute) => Boolean(attribute.published)).length;
     const global = attributes.filter((attribute) => String(attribute.scope || "global") !== "store").length;
     const store = attributes.length - global;
-    const withValues = attributes.filter(
-      (attribute) =>
-        Number(attribute.valueCount || 0) > 0 ||
-        (Array.isArray(attribute.values) && attribute.values.length > 0)
-    ).length;
-    return { published, global, store, withValues };
-  }, [attributes]);
+    return {
+      total: meta.total || attributes.length,
+      published,
+      global,
+      store,
+    };
+  }, [attributes, meta.summary, meta.total]);
 
   useEffect(() => {
     setSelectedIds((prev) =>
@@ -233,11 +244,11 @@ export default function AttributePage() {
 
   const openEditModal = (attribute) => {
     setModalSubmitError("");
-    setModalState({ open: true, mode: "edit", attribute });
+    setEditingAttribute(attribute);
   };
 
   const closeModal = () => {
-    setModalState((prev) => ({ ...prev, open: false }));
+    setEditingAttribute(null);
     setModalSubmitError("");
   };
 
@@ -252,13 +263,20 @@ export default function AttributePage() {
         type: "success",
         message:
           variables.mode === "edit"
-            ? "Attribute updated successfully."
-            : "Attribute created successfully.",
+            ? isId
+              ? "Atribut berhasil diperbarui."
+              : "Attribute updated successfully."
+            : isId
+              ? "Atribut baru berhasil dibuat."
+              : "Attribute created successfully.",
       });
       invalidateAdminAttributeSurfaces(queryClient);
     },
     onError: (error) => {
-      setModalSubmitError(error?.response?.data?.message || "Failed to save attribute.");
+      setModalSubmitError(
+        error?.response?.data?.message ||
+          (isId ? "Gagal menyimpan atribut." : "Failed to save attribute.")
+      );
     },
   });
 
@@ -268,15 +286,21 @@ export default function AttributePage() {
       setNotice({
         type: "success",
         message: result?.archived
-          ? "Store attribute archived successfully."
-          : "Attribute deleted successfully.",
+          ? isId
+            ? "Atribut toko berhasil diarsipkan."
+            : "Store attribute archived successfully."
+          : isId
+            ? "Atribut berhasil dihapus."
+            : "Attribute deleted successfully.",
       });
       invalidateAdminAttributeSurfaces(queryClient);
     },
     onError: (error) => {
       setNotice({
         type: "error",
-        message: error?.response?.data?.message || "Failed to delete attribute.",
+        message:
+          error?.response?.data?.message ||
+          (isId ? "Gagal menghapus atribut." : "Failed to delete attribute."),
       });
     },
   });
@@ -289,17 +313,25 @@ export default function AttributePage() {
         type: "success",
         message:
           variables.action === "delete"
-            ? "Selected attributes deleted successfully."
+            ? isId
+              ? "Atribut terpilih berhasil dihapus."
+              : "Selected attributes deleted successfully."
             : variables.action === "publish"
-              ? "Selected attributes published successfully."
-              : "Selected attributes unpublished successfully.",
+              ? isId
+                ? "Atribut terpilih berhasil dipublikasikan."
+                : "Selected attributes published successfully."
+              : isId
+                ? "Atribut terpilih diubah menjadi draf."
+                : "Selected attributes unpublished successfully.",
       });
       invalidateAdminAttributeSurfaces(queryClient);
     },
     onError: (error) => {
       setNotice({
         type: "error",
-        message: error?.response?.data?.message || "Failed to run bulk action.",
+        message:
+          error?.response?.data?.message ||
+          (isId ? "Gagal menjalankan aksi massal." : "Failed to run bulk action."),
       });
     },
   });
@@ -329,7 +361,9 @@ export default function AttributePage() {
       }
       setNotice({
         type: "error",
-        message: error?.response?.data?.message || "Failed to update published state.",
+        message:
+          error?.response?.data?.message ||
+          (isId ? "Gagal mengubah status publikasi." : "Failed to update published state."),
       });
     },
     onSettled: () => {
@@ -340,41 +374,25 @@ export default function AttributePage() {
   const importMutation = useMutation({
     mutationFn: (file) => importAdminAttributes(file),
     onSuccess: (result) => {
-      setPendingImportFile(null);
-      setPendingImportCount(0);
       setNotice({
         type: "success",
-        message: `Import completed. ${result?.data?.created || 0} created, ${
-          result?.data?.updated || 0
-        } updated.`,
+        message: isId
+          ? `Impor selesai. ${result?.data?.created || 0} dibuat, ${result?.data?.updated || 0} diperbarui.`
+          : `Import completed. ${result?.data?.created || 0} created, ${result?.data?.updated || 0} updated.`,
       });
       invalidateAdminAttributeSurfaces(queryClient);
     },
     onError: (error) => {
       setNotice({
         type: "error",
-        message: error?.response?.data?.message || "Failed to import attributes.",
+        message:
+          error?.response?.data?.message ||
+          (isId ? "Gagal mengimpor atribut. Pastikan format JSON atau CSV valid." : "Failed to import attributes."),
       });
     },
   });
 
-  const handleApplyFilters = () => {
-    setAppliedFilters((prev) => ({
-      ...prev,
-      q: draftFilters.q,
-      type: draftFilters.type,
-      published: draftFilters.published,
-      scope: draftFilters.scope,
-      status: draftFilters.status,
-      createdByRole: draftFilters.createdByRole,
-      storeId: draftFilters.storeId,
-      page: 1,
-    }));
-    setSelectedIds([]);
-  };
-
   const handleResetFilters = () => {
-    setDraftFilters(defaultFilters);
     setAppliedFilters(defaultFilters);
     setSelectedIds([]);
   };
@@ -408,8 +426,8 @@ export default function AttributePage() {
 
   const handleModalSubmit = (payload) => {
     saveMutation.mutate({
-      mode: modalState.mode,
-      attributeId: modalState.attribute?.id ?? null,
+      mode: editingAttribute ? "edit" : "create",
+      attributeId: editingAttribute?.id ?? null,
       payload,
     });
   };
@@ -435,75 +453,105 @@ export default function AttributePage() {
     bulkMutation.mutate({ action, ids: selectedIds });
   };
 
-  const handleImportFileSelect = async (file) => {
-    if (!file) {
-      setPendingImportFile(null);
-      setPendingImportCount(0);
-      return;
-    }
-
-    try {
-      const validation = await validateImportFile(file);
-      setPendingImportFile(file);
-      setPendingImportCount(validation.count);
-      setNotice({
-        type: "success",
-        message: `${file.name} is ready to import.`,
-      });
-    } catch (error) {
-      setPendingImportFile(null);
-      setPendingImportCount(0);
-      setNotice({
-        type: "error",
-        message: error instanceof Error ? error.message : t("attributes.Invalid import file.", "Invalid import file."),
-      });
-    }
-  };
-
-  const handleImportNow = () => {
-    if (!pendingImportFile || importMutation.isPending) return;
-    importMutation.mutate(pendingImportFile);
-  };
-
   const handleExport = async (format) => {
     try {
-      setExportingFormat(format);
       const response = await exportAdminAttributes(format, queryParams);
       await downloadResponse(response, `attributes-export.${format}`);
       setNotice({
         type: "success",
-        message: `Attribute ${String(format).toUpperCase()} export downloaded.`,
+        message: isId
+          ? `Ekspor atribut (${String(format).toUpperCase()}) berhasil diunduh.`
+          : `Attribute ${String(format).toUpperCase()} export downloaded.`,
       });
     } catch (error) {
       setNotice({
         type: "error",
-        message: error instanceof Error ? error.message : t("attributes.Failed to export attributes.", "Failed to export attributes."),
+        message:
+          error instanceof Error
+            ? error.message
+            : t("attributes.Failed to export attributes.", "Failed to export attributes."),
       });
-    } finally {
-      setExportingFormat("");
     }
   };
+
+  if (editingAttribute) {
+    return (
+      <div className="apf26-shell aaf26-shell">
+        <header className="apf26-header aaf26-header">
+          <div className="min-w-0">
+            <h1>{isId ? "Perbarui Atribut" : t("attributes.Edit Attribute", "Edit Attribute")}</h1>
+            <nav className="aaf26-breadcrumb" aria-label="Breadcrumb">
+              <span>{isId ? "Katalog" : t("attributes.Catalog", "Catalog")}</span>
+              <ChevronRight size={14} />
+              <button
+                type="button"
+                onClick={closeModal}
+                className="hover:underline"
+                style={{ background: "none", border: "none", padding: 0, color: "inherit", cursor: "pointer" }}
+              >
+                {isId ? "Atribut" : t("attributes.Attributes", "Attributes")}
+              </button>
+              <ChevronRight size={14} />
+              <span>{editingAttribute.name}</span>
+            </nav>
+          </div>
+
+          <div className="aaf26-header-actions">
+            <button
+              type="button"
+              className="apf26-close"
+              onClick={closeModal}
+              aria-label={isId ? "Tutup" : t("attributes.Close", "Close")}
+              disabled={saveMutation.isPending}
+            >
+              <X size={20} />
+            </button>
+          </div>
+        </header>
+
+        <main className="apf26-content aaf26-content">
+          <div className="aaf26-layout">
+            <AttributeFormPanel
+              mode="edit"
+              attribute={editingAttribute}
+              onSubmit={handleModalSubmit}
+              onCancel={closeModal}
+              isSubmitting={saveMutation.isPending}
+              submitError={modalSubmitError}
+              formId="attribute-edit-form"
+              resetSignal={editingAttribute.id}
+              bodyClassName="aaf26-form-body"
+              footerClassName="aaf26-footer"
+            />
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <>
       {notice ? (
         <div
-          className={`mb-4 rounded-2xl border px-4 py-3 text-sm ${
+          className={`mb-4 flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm ${
             noticeStyles[notice.type] || noticeStyles.success
           }`}
         >
-          {notice.message}
+          <span>{notice.message}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label={isId ? "Tutup notifikasi" : "Dismiss notice"}
+            className="opacity-70 hover:opacity-100"
+          >
+            <X size={15} />
+          </button>
         </div>
       ) : null}
 
       <AdminAttributes2026View
         attributes={attributes}
-        stats={{
-          total: meta.total || attributes.length,
-          published: pageStats.published,
-          global: pageStats.global,
-          store: pageStats.store,
-        }}
+        stats={globalStats}
         meta={meta}
         filters={appliedFilters}
         selectedIds={selectedIds}
@@ -545,16 +593,6 @@ export default function AttributePage() {
             page: Math.max(1, Number(page) || 1),
           }))
         }
-      />
-
-      <AttributeModal
-        open={modalState.open}
-        mode={modalState.mode}
-        attribute={modalState.attribute}
-        onClose={closeModal}
-        onSubmit={handleModalSubmit}
-        isSubmitting={saveMutation.isPending}
-        submitError={modalSubmitError}
       />
     </>
   );

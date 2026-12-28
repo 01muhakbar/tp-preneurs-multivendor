@@ -7,7 +7,11 @@ import { requireAdmin } from "../middleware/requireRole.js";
 import { Coupon, Store } from "../models/index.js";
 import { parseCouponInteger } from "../services/coupon.service.js";
 import {
+  aggregateCouponUsageForCoupons,
+  type CouponUsageStats,
   normalizeCouponAssetUrl,
+  normalizeImportedCouponRow,
+  parseCouponImportFile,
   serializeAdminCouponGovernance,
 } from "../services/sharedContracts/couponGovernance.js";
 
@@ -106,9 +110,11 @@ const importRowSchema = z.object({
     .transform((value) => parseNullableId(value)),
 });
 
-const serializeAdminCoupon = (coupon: any) => {
+const serializeAdminCoupon = (coupon: any, usage?: CouponUsageStats | null) => {
   const plain = coupon?.get ? coupon.get({ plain: true }) : coupon;
   const governance = serializeAdminCouponGovernance(plain);
+  const usedCount = Math.max(0, Number(usage?.usedCount || 0));
+  const totalDiscountGiven = Math.max(0, Number(usage?.totalDiscountGiven || 0));
   return {
     id: plain?.id,
     code: String(plain?.code || "").trim().toUpperCase(),
@@ -126,6 +132,9 @@ const serializeAdminCoupon = (coupon: any) => {
     scopeType: governance.scopeType,
     storeId: governance.storeId,
     store: governance.store,
+    usedCount,
+    usageCount: usedCount,
+    totalDiscountGiven,
     startsAt: plain?.startsAt ?? null,
     expiresAt: plain?.expiresAt ?? null,
     createdAt: plain?.createdAt ?? null,
@@ -134,24 +143,68 @@ const serializeAdminCoupon = (coupon: any) => {
   };
 };
 
+const validateDiscountBounds = (discountType: "percent" | "fixed", amount: number) => {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    const error: any = new Error("Amount must be greater than 0.");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (discountType === "percent" && amount > 100) {
+    const error: any = new Error("Percent discount must be between 1 and 100.");
+    error.statusCode = 400;
+    throw error;
+  }
+};
+
 const buildCouponListWhere = (req: any) => {
   const q = String(req.query.q || "").trim();
   const scopeType = String(req.query.scopeType || "").trim().toUpperCase();
-  const where: any = {};
+  const discountType = String(req.query.discountType || "").trim().toLowerCase();
+  const status = String(req.query.status || "").trim().toLowerCase();
+  const andConditions: any[] = [];
 
   if (q) {
-    where[Op.or] = [
-      { code: { [Op.like]: `%${q.toUpperCase()}%` } },
-      sequelizeWhere(fn("LOWER", col("campaign_name")), {
-        [Op.like]: `%${q.toLowerCase()}%`,
-      }),
-    ];
+    andConditions.push({
+      [Op.or]: [
+        { code: { [Op.like]: `%${q.toUpperCase()}%` } },
+        sequelizeWhere(fn("LOWER", col("campaign_name")), {
+          [Op.like]: `%${q.toLowerCase()}%`,
+        }),
+      ],
+    });
   }
   if (scopeType === "PLATFORM" || scopeType === "STORE") {
-    where.scopeType = scopeType;
+    andConditions.push({ scopeType });
+  }
+  if (discountType === "percent" || discountType === "fixed") {
+    andConditions.push({ discountType });
   }
 
-  return { q, scopeType, where };
+  const now = new Date();
+  if (status === "inactive" || status === "unpublished") {
+    andConditions.push({ active: false });
+  } else if (status === "published") {
+    andConditions.push({ active: true });
+  } else if (status === "scheduled") {
+    andConditions.push({ active: true, startsAt: { [Op.gt]: now } });
+  } else if (status === "expired") {
+    andConditions.push({
+      active: true,
+      expiresAt: { [Op.lt]: now },
+      [Op.or]: [{ startsAt: null }, { startsAt: { [Op.lte]: now } }],
+    });
+  } else if (status === "active") {
+    andConditions.push({
+      active: true,
+      [Op.and]: [
+        { [Op.or]: [{ startsAt: null }, { startsAt: { [Op.lte]: now } }] },
+        { [Op.or]: [{ expiresAt: null }, { expiresAt: { [Op.gte]: now } }] },
+      ],
+    });
+  }
+
+  const where = andConditions.length > 0 ? { [Op.and]: andConditions } : {};
+  return { q, scopeType, discountType, status, where };
 };
 
 const resolveCouponScopePatch = async (
@@ -219,7 +272,7 @@ router.get("/meta", async (_req, res, next) => {
   }
 });
 
-// GET /api/admin/coupons?q=&page=&limit=
+// GET /api/admin/coupons?q=&scopeType=&discountType=&status=&page=&limit=
 router.get("/", async (req, res, next) => {
   try {
     const { where } = buildCouponListWhere(req);
@@ -230,26 +283,49 @@ router.get("/", async (req, res, next) => {
     );
 
     const offset = (page - 1) * limit;
-    const { rows, count } = await Coupon.findAndCountAll({
-      where,
-      include: [
-        {
-          model: Store,
-          as: "store",
-          attributes: ["id", "name", "slug", "status"],
-          required: false,
-        },
-      ],
-      order: [["createdAt", "DESC"]],
-      limit,
-      offset,
-    });
+    const [{ rows, count }, totalAll, publishedAll, platformAll, storeAll] = await Promise.all([
+      Coupon.findAndCountAll({
+        where,
+        include: [
+          {
+            model: Store,
+            as: "store",
+            attributes: ["id", "name", "slug", "status"],
+            required: false,
+          },
+        ],
+        order: [["createdAt", "DESC"]],
+        limit,
+        offset,
+      }),
+      Coupon.count(),
+      Coupon.count({ where: { active: true } as any }),
+      Coupon.count({
+        where: {
+          [Op.or]: [{ scopeType: "PLATFORM" }, { scopeType: null, storeId: null }],
+        } as any,
+      }),
+      Coupon.count({ where: { scopeType: "STORE" } as any }),
+    ]);
+
+    const usageMap = await aggregateCouponUsageForCoupons(rows as any[]);
 
     res.json({
       success: true,
       data: {
-        items: rows.map((row) => serializeAdminCoupon(row)),
-        meta: { page, limit, total: count, totalPages: Math.max(1, Math.ceil(count / limit)) },
+        items: rows.map((row) => serializeAdminCoupon(row, usageMap.get(Number(row.id)) || null)),
+        meta: {
+          page,
+          limit,
+          total: count,
+          totalPages: Math.max(1, Math.ceil(count / limit)),
+          summary: {
+            total: Number(totalAll || 0),
+            published: Number(publishedAll || 0),
+            platform: Number(platformAll || 0),
+            store: Number(storeAll || 0),
+          },
+        },
       },
     });
   } catch (err) {
@@ -270,7 +346,7 @@ router.get("/", async (req, res, next) => {
 // GET /api/admin/coupons/export
 router.get("/export", async (req, res, next) => {
   try {
-    const { q, scopeType, where } = buildCouponListWhere(req);
+    const { q, scopeType, discountType, status, where } = buildCouponListWhere(req);
     const rows = await Coupon.findAll({
       where,
       include: [
@@ -284,6 +360,8 @@ router.get("/export", async (req, res, next) => {
       order: [["createdAt", "DESC"]],
     });
 
+    const usageMap = await aggregateCouponUsageForCoupons(rows as any[]);
+
     const payload = {
       format: "admin-coupons.v1",
       exportedAt: new Date().toISOString(),
@@ -291,8 +369,10 @@ router.get("/export", async (req, res, next) => {
       filters: {
         q: q || null,
         scopeType: scopeType || null,
+        discountType: discountType || null,
+        status: status || null,
       },
-      items: rows.map((row) => serializeAdminCoupon(row)),
+      items: rows.map((row) => serializeAdminCoupon(row, usageMap.get(Number(row.id)) || null)),
     };
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -330,7 +410,11 @@ router.get("/:id", async (req, res, next) => {
       return res.status(404).json({ success: false, message: "Not found" });
     }
 
-    return res.json({ success: true, data: serializeAdminCoupon(coupon) });
+    const usageMap = await aggregateCouponUsageForCoupons([coupon as any]);
+    return res.json({
+      success: true,
+      data: serializeAdminCoupon(coupon, usageMap.get(Number(coupon.id)) || null),
+    });
   } catch (err) {
     next(err);
   }
@@ -340,6 +424,7 @@ router.get("/:id", async (req, res, next) => {
 router.post("/", async (req, res, next) => {
   try {
     const body = createSchema.parse(req.body);
+    validateDiscountBounds(body.discountType, body.amount);
     const code = body.code.trim().toUpperCase();
     const campaignName = String(body.campaignName || "").trim() || code;
     const startsAt = parseDateTime(body.startsAt ?? null);
@@ -397,23 +482,14 @@ router.post("/import", upload.single("file"), async (req, res, next) => {
       return res.status(400).json({ success: false, message: "No file uploaded." });
     }
 
-    let parsedPayload: any;
+    let items: Record<string, any>[];
     try {
-      parsedPayload = JSON.parse(buf.toString("utf8"));
-    } catch {
-      return res.status(400).json({ success: false, message: "Invalid JSON file." });
-    }
-
-    const items = Array.isArray(parsedPayload)
-      ? parsedPayload
-      : Array.isArray(parsedPayload?.items)
-        ? parsedPayload.items
-        : null;
-
-    if (!items) {
-      return res.status(400).json({
+      const parsed = parseCouponImportFile(buf, req.file?.originalname);
+      items = parsed.items;
+    } catch (parseErr: any) {
+      return res.status(parseErr?.statusCode || 400).json({
         success: false,
-        message: "Import file must be a JSON array or an object with an `items` array.",
+        message: parseErr?.message || "Invalid JSON or CSV file.",
       });
     }
 
@@ -425,7 +501,8 @@ router.post("/import", upload.single("file"), async (req, res, next) => {
     for (let index = 0; index < items.length; index += 1) {
       const rawRow = items[index];
       try {
-        const row = importRowSchema.parse(rawRow || {});
+        const normalizedRow = normalizeImportedCouponRow(rawRow || {});
+        const row = importRowSchema.parse(normalizedRow);
         const code = row.code.trim().toUpperCase();
         const campaignName = String(row.campaignName || "").trim() || code;
         if (!code) {
@@ -443,6 +520,14 @@ router.post("/import", upload.single("file"), async (req, res, next) => {
             },
           ],
         });
+
+        const effectiveDiscountType =
+          row.discountType || (existing?.get("discountType") as "percent" | "fixed") || "percent";
+        const effectiveAmount =
+          row.amount !== undefined ? row.amount : parseCouponInteger(existing?.get("amount") || 0);
+        if (existing || row.amount !== undefined) {
+          validateDiscountBounds(effectiveDiscountType, effectiveAmount);
+        }
 
         const startsAt =
           row.startsAt !== undefined
@@ -548,6 +633,15 @@ router.patch("/:id", async (req, res, next) => {
       ],
     });
     if (!coupon) return res.status(404).json({ success: false, message: "Not found" });
+
+    const effectiveDiscountType = (body.discountType ?? coupon.get("discountType") ?? "percent") as
+      | "percent"
+      | "fixed";
+    const effectiveAmount =
+      body.amount !== undefined ? body.amount : parseCouponInteger(coupon.get("amount") || 0);
+    if (body.discountType !== undefined || body.amount !== undefined) {
+      validateDiscountBounds(effectiveDiscountType, effectiveAmount);
+    }
 
     const startsAt =
       body.startsAt !== undefined

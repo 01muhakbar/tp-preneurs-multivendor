@@ -34,6 +34,7 @@ import {
 } from "../services/seller/resolveSellerAccess.js";
 import { getRequestTraceId } from "../services/operationalAudit.service.js";
 import { buildPaymentCollectionDto } from "../services/payments/paymentCollectionDto.service.js";
+import { formatCompactOrderNumber } from "../services/notification.service.js";
 
 const router = Router();
 
@@ -47,6 +48,9 @@ const ALLOWED_PAYMENT_FILTERS = new Set([
   "PAID",
   "REJECTED",
   "UNPAID",
+  "EXPIRED",
+  "CANCELLED",
+  "FAILED",
   "ALL",
 ]);
 const SELLER_PAYMENT_REVIEW_VIEW_REQUIRED_PERMISSIONS = [
@@ -442,6 +446,25 @@ const sellerListInclude = [
   },
 ];
 
+const isFixtureEmail = (email: string) => /@local\.dev$/i.test(email.trim());
+
+const resolvePaymentMethodDisplay = (order: any, payment: any, collection: any) => {
+  const attempts = Array.isArray(order?.paymentAttempts) ? order.paymentAttempts : [];
+  const latestAttempt = getLatestTimelineRecord(attempts);
+  const attemptProvider = String(getAttr(latestAttempt, "provider") || "").trim().toUpperCase();
+  const rail = String(collection?.collectionRail || "").trim().toUpperCase();
+  const channel = String(getAttr(payment, "paymentChannel") || "").trim().toUpperCase();
+  const type = String(getAttr(payment, "paymentType") || "").trim().toUpperCase();
+
+  const source = attemptProvider || rail || channel || type;
+  if (source.includes("IPAYMU")) return "iPaymu";
+  if (source.includes("DUITKU")) return "Duitku";
+  if (source.includes("DIRECT")) return "Direct Pay";
+  if (source.includes("QRIS")) return "QRIS";
+  if (source.includes("BANK")) return "Bank Transfer";
+  return source ? source.replaceAll("_", " ") : "Payment Gateway";
+};
+
 const serializeSellerSuborder = (suborder: any) => {
   const payments = Array.isArray(suborder?.payments) ? suborder.payments : [];
   const payment = getLatestTimelineRecord(payments);
@@ -452,26 +475,42 @@ const serializeSellerSuborder = (suborder: any) => {
   const paymentStatus = String(getAttr(suborder, "paymentStatus") || "UNPAID");
   const fulfillmentStatus = String(getAttr(suborder, "fulfillmentStatus") || "UNFULFILLED");
   const buyer = suborder?.order?.customer ?? suborder?.order?.get?.("customer") ?? null;
+  const orderId = toNumber(getAttr(suborder?.order, "id"));
+  const rawInvoiceNo = String(getAttr(suborder?.order, "invoiceNo") || "").trim();
+  const canonicalOrderNumber = formatCompactOrderNumber(
+    rawInvoiceNo,
+    orderId,
+    getAttr(suborder?.order, "createdAt") || getAttr(suborder, "createdAt")
+  );
+  const rawBuyerEmail = String(getAttr(buyer, "email") || "").trim();
+  const sanitizedBuyerEmail =
+    rawBuyerEmail && !isFixtureEmail(rawBuyerEmail) ? rawBuyerEmail : null;
+  const resolvedBuyerName = String(
+    getAttr(suborder?.order, "customerName") ||
+      getAttr(buyer, "name") ||
+      "Customer"
+  ).trim();
+  const paymentMethodDisplay = resolvePaymentMethodDisplay(order, payment, collection);
+
   return {
     suborderId: toNumber(getAttr(suborder, "id")),
     suborderNumber: String(getAttr(suborder, "suborderNumber") || ""),
-    orderId: toNumber(getAttr(suborder?.order, "id")),
-    orderNumber: String(getAttr(suborder?.order, "invoiceNo") || ""),
+    orderId,
+    orderNumber: canonicalOrderNumber,
     storeId: toNumber(getAttr(suborder, "storeId")),
     storeName: String(getAttr(suborder?.store, "name") || `Store #${getAttr(suborder, "storeId")}`),
     paymentStatus,
     paymentStatusMeta: buildPaymentStatusMeta(paymentStatus),
     fulfillmentStatus,
     fulfillmentStatusMeta: buildFulfillmentStatusMeta(fulfillmentStatus),
+    paymentMethodDisplay,
     totalAmount: toNumber(getAttr(suborder, "totalAmount")),
     paidAt: getAttr(suborder, "paidAt") || null,
     createdAt: getAttr(suborder, "createdAt") || null,
     buyer: {
       userId: toNumber(getAttr(suborder?.order, "userId"), 0) || null,
-      name: String(
-        getAttr(buyer, "name") || getAttr(suborder?.order, "customerName") || "Customer"
-      ),
-      email: getAttr(buyer, "email") ? String(getAttr(buyer, "email")) : null,
+      name: resolvedBuyerName || "Customer",
+      email: sanitizedBuyerEmail,
       phone: getAttr(suborder?.order, "customerPhone")
         ? String(getAttr(suborder?.order, "customerPhone"))
         : null,
@@ -526,13 +565,18 @@ const resolveSellerPaymentReviewFilterStatus = (suborder: any) => {
   const suborderStatus = String(getAttr(suborder, "paymentStatus") || "UNPAID")
     .trim()
     .toUpperCase();
+  const orderStatus = String(getAttr(suborder?.order, "status") || "").trim().toUpperCase();
 
-  if (paymentStatus === "REJECTED") return "REJECTED";
-  if (paymentStatus === "PENDING_CONFIRMATION") return "PENDING_CONFIRMATION";
-  if (paymentStatus === "PAID") return "PAID";
-  if (suborderStatus === "PENDING_CONFIRMATION") return "PENDING_CONFIRMATION";
-  if (suborderStatus === "PAID") return "PAID";
-  if (suborderStatus === "UNPAID") return "UNPAID";
+  if (paymentStatus === "PAID" || suborderStatus === "PAID") return "PAID";
+  if (["REJECTED", "EXPIRED", "CANCELLED", "FAILED"].includes(paymentStatus)) return paymentStatus;
+  if (["REJECTED", "EXPIRED", "CANCELLED", "FAILED"].includes(suborderStatus)) return suborderStatus;
+  if (orderStatus === "CANCELLED") return "CANCELLED";
+  if (paymentStatus === "PENDING_CONFIRMATION" || suborderStatus === "PENDING_CONFIRMATION") {
+    return "PENDING_CONFIRMATION";
+  }
+  if (suborderStatus === "UNPAID" || paymentStatus === "CREATED" || paymentStatus === "UNPAID") {
+    return "UNPAID";
+  }
   return paymentStatus || suborderStatus || "UNPAID";
 };
 

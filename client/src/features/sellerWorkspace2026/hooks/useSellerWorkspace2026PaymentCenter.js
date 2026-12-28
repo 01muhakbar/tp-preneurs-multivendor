@@ -1,16 +1,18 @@
 import { useState, useEffect, useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { fetchSellerWorkspace2026PaymentCenter } from "../adapters/sellerWorkspace2026PaymentCenterAdapter.js";
 import { getPaymentCenterFallback } from "../utils/sellerWorkspace2026Fallbacks.js";
-import { reviewSellerStorePayment } from "../../../api/sellerPayments.ts";
 import { listSellerWithdrawals, requestWithdrawal as apiRequestWithdrawal } from "../../../api/sellerWithdrawals.ts";
 
 export function useSellerWorkspace2026PaymentCenter(storeSlug) {
+  const queryClient = useQueryClient();
   const [data, setData] = useState(getPaymentCenterFallback());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedPaymentId, setSelectedPaymentId] = useState(null);
   const [withdrawals, setWithdrawals] = useState([]);
   const [withdrawalMeta, setWithdrawalMeta] = useState(null);
+  const [withdrawalPage, setWithdrawalPage] = useState(1);
 
   const [actionState, setActionState] = useState({
     isUpdating: false,
@@ -18,7 +20,7 @@ export function useSellerWorkspace2026PaymentCenter(storeSlug) {
     successMessage: null
   });
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (targetPage = withdrawalPage) => {
     if (!storeSlug) {
       const fallback = getPaymentCenterFallback();
       fallback.paymentReviews = [];
@@ -35,7 +37,10 @@ export function useSellerWorkspace2026PaymentCenter(storeSlug) {
       const result = await fetchSellerWorkspace2026PaymentCenter(storeSlug);
       setData(result || getPaymentCenterFallback());
       if (result?.store?.id) {
-        const history = await listSellerWithdrawals(result.store.id).catch(() => ({ data: [] }));
+        const history = await listSellerWithdrawals(result.store.id, {
+          page: targetPage,
+          limit: 20,
+        }).catch(() => ({ data: [], meta: null }));
         setWithdrawals(history?.data || []);
         setWithdrawalMeta(history?.meta || null);
       } else {
@@ -52,49 +57,42 @@ export function useSellerWorkspace2026PaymentCenter(storeSlug) {
     } finally {
       setLoading(false);
     }
-  }, [storeSlug]);
+  }, [storeSlug, withdrawalPage]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  const approvePayment = useCallback(async (paymentId, note = "") => {
-    if (!data.meta.usingLiveData || !data.store?.id) return;
-    
-    setActionState({ isUpdating: true, error: null, successMessage: null });
-    // Mutation disabled for hardening
-    setActionState({ isUpdating: false, error: "Payment actions require live payment review permissions and active endpoints.", successMessage: null });
-    setTimeout(() => setActionState(prev => ({ ...prev, error: null })), 3000);
-  }, [data, fetchData]);
-
-  const rejectPayment = useCallback(async (paymentId, note = "") => {
-    if (!data.meta.usingLiveData || !data.store?.id) return;
-
-    setActionState({ isUpdating: true, error: null, successMessage: null });
-    // Mutation disabled for hardening
-    setActionState({ isUpdating: false, error: "Payment actions require live payment review permissions and active endpoints.", successMessage: null });
-    setTimeout(() => setActionState(prev => ({ ...prev, error: null })), 3000);
-  }, [data, fetchData]);
+    fetchData(withdrawalPage);
+  }, [fetchData, withdrawalPage]);
 
   const requestWithdrawal = useCallback(async (amount) => {
-    if (!data.store?.id) return;
+    if (!data.store?.id) return { success: false };
     setActionState({ isUpdating: true, error: null, successMessage: null });
     try {
       await apiRequestWithdrawal(data.store.id, amount);
-      setActionState({ isUpdating: false, error: null, successMessage: "Withdrawal requested successfully." });
-      await fetchData();
+      setActionState({
+        isUpdating: false,
+        error: null,
+        successMessage: "Pengajuan penarikan dana berhasil dikirim dan menunggu verifikasi Admin.",
+      });
+      setWithdrawalPage(1);
+      await fetchData(1);
+      queryClient.invalidateQueries({ queryKey: ["seller2026", "dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["seller2026", "notifications"] });
       return { success: true };
     } catch (err) {
-      setActionState({ isUpdating: false, error: err.response?.data?.message || "Failed to request withdrawal", successMessage: null });
+      setActionState({
+        isUpdating: false,
+        error: err.response?.data?.message || err?.message || "Gagal mengajukan penarikan dana.",
+        successMessage: null,
+      });
       return { success: false };
     }
-  }, [data, fetchData]);
+  }, [data, fetchData, queryClient]);
 
   useEffect(() => {
     if (!actionState.error && !actionState.successMessage) return;
     const timer = setTimeout(() => {
       setActionState(prev => ({ ...prev, error: null, successMessage: null }));
-    }, 3000);
+    }, 6000);
     return () => clearTimeout(timer);
   }, [actionState.error, actionState.successMessage]);
 
@@ -107,14 +105,11 @@ export function useSellerWorkspace2026PaymentCenter(storeSlug) {
     setSelectedPaymentId,
     withdrawals,
     withdrawalMeta,
-    refetch: fetchData,
+    withdrawalPage,
+    setWithdrawalPage,
+    refetch: () => fetchData(withdrawalPage),
     actions: {
-      approvePayment,
-      rejectPayment,
       requestWithdrawal,
-      requestRecheck: async () => {}, // Disabled pending backend route
-      submitPaymentProfile: async () => {}, // Handled by separate page if needed, disabled here
-      updatePaymentProfile: async () => {} // Handled by separate page if needed, disabled here
     },
     actionState
   };

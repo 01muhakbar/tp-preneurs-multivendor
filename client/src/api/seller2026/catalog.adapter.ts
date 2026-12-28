@@ -593,8 +593,14 @@ export function adaptSeller2026Coupons(
       scheduled,
       archived,
       needsAttention: expired + coupons.filter((item) => item.code === "NO-CODE" || item.isPlatformCoupon).length,
-      redemptions: coupons.reduce((sum, item) => sum + number(String(item.usageLabel).match(/\d+/)?.[0], 0), 0),
-      discountGiven: number(object(response.summary).discountGiven, 0),
+      redemptions: number(
+        object(response.summary).redemptions,
+        coupons.reduce((sum, item) => sum + number(item.usageCount, 0), 0)
+      ),
+      discountGiven: number(
+        object(response.summary).discountGiven,
+        items.reduce((sum, item) => sum + number(object(item).totalDiscountGiven ?? object(item).discountGiven, 0), 0)
+      ),
     },
     coupons,
     permissions: {

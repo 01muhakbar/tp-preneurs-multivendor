@@ -150,7 +150,7 @@ export default function AdminCouponEditPage() {
             </button>
           </div>
         ) : (
-          <section className="acf26-form-card">
+          <div className="acf26-layout">
             <EditCouponFormPanel
               coupon={coupon}
               onCancel={handleCancel}
@@ -159,7 +159,7 @@ export default function AdminCouponEditPage() {
               error={submitError}
               storeOptions={storeOptions}
             />
-          </section>
+          </div>
         )}
       </main>
     </div>

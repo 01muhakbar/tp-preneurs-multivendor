@@ -1,20 +1,19 @@
 import React, { useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   AlertCircle,
   AlertTriangle,
   ArrowDownToLine,
-  BadgeCheck,
   Building2,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   CreditCard,
-  Download,
   ExternalLink,
   Eye,
   FileText,
-  HelpCircle,
   History,
   Info,
   Loader2,
@@ -60,11 +59,11 @@ const maskAccountNumber = (val) => {
 };
 
 export function SellerPaymentCenterPage() {
-  const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const { sellerContext, workspaceStoreSlug, isId = false } = useSellerWorkspaceRoute();
+  const { sellerContext, workspaceStoreSlug, workspaceRoutes, isId = false } =
+    useSellerWorkspaceRoute();
   const { can } = getSeller2026PagePermissions(sellerContext);
   const canView = can("STORE_VIEW") || can("PAYMENT_PROFILE_VIEW") || can("PAYMENT_STATUS_VIEW");
+  const canSubmitWithdrawal = can("STORE_PAYMENT_PROFILE_SUBMIT") || can("PAYMENT_PROFILE_EDIT");
 
   const {
     data,
@@ -75,6 +74,8 @@ export function SellerPaymentCenterPage() {
     actionState,
     withdrawals = [],
     withdrawalMeta,
+    withdrawalPage = 1,
+    setWithdrawalPage,
   } = useSellerWorkspace2026PaymentCenter(workspaceStoreSlug);
 
   const [activeTab, setActiveTab] = useState("history"); // "history" | "breakdown"
@@ -97,6 +98,10 @@ export function SellerPaymentCenterPage() {
     data?.summary?.estimatedPayoutAmount ??
     0
   );
+  const serviceFeeAmount = Number(balanceObj.serviceFeeAmount || 0);
+  const inFlightWithdrawalAmount =
+    Number(balanceObj.pendingWithdrawalAmount || 0) +
+    Number(balanceObj.processingWithdrawalAmount || 0);
   const deliveredEligibleCount = Number(
     balanceObj.deliveredEligibleCount ??
     data?.summary?.withdrawalEligiblePayments ??
@@ -107,11 +112,16 @@ export function SellerPaymentCenterPage() {
     data?.summary?.awaitingDeliveredPayments ??
     0
   );
+  const canRequestByServer = withdrawalMeta?.canRequestWithdrawal !== false;
+  const canRequestWithdrawal = canSubmitWithdrawal && canRequestByServer;
 
   // Payout Destination Profile
   const payoutProfile = data?.payoutProfile || {};
   const payoutDestination = payoutProfile.destination || null;
   const payoutActive = payoutProfile.activationStatus === "Active";
+  const payoutRequestCode = String(payoutProfile.requestCode || "").toUpperCase();
+  const payoutUnderReview = !payoutActive && payoutRequestCode === "SUBMITTED";
+  const payoutNeedsRevision = !payoutActive && payoutRequestCode === "NEEDS_REVISION";
 
   // Withdrawal preview financials
   const withdrawalPreview = getWithdrawalFinancials(withdrawAmount || 0, {
@@ -130,6 +140,7 @@ export function SellerPaymentCenterPage() {
 
       const searchable = [
         String(item.id || ""),
+        `#WDR-${String(item.id || "").padStart(4, "0")}`,
         String(item.bankName || ""),
         String(item.accountNumber || ""),
         String(item.accountName || ""),
@@ -142,17 +153,27 @@ export function SellerPaymentCenterPage() {
     });
   }, [withdrawals, statusFilter, searchQuery]);
 
-  // Orders Breakdown from payment reviews / orders
+  // Orders Breakdown from backend withdrawalWorkflow (single source of truth for PAID suborders)
   const paidOrdersList = useMemo(() => {
-    const list = Array.isArray(data?.paymentReviews) ? data.paymentReviews : [];
-    return list;
-  }, [data?.paymentReviews]);
+    if (Array.isArray(withdrawalMeta?.orderBreakdown)) {
+      return withdrawalMeta.orderBreakdown;
+    }
+    return [];
+  }, [withdrawalMeta?.orderBreakdown]);
+
+  const totalWithdrawalsCount = Number(withdrawalMeta?.total ?? withdrawals.length);
+  const totalWithdrawalPages = Math.max(1, Number(withdrawalMeta?.totalPages || 1));
+
+  const parsedWithdrawAmount = Number(withdrawAmount);
+  const isWithdrawAmountValid =
+    Number.isInteger(parsedWithdrawAmount) &&
+    parsedWithdrawAmount >= 50000 &&
+    parsedWithdrawAmount <= availableBalance;
 
   const handleSubmitWithdrawal = async () => {
-    const amountNum = Number(withdrawAmount);
-    if (!amountNum || amountNum < 50000 || amountNum > availableBalance) return;
+    if (!isWithdrawAmountValid || !canRequestWithdrawal) return;
 
-    const res = await actions.requestWithdrawal(amountNum);
+    const res = await actions.requestWithdrawal(parsedWithdrawAmount);
     if (res?.success) {
       setIsWithdrawModalOpen(false);
       setWithdrawAmount("");
@@ -160,7 +181,8 @@ export function SellerPaymentCenterPage() {
   };
 
   const handleQuickAmount = (amount) => {
-    setWithdrawAmount(Math.min(amount, availableBalance));
+    const capped = Math.floor(Math.min(amount, availableBalance));
+    setWithdrawAmount(capped > 0 ? String(capped) : "");
   };
 
   if (!canView) {
@@ -216,9 +238,18 @@ export function SellerPaymentCenterPage() {
             type="button"
             className="sw-btn sw-btn--primary"
             style={{ backgroundColor: "#034c85" }}
-            disabled={!payoutActive || availableBalance < 50000 || actionState.isUpdating}
+            disabled={
+              !canRequestWithdrawal ||
+              !payoutActive ||
+              availableBalance < 50000 ||
+              actionState.isUpdating
+            }
             title={
-              !payoutActive
+              !canRequestWithdrawal
+                ? (isId ? "Hanya Pemilik atau Admin Toko yang dapat mengajukan penarikan dana." : "Only Store Owner or Store Admin can request withdrawals.")
+                : payoutUnderReview
+                ? (isId ? "Rekening bank Anda sedang menunggu verifikasi Admin." : "Your payout bank account is pending Admin verification.")
+                : !payoutActive
                 ? (isId ? "Pengaturan rekening bank aktif diperlukan sebelum penarikan." : "Active bank account setup is required for withdrawal.")
                 : availableBalance < 50000
                 ? (isId ? "Saldo tersedia minimal Rp 50.000 untuk penarikan." : "Minimum available balance is Rp 50,000 for withdrawal.")
@@ -269,7 +300,15 @@ export function SellerPaymentCenterPage() {
           </div>
           <div className="sw-kpi-card__hint">
             <Check size={14} style={{ color: "#10b981" }} />
-            <span>{isId ? "Siap ditarik ke rekening bank" : "Ready for bank withdrawal"}</span>
+            <span>
+              {inFlightWithdrawalAmount > 0
+                ? isId
+                  ? `Sedang diajukan/diproses: ${formatMoney(inFlightWithdrawalAmount)}`
+                  : `In-flight requests: ${formatMoney(inFlightWithdrawalAmount)}`
+                : isId
+                ? "Siap ditarik ke rekening bank"
+                : "Ready for bank withdrawal"}
+            </span>
           </div>
         </div>
 
@@ -285,7 +324,12 @@ export function SellerPaymentCenterPage() {
             {formatMoney(grossEligibleAmount)}
           </div>
           <div className="sw-kpi-card__hint">
-            <span>{deliveredEligibleCount} {isId ? "pesanan telah diterima pembeli" : "orders delivered to buyer"}</span>
+            <span>
+              {deliveredEligibleCount} {isId ? "pesanan telah dilepas ke saldo" : "orders released to balance"}
+              {serviceFeeAmount > 0
+                ? ` • ${isId ? "Biaya layanan" : "Service fee"}: ${formatMoney(serviceFeeAmount)}`
+                : ""}
+            </span>
           </div>
         </div>
 
@@ -310,8 +354,31 @@ export function SellerPaymentCenterPage() {
         <div className="sw-kpi-card">
           <div className="sw-kpi-card__top">
             <span className="sw-kpi-card__label">{isId ? "Rekening Bank" : "Payout Bank"}</span>
-            <span className={`sw-kpi-card__badge ${payoutActive ? "sw-kpi-card__badge--green" : "sw-kpi-card__badge--amber"}`}>
-              {payoutActive ? (isId ? "Aktif" : "Active") : (isId ? "Belum Diatur" : "Incomplete")}
+            <span
+              className={`sw-kpi-card__badge ${
+                payoutActive ? "sw-kpi-card__badge--green" : "sw-kpi-card__badge--amber"
+              }`}
+              style={
+                payoutNeedsRevision
+                  ? { background: "rgba(239,68,68,0.16)", color: "#f87171" }
+                  : undefined
+              }
+            >
+              {payoutActive
+                ? isId
+                  ? "Aktif"
+                  : "Active"
+                : payoutUnderReview
+                ? isId
+                  ? "Menunggu Verifikasi"
+                  : "Pending Review"
+                : payoutNeedsRevision
+                ? isId
+                  ? "Perlu Revisi"
+                  : "Needs Revision"
+                : isId
+                ? "Belum Diatur"
+                : "Incomplete"}
             </span>
           </div>
           <div className="sw-kpi-card__value" style={{ fontSize: "1.2rem", fontWeight: 600 }}>
@@ -319,8 +386,13 @@ export function SellerPaymentCenterPage() {
           </div>
           <div className="sw-kpi-card__hint">
             <span>
-              {payoutDestination?.accountNumberMasked || maskAccountNumber(payoutDestination?.accountNumber)}
-              {payoutDestination?.accountHolderName ? ` (${payoutDestination.accountHolderName})` : ""}
+              {payoutDestination?.accountNumber
+                ? `${payoutDestination.accountNumberMasked || maskAccountNumber(payoutDestination.accountNumber)}${
+                    payoutDestination.accountHolderName ? ` (${payoutDestination.accountHolderName})` : ""
+                  }`
+                : isId
+                ? "Atur di Pengaturan Rekening"
+                : "Configure in Payment Setup"}
             </span>
           </div>
         </div>
@@ -333,8 +405,8 @@ export function SellerPaymentCenterPage() {
           <strong>{isId ? "Prinsip Pelepasan Saldo Toko:" : "Store Fund Release Policy:"}</strong>{" "}
           <span>
             {isId
-              ? "Saldo hasil transaksi penjualan otomatis bertambah ke Saldo Tersedia setelah pesanan dinyatakan telah diterima oleh Pembeli (atau ditandai Selesai oleh Penjual/Admin). Penarikan dana diproses oleh Admin dengan biaya admin Rp 6.500 per transfer."
-              : "Sale proceeds automatically credit to Available Balance once the order is confirmed as Delivered by the Buyer (or marked Completed by Seller/Admin). Withdrawals are processed by Admin with a standard Rp 6,500 bank fee."}
+              ? "Saldo penjualan otomatis masuk ke Saldo Tersedia setelah Pembeli mengonfirmasi 'Pesanan Diterima' (atau otomatis 7 hari setelah pesanan tiba tanpa komplain retur). Minimal penarikan Rp 50.000 dengan biaya transfer antarbank Rp 6.500 per pengajuan."
+              : "Sale proceeds automatically unlock to Available Balance once the Buyer confirms 'Order Received' (or automatically 7 days after delivery without return disputes). Minimum withdrawal is Rp 50,000 with a Rp 6,500 bank transfer fee."}
           </span>
         </div>
       </div>
@@ -348,7 +420,7 @@ export function SellerPaymentCenterPage() {
         >
           <History size={16} />
           <span>{isId ? "Riwayat Penarikan" : "Withdrawal History"}</span>
-          <span className="sw-tab-badge">{withdrawals.length}</span>
+          <span className="sw-tab-badge">{totalWithdrawalsCount}</span>
         </button>
 
         <button
@@ -414,6 +486,7 @@ export function SellerPaymentCenterPage() {
           {/* Table */}
           <div className="sw-table-card">
             {filteredWithdrawals.length > 0 ? (
+              <>
               <div className="sw-table-wrap">
                 <table className="sw-table">
                   <thead>
@@ -501,6 +574,50 @@ export function SellerPaymentCenterPage() {
                   </tbody>
                 </table>
               </div>
+              {totalWithdrawalPages > 1 && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "0.85rem 1.25rem",
+                    borderTop: "1px solid var(--sw-border)",
+                    flexWrap: "wrap",
+                    gap: "0.75rem",
+                  }}
+                >
+                  <span style={{ fontSize: "0.8rem", color: "var(--sw-text-muted)" }}>
+                    {isId
+                      ? `Halaman ${withdrawalPage} dari ${totalWithdrawalPages} (${totalWithdrawalsCount} pengajuan)`
+                      : `Page ${withdrawalPage} of ${totalWithdrawalPages} (${totalWithdrawalsCount} requests)`}
+                  </span>
+                  <div style={{ display: "flex", gap: "0.5rem" }}>
+                    <button
+                      type="button"
+                      className="sw-btn sw-btn--outline"
+                      style={{ padding: "0.4rem 0.75rem", fontSize: "0.78rem" }}
+                      disabled={withdrawalPage <= 1 || loading}
+                      onClick={() => setWithdrawalPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft size={14} />
+                      <span>{isId ? "Sebelumnya" : "Previous"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="sw-btn sw-btn--outline"
+                      style={{ padding: "0.4rem 0.75rem", fontSize: "0.78rem" }}
+                      disabled={withdrawalPage >= totalWithdrawalPages || loading}
+                      onClick={() =>
+                        setWithdrawalPage((p) => Math.min(totalWithdrawalPages, p + 1))
+                      }
+                    >
+                      <span>{isId ? "Berikutnya" : "Next"}</span>
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                </div>
+              )}
+              </>
             ) : (
               <div className="sw-empty">
                 <div className="sw-empty__icon">
@@ -512,7 +629,7 @@ export function SellerPaymentCenterPage() {
                     ? "Permintaan pencairan dana yang diajukan akan tercatat di sini dan diproses langsung oleh Admin."
                     : "Submitted payout requests will appear here and are processed directly by the Admin."}
                 </p>
-                {availableBalance >= 50000 && payoutActive && (
+                {canRequestWithdrawal && availableBalance >= 50000 && payoutActive && (
                   <button
                     type="button"
                     className="sw-btn sw-btn--primary"
@@ -538,49 +655,89 @@ export function SellerPaymentCenterPage() {
                 <table className="sw-table">
                   <thead>
                     <tr>
-                      <th>Invoice / Order</th>
+                      <th>{isId ? "No. Pesanan & Tanggal" : "Order & Date"}</th>
                       <th>{isId ? "Pembeli" : "Buyer"}</th>
                       <th>{isId ? "Metode Pembayaran" : "Payment Method"}</th>
                       <th>{isId ? "Total Transaksi" : "Amount"}</th>
-                      <th>{isId ? "Status Pengiriman & Saldo" : "Delivery & Balance Status"}</th>
+                      <th>{isId ? "Status Pelepasan Saldo" : "Balance Release Status"}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {paidOrdersList.map((row) => {
-                      const isRowDelivered =
-                        String(row.fulfillmentStatus || "").toUpperCase() === "DELIVERED" ||
-                        String(row.status || "").toLowerCase().includes("delivered");
+                      const code = String(row.eligibility?.code || "").toUpperCase();
+                      const isEligible = code === "ELIGIBLE";
+                      const isBlocked = code === "BLOCKED";
 
                       return (
-                        <tr key={row.id}>
+                        <tr key={row.id || row.suborderId}>
                           <td>
-                            <strong>{row.invoiceNumber || row.orderId || "-"}</strong>
+                            <Link
+                              to={
+                                workspaceRoutes?.orderDetail
+                                  ? workspaceRoutes.orderDetail(row.suborderId || row.id)
+                                  : `/seller/stores/${workspaceStoreSlug}/orders/${row.suborderId || row.id}`
+                              }
+                              style={{ fontWeight: 700, color: "var(--sw-text)", textDecoration: "none" }}
+                            >
+                              {row.orderNumber || row.suborderNumber || "-"}
+                            </Link>
                             <div style={{ fontSize: "0.74rem", color: "var(--sw-text-dim)" }}>
-                              {formatDate(row.submittedAt, isId)}
+                              {formatDate(row.paidAt || row.createdAt, isId)}
                             </div>
                           </td>
                           <td>
-                            <div>{row.buyerName || "Pelanggan"}</div>
+                            <div>{row.buyerName || (isId ? "Pelanggan" : "Customer")}</div>
                             <div style={{ fontSize: "0.74rem", color: "var(--sw-text-dim)" }}>
-                              {row.buyerPhone || row.buyerEmail || ""}
+                              {row.buyerPhone || row.buyerEmail || "-"}
                             </div>
                           </td>
                           <td>
-                            <span>{row.method || "Duitku"}</span>
+                            <span>{row.paymentMethod || "Payment Gateway"}</span>
                           </td>
                           <td>
-                            <strong style={{ color: "var(--sw-text)" }}>{formatMoney(row.amount)}</strong>
+                            <strong style={{ color: "var(--sw-text)" }}>
+                              {formatMoney(row.totalAmount)}
+                            </strong>
+                            {Number(row.serviceFeeAmount || 0) > 0 && (
+                              <div style={{ fontSize: "0.72rem", color: "var(--sw-text-dim)" }}>
+                                {isId ? "Biaya layanan" : "Service fee"}: -
+                                {formatMoney(row.serviceFeeAmount)}
+                              </div>
+                            )}
                           </td>
                           <td>
-                            {isRowDelivered ? (
-                              <span className="sw-status-pill sw-status-pill--completed">
+                            {isEligible ? (
+                              <span
+                                className="sw-status-pill sw-status-pill--completed"
+                                title={row.eligibility?.description || ""}
+                              >
                                 <CheckCircle2 size={12} />
-                                <span>{isId ? "Diterima (Saldo Aktif)" : "Delivered (Unlocked)"}</span>
+                                <span>
+                                  {isId ? "Dilepas (Saldo Tersedia)" : "Released (Available)"}
+                                </span>
+                              </span>
+                            ) : isBlocked ? (
+                              <span
+                                className="sw-status-pill sw-status-pill--danger"
+                                title={row.eligibility?.description || ""}
+                              >
+                                <AlertCircle size={12} />
+                                <span>
+                                  {row.eligibility?.label ||
+                                    (isId ? "Ditahan (Komplain/Retur)" : "Held (Dispute/Return)")}
+                                </span>
                               </span>
                             ) : (
-                              <span className="sw-status-pill sw-status-pill--pending">
+                              <span
+                                className="sw-status-pill sw-status-pill--pending"
+                                title={row.eligibility?.description || ""}
+                              >
                                 <Clock3 size={12} />
-                                <span>{isId ? "Dalam Pengiriman (Menunggu Diterima)" : "In Transit (Locked)"}</span>
+                                <span>
+                                  {isId
+                                    ? "Menunggu Diterima (Escrow)"
+                                    : "Awaiting Delivery (Escrow)"}
+                                </span>
                               </span>
                             )}
                           </td>
@@ -651,30 +808,50 @@ export function SellerPaymentCenterPage() {
               <div className="sw-search-input" style={{ maxWidth: "none", borderColor: "var(--sw-primary)" }}>
                 <span style={{ fontWeight: 700, color: "var(--sw-text)" }}>Rp</span>
                 <input
-                  type="number"
-                  min="50000"
-                  max={availableBalance}
-                  step="10000"
+                  type="text"
+                  inputMode="numeric"
                   placeholder={isId ? "Minimal Rp 50.000" : "Minimum Rp 50,000"}
                   value={withdrawAmount}
-                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  onChange={(e) => setWithdrawAmount(e.target.value.replace(/[^0-9]/g, ""))}
                   style={{ fontSize: "0.95rem", fontWeight: 600 }}
                 />
               </div>
+              {withdrawAmount && !isWithdrawAmountValid && (
+                <span style={{ fontSize: "0.74rem", color: "#f87171" }}>
+                  {parsedWithdrawAmount < 50000
+                    ? isId
+                      ? "Nominal penarikan minimal Rp 50.000."
+                      : "Minimum withdrawal amount is Rp 50,000."
+                    : parsedWithdrawAmount > availableBalance
+                    ? isId
+                      ? `Nominal melebihi saldo tersedia (${formatMoney(availableBalance)}).`
+                      : `Amount exceeds available balance (${formatMoney(availableBalance)}).`
+                    : isId
+                    ? "Masukkan angka bulat dalam Rupiah."
+                    : "Enter a valid whole Rupiah amount."}
+                </span>
+              )}
             </div>
 
             {/* Quick Amount Chips */}
             <div className="sw-quick-chips">
-              <button type="button" className="sw-chip-btn" onClick={() => handleQuickAmount(50000)}>
-                Rp 50rb
-              </button>
-              <button type="button" className="sw-chip-btn" onClick={() => handleQuickAmount(100000)}>
-                Rp 100rb
-              </button>
-              <button type="button" className="sw-chip-btn" onClick={() => handleQuickAmount(250000)}>
-                Rp 250rb
-              </button>
-              <button type="button" className="sw-chip-btn" onClick={() => handleQuickAmount(availableBalance)}>
+              {[50000, 100000, 250000].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="sw-chip-btn"
+                  disabled={availableBalance < preset}
+                  onClick={() => handleQuickAmount(preset)}
+                >
+                  Rp {preset / 1000}rb
+                </button>
+              ))}
+              <button
+                type="button"
+                className="sw-chip-btn"
+                disabled={availableBalance < 50000}
+                onClick={() => handleQuickAmount(availableBalance)}
+              >
                 {isId ? "Semua" : "Max"}
               </button>
             </div>
@@ -720,9 +897,8 @@ export function SellerPaymentCenterPage() {
                 style={{ backgroundColor: "#034c85" }}
                 disabled={
                   actionState.isUpdating ||
-                  !withdrawAmount ||
-                  Number(withdrawAmount) < 50000 ||
-                  Number(withdrawAmount) > availableBalance
+                  !canRequestWithdrawal ||
+                  !isWithdrawAmountValid
                 }
                 onClick={handleSubmitWithdrawal}
               >

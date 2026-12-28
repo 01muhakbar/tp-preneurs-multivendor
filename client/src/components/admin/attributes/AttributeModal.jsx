@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Boxes, CheckCircle2, ChevronDown, SlidersHorizontal, X } from "lucide-react";
-import VariantInput from "./VariantInput.jsx";
+import {
+  Boxes,
+  Check,
+  CheckCircle2,
+  CheckSquare,
+  ChevronDown,
+  CircleDot,
+  Info,
+  Plus,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from "lucide-react";
 
 const toText = (value) => String(value ?? "").trim();
 
@@ -13,7 +24,7 @@ export function buildAdminAttributePayload(form) {
     type: toText(form.optionType).toLowerCase() || "dropdown",
     published: Boolean(form.published),
     values: Array.isArray(form.variants)
-      ? form.variants.map((entry) => toText(entry)).filter(Boolean)
+      ? Array.from(new Set(form.variants.map((entry) => toText(entry)).filter(Boolean)))
       : [],
   };
 }
@@ -26,7 +37,7 @@ export function createAdminAttributeFormState(attribute) {
     optionType: toText(attribute?.type).toLowerCase() || "dropdown",
     published: attribute?.published ?? true,
     variants: Array.isArray(attribute?.values)
-      ? attribute.values.map((entry) => toText(entry)).filter(Boolean)
+      ? Array.from(new Set(attribute.values.map((entry) => toText(entry)).filter(Boolean)))
       : [],
   };
 }
@@ -40,198 +51,470 @@ export function AttributeFormPanel({
   submitError = "",
   formId = "attribute-form",
   resetSignal,
-  layoutMode = "page",
   bodyClassName = "",
-  footerClassName = "border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4",
+  footerClassName = "",
 }) {
   const { t, i18n } = useTranslation("admin");
-  const isId = String(i18n.language || "").toLowerCase().startsWith("id");
-  const [form, setForm] = useState(() => createAdminAttributeFormState(attribute));
-  const [validationError, setValidationError] = useState("");
-  const isDrawer = layoutMode === "drawer";
+  const isId =
+    String(i18n.language || "").toLowerCase().startsWith("id") ||
+    (typeof window !== "undefined" &&
+      String(window.localStorage.getItem("adminLanguage") || "").toLowerCase().includes("id"));
+  const isEdit = mode === "edit";
 
-  const optionTypeOptions = useMemo(
-    () => [
-      { value: "dropdown", label: t("attributes.Dropdown", "Dropdown") },
-      { value: "radio", label: t("attributes.Radio", "Radio") },
-      { value: "checkbox", label: t("attributes.Checkbox", "Checkbox") },
-    ],
-    [t]
-  );
+  const [form, setForm] = useState(() => createAdminAttributeFormState(attribute));
+  const [valueDraft, setValueDraft] = useState("");
+  const [isSynced, setIsSynced] = useState(true);
+  const [validationError, setValidationError] = useState("");
 
   useEffect(() => {
-    setForm(createAdminAttributeFormState(attribute));
+    const initial = createAdminAttributeFormState(attribute);
+    setForm(initial);
+    setValueDraft("");
     setValidationError("");
+    setIsSynced(!attribute || initial.name === initial.displayName);
   }, [attribute, resetSignal]);
 
-  const actionLabel =
-    mode === "edit"
-      ? t("attributes.Save Changes", "Save Changes")
-      : t("attributes.Create Attribute", "Create Attribute");
-
-  const isValid = useMemo(
-    () => Boolean(toText(form.name)) && Boolean(toText(form.optionType)),
-    [form.name, form.optionType]
-  );
-  const finalError = validationError || submitError;
-
   const updateForm = (patch) => setForm((prev) => ({ ...prev, ...patch }));
+
+  const handleNameChange = (event) => {
+    const nextName = event.target.value;
+    if (isSynced) {
+      updateForm({ name: nextName, displayName: nextName });
+    } else {
+      updateForm({ name: nextName });
+    }
+  };
+
+  const handleDisplayNameChange = (event) => {
+    const nextDisplayName = event.target.value;
+    setIsSynced(nextDisplayName === form.name);
+    updateForm({ displayName: nextDisplayName });
+  };
+
+  const syncWithAttributeName = () => {
+    setIsSynced(true);
+    updateForm({ displayName: form.name });
+  };
+
+  const addValue = () => {
+    const nextValue = toText(valueDraft);
+    if (!nextValue) return;
+    const exists = form.variants.some((v) => v.toLowerCase() === nextValue.toLowerCase());
+    if (!exists) {
+      updateForm({ variants: [...form.variants, nextValue] });
+    }
+    setValueDraft("");
+  };
+
+  const presets = useMemo(
+    () => [
+      {
+        label: isId ? "Ukuran (S - XXL)" : "Sizes (S - XXL)",
+        items: ["S", "M", "L", "XL", "XXL"],
+      },
+      {
+        label: isId ? "Sepatu (38 - 43)" : "Shoes (38 - 43)",
+        items: ["38", "39", "40", "41", "42", "43"],
+      },
+      {
+        label: isId ? "Warna Dasar" : "Basic Colors",
+        items: isId ? ["Hitam", "Putih", "Abu-abu", "Navy"] : ["Black", "White", "Gray", "Navy"],
+      },
+    ],
+    [isId]
+  );
+
+  const applyPreset = (presetItems) => {
+    const existingSet = new Set(form.variants.map((v) => v.toLowerCase().trim()));
+    const toAdd = presetItems.filter((val) => !existingSet.has(val.toLowerCase().trim()));
+    if (toAdd.length > 0) {
+      updateForm({ variants: [...form.variants, ...toAdd] });
+    }
+  };
+
+  const optionCards = useMemo(
+    () => [
+      {
+        value: "dropdown",
+        title: "Dropdown",
+        desc: isId ? "Menu ringkas tarik-turun" : "Compact select menu",
+        Icon: ChevronDown,
+      },
+      {
+        value: "radio",
+        title: "Radio Button",
+        desc: isId ? "Pilihan tunggal terlihat" : "Single choice visible",
+        Icon: CircleDot,
+      },
+      {
+        value: "checkbox",
+        title: isId ? "Kotak Centang" : "Checkbox",
+        desc: isId ? "Pilihan multi-opsi" : "Multi-option choice",
+        Icon: CheckSquare,
+      },
+    ],
+    [isId]
+  );
 
   const handleSubmit = (event) => {
     event.preventDefault();
     if (isSubmitting) return;
 
     const trimmedName = toText(form.name);
-    if (!trimmedName) {
-      setValidationError(t("attributes.Attribute title is required.", "Attribute title is required."));
+    if (trimmedName.length < 2) {
+      setValidationError(
+        isId
+          ? "Nama atribut minimal terdiri dari 2 karakter."
+          : t("attributes.Attribute title is required.", "Attribute name must be at least 2 characters.")
+      );
       return;
     }
-    if (!toText(form.optionType)) {
-      setValidationError(t("attributes.Option type is required.", "Option type is required."));
+
+    let mergedVariants = [...form.variants];
+    const pendingDraft = toText(valueDraft);
+    if (pendingDraft) {
+      const exists = mergedVariants.some((v) => v.toLowerCase() === pendingDraft.toLowerCase());
+      if (!exists) mergedVariants.push(pendingDraft);
+      setValueDraft("");
+    }
+
+    if (mergedVariants.length === 0) {
+      setValidationError(
+        isId
+          ? "Tambahkan minimal satu nilai varian sebelum menyimpan."
+          : "Add at least one variant value before saving."
+      );
       return;
     }
 
     setValidationError("");
-    onSubmit?.(buildAdminAttributePayload(form));
+    onSubmit?.(buildAdminAttributePayload({ ...form, variants: mergedVariants }));
   };
 
+  const finalError = validationError || submitError;
+  const actionLabel = isEdit
+    ? isId
+      ? "Perbarui Atribut"
+      : t("attributes.Save Changes", "Update Attribute")
+    : isId
+      ? "Buat Atribut"
+      : t("attributes.Create Attribute", "Create Attribute");
+
   return (
-    <div className="w-full">
-      <form id={formId} onSubmit={handleSubmit} className={bodyClassName}>
+    <div className="aaf26-form-card">
+      <form id={formId} onSubmit={handleSubmit} className={`p-5 sm:p-6 ${bodyClassName}`.trim()}>
         {finalError ? (
-          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-200">
+          <div className="mb-5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-rose-200">
             {finalError}
           </div>
         ) : null}
 
-        <div className={isDrawer ? "space-y-4 px-5 py-4" : "grid grid-cols-1 lg:grid-cols-3 gap-5"}>
-          {/* Main Info Column */}
-          <div className={isDrawer ? "space-y-4" : "lg:col-span-2 space-y-4"}>
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
-              <div className="flex items-center gap-3 pb-3 mb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          {/* Left Main Column: Identity & Option Display Type */}
+          <div className="space-y-5 lg:col-span-2">
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-[#0d172c]">
+              <div className="mb-4 flex items-center gap-3 border-b border-slate-100 pb-3 dark:border-slate-800">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#034c85]/10 text-[#034c85] dark:bg-sky-500/15 dark:text-sky-400">
                   <SlidersHorizontal className="h-4 w-4" />
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    {t("attributes.Attribute Details", "Attribute Details")}
+                    {isId ? "Detail Atribut" : t("attributes.Attribute Details", "Attribute Details")}
                   </h3>
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="grid gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200 sm:col-span-2">
-                  <span className="flex items-center gap-1">
-                    {t("attributes.Name", "Name")}
-                    <span className="text-[#fe6f05]">*</span>
-                  </span>
+              <div className="space-y-4">
+                {/* Internal Name */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-attribute-name"
+                    className="flex items-center justify-between text-sm font-semibold text-slate-800 dark:text-slate-100"
+                  >
+                    <span>
+                      {isId ? "Nama Atribut (Internal)" : "Attribute Name (Internal)"}{" "}
+                      <span className="text-[#fe6f05]">*</span>
+                    </span>
+                    <span
+                      className="text-slate-400"
+                      title={
+                        isId
+                          ? "Identifikasi internal untuk pengelolaan katalog"
+                          : "Internal identifier for catalog management"
+                      }
+                    >
+                      <Info size={14} />
+                    </span>
+                  </label>
                   <input
                     id="admin-attribute-name"
                     name="name"
+                    type="text"
                     value={form.name}
-                    onChange={(event) => updateForm({ name: event.target.value })}
+                    onChange={handleNameChange}
                     disabled={isSubmitting}
-                    placeholder={t("attributes.Color, Size...", "Color, Size...")}
-                    className="h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-normal text-slate-900 outline-none focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-sky-950 transition disabled:opacity-60"
+                    placeholder={isId ? "cth. Ukuran Pakaian, Warna" : "e.g. Clothing Size, Color"}
+                    className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#fe6f05] focus:ring-2 focus:ring-[#fe6f05]/20 dark:border-slate-700/80 dark:bg-[#0b1326] dark:text-slate-100 dark:placeholder:text-slate-500 disabled:opacity-60"
                     required
                   />
-                </label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {isId
+                      ? "Nama identifikasi internal untuk pengelolaan inventaris katalog."
+                      : "Internal identifier for your inventory catalog management."}
+                  </p>
+                </div>
 
-                <label className="grid gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200 sm:col-span-2">
-                  <span>{t("attributes.Display", "Display")}</span>
+                {/* Storefront Display Name */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="admin-attribute-display"
+                      className="text-sm font-semibold text-slate-800 dark:text-slate-100"
+                    >
+                      {isId ? "Nama Tampilan di Halaman Produk" : "Storefront Display Name"}{" "}
+                      <span className="text-[#fe6f05]">*</span>
+                    </label>
+                    {!isSynced && form.name ? (
+                      <button
+                        type="button"
+                        onClick={syncWithAttributeName}
+                        disabled={isSubmitting}
+                        className="text-xs font-semibold text-[#fe6f05] hover:underline"
+                      >
+                        {isId ? "Samakan dengan nama atribut" : "Sync with attribute name"}
+                      </button>
+                    ) : null}
+                  </div>
                   <input
                     id="admin-attribute-display"
                     name="displayName"
+                    type="text"
                     value={form.displayName}
-                    onChange={(event) => updateForm({ displayName: event.target.value })}
+                    onChange={handleDisplayNameChange}
                     disabled={isSubmitting}
-                    placeholder={t("attributes.Label display...", "Label display...")}
-                    className="h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-normal text-slate-900 outline-none focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-sky-950 transition disabled:opacity-60"
+                    placeholder={isId ? "cth. Ukuran, Warna" : "e.g. Size, Color"}
+                    className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-[#fe6f05] focus:ring-2 focus:ring-[#fe6f05]/20 dark:border-slate-700/80 dark:bg-[#0b1326] dark:text-slate-100 dark:placeholder:text-slate-500 disabled:opacity-60"
                   />
-                </label>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {isId
+                      ? "Label yang muncul di hadapan pembeli saat memilih opsi pada halaman produk."
+                      : "Label shown to buyers when selecting options on the product page."}
+                  </p>
+                </div>
 
-                <label className="grid gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200 sm:col-span-2">
-                  <span>{t("attributes.Input Type", "Input Type")}</span>
-                  <div className="relative">
-                    <select
-                      id="admin-attribute-type"
-                      name="optionType"
-                      value={form.optionType}
-                      onChange={(event) => updateForm({ optionType: event.target.value })}
-                      disabled={isSubmitting}
-                      className="h-11 w-full appearance-none rounded-xl border border-slate-200 bg-white pl-3.5 pr-10 text-sm font-normal text-slate-900 outline-none focus:border-[#034c85] focus:ring-2 focus:ring-[#034c85]/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:focus:ring-sky-950 transition disabled:opacity-60"
-                    >
-                      {optionTypeOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                {/* Option Display Type — 3 Interactive Cards */}
+                <div className="space-y-2 pt-1">
+                  <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    {isId ? "Tipe Tampilan Opsi" : "Option Display Type"}{" "}
+                    <span className="text-[#fe6f05]">*</span>
+                  </span>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    {optionCards.map(({ value, title, desc, Icon }) => {
+                      const active = form.optionType === value;
+                      return (
+                        <button
+                          key={value}
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => updateForm({ optionType: value })}
+                          className={`relative flex flex-col items-center rounded-xl border p-3.5 text-center transition ${
+                            active
+                              ? "border-[#fe6f05] bg-[#fe6f05]/10 text-slate-900 shadow-sm dark:text-white"
+                              : "border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300 dark:border-slate-700/80 dark:bg-[#0b1326] dark:text-slate-200 dark:hover:border-slate-600"
+                          }`}
+                        >
+                          {active ? (
+                            <span className="absolute right-2.5 top-2.5 text-[#fe6f05]" aria-hidden="true">
+                              <Check size={14} />
+                            </span>
+                          ) : null}
+                          <span
+                            className={`mb-2 inline-flex h-9 w-9 items-center justify-center rounded-lg ${
+                              active
+                                ? "bg-[#fe6f05] text-white"
+                                : "bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                            }`}
+                          >
+                            <Icon size={17} />
+                          </span>
+                          <strong className="text-xs font-bold leading-tight">{title}</strong>
+                          <span className="mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+                            {desc}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                </label>
+                </div>
               </div>
             </section>
           </div>
 
-          {/* Side Column (Status & Values) */}
-          <div className="space-y-4">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
-              <div className="flex items-center gap-2.5 pb-3 mb-3 border-b border-slate-100 dark:border-slate-800">
+          {/* Right Side Column: Publication Status & Variant Values */}
+          <div className="space-y-5">
+            {/* Publication Status */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0d172c]">
+              <div className="mb-3 flex items-center gap-2.5 border-b border-slate-100 pb-3 dark:border-slate-800">
                 <CheckCircle2 className="h-4 w-4 text-[#034c85] dark:text-sky-400" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t("attributes.Status", "Status")}</h3>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {isId ? "Status Publikasi" : t("attributes.Status", "Publication Status")}
+                </h3>
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className={`inline-block text-xs font-semibold px-2.5 py-1 rounded-full ${form.published ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"}`}>
-                  {form.published ? (isId ? "Diterbitkan" : "Published") : (isId ? "Draf" : "Draft")}
-                </span>
+              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+                {isId
+                  ? "Atribut yang dipublikasikan langsung tersedia di editor produk Admin & Seller."
+                  : "Published attributes are immediately available in Admin & Seller product editors."}
+              </p>
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-[#0b1326]">
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={Boolean(form.published)}
-                  aria-label={t("attributes.Status", "Status")}
-                  onClick={() => updateForm({ published: !form.published })}
                   disabled={isSubmitting}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition focus:outline-none focus:ring-2 focus:ring-[#034c85] focus:ring-offset-2 ${form.published ? "bg-[#034c85]" : "bg-slate-300 dark:bg-slate-700"}`}
+                  onClick={() => updateForm({ published: false })}
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                    !form.published
+                      ? "bg-slate-800 text-white dark:bg-slate-600"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                  }`}
                 >
-                  <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${form.published ? "translate-x-5" : "translate-x-0.5"}`} />
+                  {isId ? "Draf" : "Draft"}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => updateForm({ published: true })}
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                    form.published
+                      ? "bg-[#034c85] text-white"
+                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                  }`}
+                >
+                  {isId ? "Dipublikasikan" : "Published"}
                 </button>
               </div>
             </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 shadow-sm">
-              <div className="flex items-center gap-2.5 pb-3 mb-3 border-b border-slate-100 dark:border-slate-800">
-                <Boxes className="h-4 w-4 text-[#034c85] dark:text-sky-400" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t("attributes.Values", "Values")}</h3>
+            {/* Variant Values */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0d172c]">
+              <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+                <div className="flex items-center gap-2.5">
+                  <Boxes className="h-4 w-4 text-[#034c85] dark:text-sky-400" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {isId ? "Nilai Varian" : t("attributes.Values", "Variant Values")}{" "}
+                    <span className="text-[#fe6f05]">*</span>
+                  </h3>
+                </div>
+                {form.variants.length > 0 ? (
+                  <span className="rounded-full bg-[#034c85]/15 px-2 py-0.5 text-[11px] font-semibold text-[#034c85] dark:bg-sky-500/20 dark:text-sky-300">
+                    {form.variants.length}
+                  </span>
+                ) : null}
               </div>
-              <VariantInput
-                value={form.variants}
-                onChange={(variants) => updateForm({ variants })}
-                disabled={isSubmitting}
-                placeholder={t("attributes.Press enter to add variant", "Press enter to add variant")}
-              />
+
+              <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700/80 dark:bg-[#0b1326]">
+                {form.variants.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {form.variants.map((val) => (
+                      <span
+                        key={val}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#034c85]/25 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 shadow-sm dark:border-sky-500/30 dark:bg-[#132241] dark:text-slate-100"
+                      >
+                        <span>{val}</span>
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() =>
+                            updateForm({ variants: form.variants.filter((item) => item !== val) })
+                          }
+                          aria-label={`${isId ? "Hapus" : "Remove"} ${val}`}
+                          className="text-slate-400 transition hover:text-rose-500"
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs italic text-slate-500 dark:text-slate-400">
+                    {isId
+                      ? "Belum ada nilai. Ketik di bawah atau pilih rekomendasi."
+                      : "No values added yet. Type below or pick a preset."}
+                  </p>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <input
+                    id="admin-attribute-value-input"
+                    type="text"
+                    value={valueDraft}
+                    onChange={(event) => setValueDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addValue();
+                      }
+                    }}
+                    disabled={isSubmitting}
+                    placeholder={isId ? "Ketik nilai lalu Enter..." : "Type value & Enter..."}
+                    className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#fe6f05] dark:border-slate-700 dark:bg-[#101c36] dark:text-slate-100 dark:placeholder:text-slate-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={addValue}
+                    disabled={!toText(valueDraft) || isSubmitting}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[#fe6f05] px-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#e35f00] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Plus size={13} />
+                    <span>{isId ? "Tambah" : "Add"}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 space-y-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <Sparkles size={11} className="text-[#fe6f05]" />
+                  {isId ? "Rekomendasi Cepat:" : "Quick Suggestions:"}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {presets.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => applyPreset(preset.items)}
+                      title={preset.items.join(", ")}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition hover:border-[#fe6f05]/60 hover:text-[#fe6f05] dark:border-slate-700/80 dark:bg-[#101c36] dark:text-slate-300 dark:hover:border-[#fe6f05]/60 dark:hover:text-[#fe6f05]"
+                    >
+                      + {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </section>
           </div>
         </div>
       </form>
 
-      <div className={footerClassName}>
+      <div className={footerClassName || "aaf26-footer"}>
         <div className="flex justify-end gap-3">
           <button
             type="button"
             onClick={onCancel}
             disabled={isSubmitting}
-            className="inline-flex min-h-[44px] h-11 items-center justify-center rounded-xl border border-slate-200 bg-white dark:bg-slate-800 px-5 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#034c85]/20 disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-700 transition"
+            className="inline-flex h-11 min-h-[44px] items-center justify-center rounded-xl border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-[#13203b] dark:text-slate-200 dark:hover:bg-[#1a2b4d]"
           >
-            {t("attributes.Cancel", "Cancel")}
+            {isId ? "Batal" : t("attributes.Cancel", "Cancel")}
           </button>
           <button
             type="submit"
             form={formId}
-            disabled={isSubmitting || !isValid}
-            className="inline-flex min-h-[44px] h-11 items-center justify-center gap-2 rounded-xl bg-[#fe6f05] px-6 text-sm font-semibold text-white shadow-md shadow-[#fe6f05]/25 hover:bg-[#e05f00] focus:outline-none focus:ring-2 focus:ring-[#fe6f05]/30 disabled:opacity-60 transition"
+            disabled={isSubmitting || toText(form.name).length < 2}
+            className="inline-flex h-11 min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#fe6f05] px-6 text-sm font-bold text-white shadow-md shadow-[#fe6f05]/25 transition hover:bg-[#e35f00] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isSubmitting ? t("attributes.Saving...", "Saving...") : actionLabel}
+            {isSubmitting
+              ? isId
+                ? "Menyimpan..."
+                : t("attributes.Saving...", "Saving...")
+              : actionLabel}
           </button>
         </div>
       </div>
@@ -248,69 +531,28 @@ export default function AttributeModal({
   isSubmitting = false,
   submitError = "",
 }) {
-  const { t } = useTranslation("admin");
-
-  const heading =
-    mode === "edit"
-      ? t("attributes.Edit Attribute", "Edit Attribute")
-      : t("attributes.New Attribute", "New Attribute");
+  const { i18n } = useTranslation("admin");
+  const isId =
+    String(i18n.language || "").toLowerCase().startsWith("id") ||
+    (typeof window !== "undefined" &&
+      String(window.localStorage.getItem("adminLanguage") || "").toLowerCase().includes("id"));
 
   if (!open) return null;
 
-  const handleClose = () => {
-    if (isSubmitting) return;
-    onClose?.();
-  };
-
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px]">
-      <button
-        type="button"
-        onClick={handleClose}
-        className="absolute inset-0 cursor-default"
-        aria-label={t("attributes.Close", "Close")}
-      />
-
-      <aside className="absolute right-0 top-0 z-10 flex h-full w-full max-w-[820px] flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950">
-        <div className="border-b border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-[#034c85]/20 bg-[#034c85]/10 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[0.08em] text-[#034c85] dark:border-sky-500/30 dark:bg-sky-950/40 dark:text-sky-300">
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#fe6f05]" />
-                {t("attributes.Catalog Attribute", "Catalog Attribute")}
-              </div>
-              <h2 className="text-xl font-bold tracking-tight text-slate-950 dark:text-slate-50 sm:text-2xl">
-                {heading}
-              </h2>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleClose}
-              disabled={isSubmitting}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 shadow-sm transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700"
-              aria-label={t("attributes.Close", "Close")}
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto">
-          <AttributeFormPanel
-            layoutMode="drawer"
-            mode={mode}
-            attribute={attribute}
-            onSubmit={onSubmit}
-            onCancel={handleClose}
-            isSubmitting={isSubmitting}
-            submitError={submitError}
-            formId="attribute-modal-form"
-            resetSignal={open}
-            footerClassName="border-t border-slate-200 bg-white px-5 py-4 dark:border-slate-800 dark:bg-slate-900"
-          />
-        </div>
-      </aside>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]">
+      <div className="max-h-[90vh] w-full max-w-[920px] overflow-y-auto rounded-2xl shadow-2xl">
+        <AttributeFormPanel
+          mode={mode}
+          attribute={attribute}
+          onSubmit={onSubmit}
+          onCancel={onClose}
+          isSubmitting={isSubmitting}
+          submitError={submitError}
+          formId="attribute-modal-form"
+          resetSignal={open}
+        />
+      </div>
     </div>
   );
 }

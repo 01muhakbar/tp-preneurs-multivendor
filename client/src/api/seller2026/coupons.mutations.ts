@@ -1,6 +1,8 @@
 import {
+  bulkSellerCoupons,
   createSellerCoupon,
   deleteSellerCoupon,
+  importSellerCoupons,
   updateSellerCoupon,
 } from "../sellerCoupons.ts";
 import { runSeller2026Mutation } from "./mutations.ts";
@@ -111,4 +113,26 @@ export async function archiveSeller2026Coupon({
   couponId: number | string;
 }) {
   return runSeller2026Mutation(() => deleteSellerCoupon(storeId, couponId));
+}
+
+export async function importSeller2026Coupons({
+  storeId,
+  file,
+}: {
+  storeId: number | string;
+  file: File;
+}) {
+  return runSeller2026Mutation(() => importSellerCoupons(storeId, file));
+}
+
+export async function bulkSeller2026Coupons({
+  storeId,
+  action,
+  ids,
+}: {
+  storeId: number | string;
+  action: "activate" | "deactivate" | "delete";
+  ids: Array<number | string>;
+}) {
+  return runSeller2026Mutation(() => bulkSellerCoupons(storeId, action, ids));
 }

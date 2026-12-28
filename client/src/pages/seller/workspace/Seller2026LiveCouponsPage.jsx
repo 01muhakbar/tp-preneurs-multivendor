@@ -5,6 +5,8 @@ import {
   AlertTriangle,
   CalendarDays,
   Check,
+  CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -19,12 +21,16 @@ import {
   Search,
   Tag,
   Ticket,
+  Trash2,
   TrendingUp,
   Upload,
+  XCircle,
 } from "lucide-react";
+import CouponImportModal from "../../../components/coupons/CouponImportModal.jsx";
 import Seller2026CouponDrawer from "../../../components/seller2026/coupons/Seller2026CouponDrawer.jsx";
 import { useSeller2026Coupons } from "../../../hooks/seller2026/useSeller2026Coupons.ts";
-import { downloadCsvFile } from "../../../utils/exportFiles.js";
+import { resolveAssetUrl } from "../../../lib/assetUrl.js";
+import { downloadCsvFile, downloadJsonFile } from "../../../utils/exportFiles.js";
 import { useSellerWorkspaceRoute } from "../../../utils/sellerWorkspaceRoute.js";
 import { getSeller2026PagePermissions } from "./seller2026PagePermissions.js";
 import "../../../features/sellerWorkspace2026/Seller2026Coupons.css";
@@ -80,6 +86,21 @@ const getErrorMessage = (error, fallback) =>
   error?.response?.data?.message || error?.message || fallback;
 
 function CouponVisual({ coupon }) {
+  const bannerSrc = resolveAssetUrl(coupon?.bannerImageUrl || "");
+  if (bannerSrc) {
+    return (
+      <span
+        className="s26-coupon-visual"
+        style={{ padding: 0, overflow: "hidden", background: "rgba(15, 23, 42, 0.3)" }}
+      >
+        <img
+          src={bannerSrc}
+          alt={`${coupon.title || coupon.code} banner`}
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        />
+      </span>
+    );
+  }
   const tone = coupon.status === "scheduled"
     ? "violet"
     : coupon.status === "expired"
@@ -165,7 +186,7 @@ function CouponActions({
             disabled={!canArchive || !coupon.canArchive || busy}
             onClick={() => onArchive(coupon)}
           >
-            {isId ? "Arsipkan Kupon" : "Archive Coupon"}
+            {isId ? "Hapus / Arsipkan Kupon" : "Delete / Archive Coupon"}
           </button>
         </div>
       ) : null}
@@ -204,8 +225,12 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
   const [drawerOpen, setDrawerOpen] = useState(isCreateRoute);
   const [editingCoupon, setEditingCoupon] = useState(null);
   const [menuCouponId, setMenuCouponId] = useState(null);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importError, setImportError] = useState("");
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [notice, setNotice] = useState(null);
+  const exportMenuRef = useRef(null);
 
   const handleQueryChange = (patch) => {
     const next = new URLSearchParams(searchParams);
@@ -240,7 +265,9 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
     couponsQuery.creating ||
     couponsQuery.updatingId ||
     couponsQuery.statusChangingId ||
-    couponsQuery.deletingId
+    couponsQuery.deletingId ||
+    couponsQuery.importing ||
+    couponsQuery.bulking
   );
 
   useEffect(() => {
@@ -265,9 +292,35 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
   }, [notice]);
 
   useEffect(() => {
+    if (!exportMenuOpen) return undefined;
+    const closeExport = (event) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", closeExport);
+    return () => document.removeEventListener("mousedown", closeExport);
+  }, [exportMenuOpen]);
+
+  useEffect(() => {
+    const visibleIdSet = new Set(filteredCoupons.map((c) => String(c.id)));
+    setSelectedIds((current) => {
+      let changed = false;
+      const next = new Set();
+      current.forEach((id) => {
+        if (visibleIdSet.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : current;
+    });
+  }, [filteredCoupons]);
+
+  useEffect(() => {
     if (isCreateRoute) {
       setDrawerOpen(true);
       setEditingCoupon(null);
+    } else if (!editingCoupon) {
+      setDrawerOpen(false);
     }
   }, [isCreateRoute]);
 
@@ -302,7 +355,10 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
 
   const openCreate = () => {
     setEditingCoupon(null);
-    setDrawerOpen(true);
+    const target = workspaceRoutes?.coupons
+      ? `${workspaceRoutes.coupons()}/new`
+      : "new";
+    navigate(target);
   };
 
   const openEdit = (coupon) => {
@@ -352,18 +408,130 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
   const archiveCoupon = async (coupon) => {
     setMenuCouponId(null);
     const confirmText = isId
-      ? `Arsipkan kupon ${coupon.code}? Kupon ini akan dinonaktifkan.`
-      : `Archive ${coupon.code}? This deactivates the coupon.`;
+      ? `Hapus kupon ${coupon.code}? Kupon yang belum pernah digunakan di pesanan akan dihapus permanen; jika sudah pernah dipakai di pesanan akan dinonaktifkan (diarsipkan).`
+      : `Delete ${coupon.code}? Unused coupons will be permanently deleted; coupons already used in orders will be deactivated (archived).`;
     if (!window.confirm(confirmText)) return;
     try {
-      await couponsQuery.deleteOrArchiveCoupon(coupon.id);
-      setNotice({ type: "success", text: isId ? "Kupon berhasil diarsipkan." : "Coupon archived." });
+      const result = await couponsQuery.deleteOrArchiveCoupon(coupon.id);
+      if (result?.archived) {
+        setNotice({
+          type: "success",
+          text: isId
+            ? `Kupon ${coupon.code} sudah pernah dipakai di pesanan, sehingga dinonaktifkan (diarsipkan).`
+            : `${coupon.code} was used in orders, so it was deactivated (archived).`,
+        });
+      } else {
+        setNotice({
+          type: "success",
+          text: isId
+            ? `Kupon ${coupon.code} berhasil dihapus permanen.`
+            : `${coupon.code} deleted permanently.`,
+        });
+      }
     } catch (error) {
-      setNotice({ type: "error", text: getErrorMessage(error, isId ? "Gagal mengarsipkan kupon." : "Unable to archive coupon.") });
+      setNotice({ type: "error", text: getErrorMessage(error, isId ? "Gagal menghapus kupon." : "Unable to delete coupon.") });
     }
   };
 
-  const exportCoupons = () => {
+  const handleBulkAction = async (action) => {
+    const ids = Array.from(selectedIds);
+    if (!ids.length) return;
+    if (action === "delete") {
+      const ok = window.confirm(
+        isId
+          ? `Hapus ${ids.length} kupon terpilih? Kupon yang belum dipakai pesanan akan dihapus permanen; yang sudah dipakai akan dinonaktifkan.`
+          : `Delete ${ids.length} selected coupon(s)? Unused coupons will be permanently deleted; used coupons will be archived.`
+      );
+      if (!ok) return;
+    }
+    try {
+      const res = await couponsQuery.bulkActionCoupons({ action, ids });
+      setSelectedIds(new Set());
+      if (action === "activate") {
+        setNotice({
+          type: "success",
+          text: isId ? `${res?.affected ?? ids.length} kupon diaktifkan.` : `${res?.affected ?? ids.length} coupon(s) activated.`,
+        });
+      } else if (action === "deactivate") {
+        setNotice({
+          type: "success",
+          text: isId ? `${res?.affected ?? ids.length} kupon dinonaktifkan.` : `${res?.affected ?? ids.length} coupon(s) deactivated.`,
+        });
+      } else {
+        const deleted = Number(res?.deleted || 0);
+        const archived = Number(res?.archived || 0);
+        setNotice({
+          type: "success",
+          text: isId
+            ? `${deleted} kupon dihapus permanen${archived > 0 ? `, ${archived} kupon diarsipkan` : ""}.`
+            : `${deleted} coupon(s) deleted${archived > 0 ? `, ${archived} archived` : ""}.`,
+        });
+      }
+    } catch (error) {
+      setNotice({
+        type: "error",
+        text: getErrorMessage(error, isId ? "Gagal menjalankan aksi massal." : "Bulk action failed."),
+      });
+    }
+  };
+
+  const handleImportSubmit = async (file) => {
+    if (!file) return;
+    setImportError("");
+    try {
+      const summary = await couponsQuery.importCoupons(file);
+      setImportModalOpen(false);
+      const created = Number(summary?.created || 0);
+      const updated = Number(summary?.updated || 0);
+      const failed = Number(summary?.failed || 0);
+      setNotice({
+        type: failed > 0 ? "error" : "success",
+        text: isId
+          ? `Impor selesai: ${created} dibuat, ${updated} diperbarui, ${failed} gagal.`
+          : `Import complete: ${created} created, ${updated} updated, ${failed} failed.`,
+      });
+    } catch (error) {
+      setImportError(getErrorMessage(error, isId ? "Gagal mengimpor kupon." : "Failed to import coupons."));
+    }
+  };
+
+  const exportCoupons = (format = "csv") => {
+    setExportMenuOpen(false);
+    if (!filteredCoupons.length) {
+      setNotice({
+        type: "error",
+        text: isId ? "Tidak ada kupon untuk diekspor." : "No coupons available to export.",
+      });
+      return;
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (format === "json") {
+      const items = filteredCoupons.map((coupon) => ({
+        campaignName: coupon.title,
+        code: coupon.code,
+        discountType: coupon.discountType === "fixed" ? "fixed" : "percent",
+        amount: Number(coupon.amount || 0),
+        minSpend: Number(coupon.minSpend || 0),
+        active: Boolean(coupon.active),
+        startsAt: coupon.startsAt || null,
+        expiresAt: coupon.expiresAt || null,
+        bannerImageUrl: coupon.bannerImageUrl || null,
+      }));
+      downloadJsonFile(
+        {
+          format: "seller-coupons.export.v1",
+          exportedAt: new Date().toISOString(),
+          total: items.length,
+          items,
+        },
+        `seller-coupons-${stamp}.json`
+      );
+      setNotice({
+        type: "success",
+        text: isId ? `${items.length} kupon diekspor ke JSON.` : `${items.length} coupon(s) exported as JSON.`,
+      });
+      return;
+    }
     const rows = filteredCoupons.map((coupon) => ({
       campaign: coupon.title,
       code: coupon.code,
@@ -373,8 +541,8 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
       usage: coupon.usageLimit ? `${coupon.usageCount}/${coupon.usageLimit}` : `${coupon.usageCount} ${isId ? "terpakai" : "used"}`,
       status: statusLabel(coupon.status, isId),
     }));
-    downloadCsvFile(getExportColumns(isId), rows, `seller-coupons-${new Date().toISOString().slice(0, 10)}.csv`);
-    setNotice({ type: "success", text: isId ? `${rows.length} kupon berhasil diekspor.` : `${rows.length} coupon(s) exported.` });
+    downloadCsvFile(getExportColumns(isId), rows, `seller-coupons-${stamp}.csv`);
+    setNotice({ type: "success", text: isId ? `${rows.length} kupon berhasil diekspor ke CSV.` : `${rows.length} coupon(s) exported as CSV.` });
   };
 
   const copyCode = async (code) => {
@@ -456,6 +624,24 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
     },
   ];
 
+  if (drawerOpen) {
+    return (
+      <Seller2026CouponDrawer
+        open={true}
+        coupon={editingCoupon}
+        storeName={sellerContext?.store?.name || ""}
+        canManageStatus={couponsQuery.canManageStatus}
+        isSubmitting={couponsQuery.creating || Boolean(couponsQuery.updatingId)}
+        isId={isId}
+        onClose={() => {
+          if (busy) return;
+          closeDrawer();
+        }}
+        onSubmit={submitCoupon}
+      />
+    );
+  }
+
   return (
     <div className="s26-coupons">
       <nav className="s26-coupons-breadcrumb" aria-label="Breadcrumb">
@@ -471,8 +657,52 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
           <p>{isId ? "Kelola kupon diskon toko." : "Manage store coupons."}</p>
         </div>
         <div className="s26-coupons-header__actions">
-          <button type="button" onClick={exportCoupons}><Download size={17} />{isId ? "Ekspor" : "Export"}</button>
-          <button type="button" disabled title={isId ? "Fitur impor belum tersedia untuk toko ini." : "Coupon import is not enabled for this workspace."}><Upload size={17} />{isId ? "Impor" : "Import"}</button>
+          <div ref={exportMenuRef} style={{ position: "relative" }}>
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={exportMenuOpen}
+            >
+              <Download size={17} />
+              {isId ? "Ekspor" : "Export"}
+              <ChevronDown size={14} />
+            </button>
+            {exportMenuOpen ? (
+              <div
+                className="s26-coupon-menu"
+                role="menu"
+                style={{ left: 0, right: "auto", top: "calc(100% + 6px)", minWidth: 160, zIndex: 50 }}
+              >
+                <button type="button" role="menuitem" onClick={() => exportCoupons("csv")}>
+                  {isId ? "Ekspor CSV" : "Export CSV"}
+                </button>
+                <button type="button" role="menuitem" onClick={() => exportCoupons("json")}>
+                  {isId ? "Ekspor JSON" : "Export JSON"}
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            disabled={!couponsQuery.canCreate || busy}
+            title={
+              couponsQuery.canCreate
+                ? isId
+                  ? "Impor kupon dari JSON atau CSV"
+                  : "Import coupons from JSON or CSV"
+                : isId
+                  ? "Membutuhkan izin buat kupon"
+                  : "Requires coupon create permission"
+            }
+            onClick={() => {
+              setImportError("");
+              setImportModalOpen(true);
+            }}
+          >
+            <Upload size={17} />
+            {isId ? "Impor" : "Import"}
+          </button>
           <button
             type="button"
             className="is-primary"
@@ -484,6 +714,84 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
           </button>
         </div>
       </header>
+
+      {selectedIds.size > 0 ? (
+        <div
+          className="s26-coupon-notice is-success"
+          style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}
+        >
+          <span>
+            {isId
+              ? `${selectedIds.size} kupon dipilih`
+              : `${selectedIds.size} coupon(s) selected`}
+          </span>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              disabled={!couponsQuery.canManageStatus || busy}
+              onClick={() => handleBulkAction("activate")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                height: 34,
+                padding: "0 12px",
+                borderRadius: 8,
+                border: "1px solid currentColor",
+                background: "transparent",
+                color: "inherit",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <CheckCircle2 size={14} />
+              {isId ? "Aktifkan" : "Activate"}
+            </button>
+            <button
+              type="button"
+              disabled={!couponsQuery.canManageStatus || busy}
+              onClick={() => handleBulkAction("deactivate")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                height: 34,
+                padding: "0 12px",
+                borderRadius: 8,
+                border: "1px solid currentColor",
+                background: "transparent",
+                color: "inherit",
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              <XCircle size={14} />
+              {isId ? "Nonaktifkan" : "Deactivate"}
+            </button>
+            <button
+              type="button"
+              disabled={!couponsQuery.canDelete || busy}
+              onClick={() => handleBulkAction("delete")}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                height: 34,
+                padding: "0 12px",
+                borderRadius: 8,
+                border: "1px solid #e11d48",
+                background: "rgba(225, 29, 72, 0.12)",
+                color: "#e11d48",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <Trash2 size={14} />
+              {isId ? "Hapus" : "Delete"}
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {notice ? (
         <div className={`s26-coupon-notice is-${notice.type}`} role="status">
@@ -723,17 +1031,28 @@ export default function Seller2026LiveCouponsPage({ initialCreateOpen = false })
         </footer>
       </section>
 
-      <Seller2026CouponDrawer
-        open={drawerOpen}
-        coupon={editingCoupon}
-        canManageStatus={couponsQuery.canManageStatus}
-        isSubmitting={couponsQuery.creating || Boolean(couponsQuery.updatingId)}
-        isId={isId}
-        onClose={() => {
-          if (busy) return;
-          closeDrawer();
-        }}
-        onSubmit={submitCoupon}
+      <CouponImportModal
+        open={importModalOpen}
+        onClose={() => !couponsQuery.importing && setImportModalOpen(false)}
+        onImport={handleImportSubmit}
+        isSubmitting={couponsQuery.importing}
+        errorMessage={importError}
+        accept="application/json,.json,text/csv,.csv"
+        title={isId ? "Impor Kupon Toko" : "Import Store Coupons"}
+        description={
+          isId
+            ? "Unggah berkas JSON atau CSV untuk menambahkan atau memperbarui kupon khusus toko ini."
+            : "Upload a JSON or CSV file to create or update store-scoped coupons for this store."
+        }
+        helperText={
+          isId
+            ? "Format yang diterima: JSON atau CSV hasil ekspor kupon (kolom: code, campaignName, discountType, amount, minSpend)."
+            : "Accepted formats: JSON or CSV coupon export (fields: code, campaignName, discountType, amount, minSpend)."
+        }
+        confirmLabel={isId ? "Impor Sekarang" : "Import Now"}
+        closeLabel={isId ? "Batal" : "Cancel"}
+        selectPrompt={isId ? "Pilih berkas JSON / CSV kupon" : "Choose JSON or CSV coupon file"}
+        importingLabel={isId ? "Mengimpor..." : "Importing..."}
       />
     </div>
   );

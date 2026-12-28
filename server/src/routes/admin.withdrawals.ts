@@ -2,8 +2,10 @@ import express, { Request, Response } from "express";
 import fs from "fs";
 import path from "path";
 import multer from "multer";
+import { Op } from "sequelize";
 import { StoreWithdrawal } from "../models/StoreWithdrawal.js";
 import { Store } from "../models/Store.js";
+import { saveMediaAssetToDb } from "../services/mediaAsset.service.js";
 import {
   calculateWithdrawalBalance,
   transitionWithdrawalStatus,
@@ -65,6 +67,7 @@ const listWithdrawals = async (req: Request, res: Response) => {
     const limit = Math.min(toPositiveInteger(req.query.limit, 20), 100);
     const offset = (page - 1) * limit;
     const status = String(req.query.status || "").trim().toUpperCase();
+    const search = String(req.query.q || req.query.search || "").trim();
     const whereClause: any = {};
 
     if (status) {
@@ -78,19 +81,74 @@ const listWithdrawals = async (req: Request, res: Response) => {
       whereClause.status = status;
     }
 
-    const { count, rows } = await StoreWithdrawal.findAndCountAll({
-      where: whereClause,
-      include: [
-        {
-          model: Store,
-          as: "store",
-          attributes: ["id", "name", "slug"],
-        },
-      ],
-      order: [["requestedAt", "DESC"]],
-      limit,
-      offset,
-    });
+    if (search) {
+      const likeTerm = `%${search}%`;
+      const numericId = Number(search.replace(/^#/, ""));
+      const orConditions: any[] = [
+        { bankName: { [Op.like]: likeTerm } },
+        { accountName: { [Op.like]: likeTerm } },
+        { accountNumber: { [Op.like]: likeTerm } },
+        { "$store.name$": { [Op.like]: likeTerm } },
+        { "$store.slug$": { [Op.like]: likeTerm } },
+      ];
+      if (Number.isInteger(numericId) && numericId > 0) {
+        orConditions.push({ id: numericId });
+      }
+      whereClause[Op.or] = orConditions;
+    }
+
+    const [{ count, rows }, allSummaryRows] = await Promise.all([
+      StoreWithdrawal.findAndCountAll({
+        where: whereClause,
+        include: [
+          {
+            model: Store,
+            as: "store",
+            attributes: ["id", "name", "slug"],
+          },
+        ],
+        order: [["requestedAt", "DESC"]],
+        limit,
+        offset,
+        subQuery: false,
+      }),
+      StoreWithdrawal.findAll({
+        attributes: ["status", "amount", "adminFeeAmount", "netTransferAmount"],
+      }),
+    ]);
+
+    const summary = allSummaryRows.reduce(
+      (acc, row: any) => {
+        const code = String(row.getDataValue?.("status") ?? row.status ?? "").toUpperCase();
+        acc.total += 1;
+        if (code === "PENDING") acc.pending += 1;
+        else if (code === "PROCESSING") acc.processing += 1;
+        else if (code === "COMPLETED") {
+          acc.completed += 1;
+          const amount = Number(row.getDataValue?.("amount") ?? row.amount ?? 0);
+          const fee = Number(row.getDataValue?.("adminFeeAmount") ?? row.adminFeeAmount ?? 6500);
+          const rawNet = row.getDataValue?.("netTransferAmount") ?? row.netTransferAmount;
+          const net =
+            rawNet !== undefined && rawNet !== null && Number(rawNet) > 0
+              ? Number(rawNet)
+              : Math.max(0, amount - fee);
+          acc.totalDisbursed += Number.isFinite(net) ? net : 0;
+        } else if (code === "REJECTED") {
+          acc.rejected += 1;
+        }
+        return acc;
+      },
+      {
+        total: 0,
+        pending: 0,
+        processing: 0,
+        completed: 0,
+        rejected: 0,
+        totalDisbursed: 0,
+      }
+    );
+
+    const totalPages = Math.max(1, Math.ceil(Number(count || 0) / limit));
 
     return res.status(200).json({
       success: true,
@@ -99,6 +157,8 @@ const listWithdrawals = async (req: Request, res: Response) => {
         total: count,
         page,
         limit,
+        totalPages,
+        summary,
       },
     });
   } catch (error: any) {
@@ -163,7 +223,7 @@ const uploadWithdrawalProof = async (req: Request, res: Response) => {
     });
   }
 
-  proofUpload.single("file")(req, res, (error: any) => {
+  proofUpload.single("file")(req, res, async (error: any) => {
     if (error) {
       if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
         return res.status(400).json({
@@ -187,11 +247,47 @@ const uploadWithdrawalProof = async (req: Request, res: Response) => {
     }
 
     const proofImageUrl = `/uploads/withdrawals/${req.file.filename}`;
+    const uploadedByUserId = toPositiveInteger((req as any)?.user?.id) || null;
+
+    try {
+      await saveMediaAssetToDb({
+        storageKey: proofImageUrl,
+        filePath: req.file.path,
+        mimeType: req.file.mimetype,
+        uploadedByUserId,
+      });
+    } catch (dbError) {
+      console.error("[admin/withdrawals/proof] failed to persist proof to database", dbError);
+      return res.status(500).json({
+        success: false,
+        code: "WITHDRAWAL_PROOF_PERSIST_FAILED",
+        message: "Failed to persist transfer proof image to database.",
+      });
+    }
+
+    const mirrorDirs = [
+      path.resolve(process.cwd(), "server/public/uploads/withdrawals"),
+      path.resolve(process.cwd(), "public/uploads/withdrawals"),
+      path.resolve(process.cwd(), "server/uploads/withdrawals"),
+    ];
+    for (const dir of mirrorDirs) {
+      try {
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        const dest = path.join(dir, req.file.filename);
+        if (req.file.path && req.file.path !== dest && !fs.existsSync(dest)) {
+          fs.copyFileSync(req.file.path, dest);
+        }
+      } catch {
+        // Best-effort local disk cache; DB remains source of truth.
+      }
+    }
+
     return res.status(201).json({
       success: true,
       data: {
         proofImageUrl,
         filename: req.file.filename,
+        persisted: true,
       },
       message: "Transfer proof uploaded successfully.",
     });

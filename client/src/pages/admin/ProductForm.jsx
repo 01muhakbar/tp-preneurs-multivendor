@@ -283,6 +283,10 @@ const normalizeVariationState = (value) => {
         price: normalizeVariantNumber(entry?.price),
         salePrice: normalizeVariantNumber(entry?.salePrice),
         quantity: normalizeVariantQuantity(entry?.quantity),
+        status:
+          String(entry?.status || "active").trim().toLowerCase() === "inactive"
+            ? "inactive"
+            : "active",
         image: entry?.image ? String(entry.image) : null,
       };
     })
@@ -512,15 +516,39 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
     queryFn: () => fetchAdminCategories({ page: 1, limit: 200 }),
   });
   const attributesQuery = useQuery({
-    queryKey: ["admin-product-attributes"],
+    queryKey: ["admin-product-attributes", form.storeId],
     queryFn: async () => {
-        const response = await fetchAdminAttributes({
+      const requests = [
+        fetchAdminAttributes({
           scope: "global",
           status: "active",
           published: true,
-          limit: 250,
+          limit: 100,
+        }),
+      ];
+      const numericStoreId = Number(form.storeId);
+      if (form.storeId !== "global" && Number.isInteger(numericStoreId) && numericStoreId > 0) {
+        requests.push(
+          fetchAdminAttributes({
+            scope: "store",
+            storeId: numericStoreId,
+            status: "active",
+            published: true,
+            limit: 100,
+          })
+        );
+      }
+      const responses = await Promise.all(requests);
+      const merged = new Map();
+      responses.forEach((response) => {
+        (Array.isArray(response?.data) ? response.data : []).forEach((attr) => {
+          const id = Number(attr?.id);
+          if (Number.isInteger(id) && id > 0 && !merged.has(id)) {
+            merged.set(id, attr);
+          }
         });
-      return Array.isArray(response?.data) ? response.data : [];
+      });
+      return Array.from(merged.values());
     },
   });
   const storeProfilesQuery = useQuery({
@@ -1273,12 +1301,29 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
 
   const setAllAttributeValues = (attribute, values) => {
     setSelectedAttributeValues((prev) => {
+      const existing = prev.find((entry) => Number(entry.attributeId) === Number(attribute.id));
+      const currentValues = Array.isArray(existing?.values) ? existing.values : [];
+      const keyOf = (val) => String(val?.id ?? val?.value ?? "").toLowerCase();
+      const targetKeys = new Set(values.map(keyOf));
+      const allTargetSelected =
+        values.length > 0 && values.every((val) => currentValues.some((c) => keyOf(c) === keyOf(val)));
+
+      let nextValues;
+      if (allTargetSelected) {
+        // Deselect all currently visible/filtered values
+        nextValues = currentValues.filter((c) => !targetKeys.has(keyOf(c)));
+      } else {
+        // Merge currently visible/filtered values with already selected values
+        const mergedMap = new Map(currentValues.map((c) => [keyOf(c), c]));
+        values.forEach((val) => mergedMap.set(keyOf(val), val));
+        nextValues = Array.from(mergedMap.values());
+      }
+
       const nextEntry = {
         attributeId: Number(attribute.id),
-        values,
+        values: nextValues,
       };
-      const hasExisting = prev.some((entry) => Number(entry.attributeId) === Number(attribute.id));
-      if (!hasExisting) return [...prev, nextEntry];
+      if (!existing) return [...prev, nextEntry];
       return prev.map((entry) =>
         Number(entry.attributeId) === Number(attribute.id) ? nextEntry : entry
       );
@@ -1341,6 +1386,7 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
         price: normalizeVariantNumber(form.price),
         salePrice: resolveSalePriceValue(form.salePrice),
         quantity: normalizeVariantQuantity(form.stock),
+        status: "active",
         image: form.imageUrl || null,
       };
     });
@@ -1381,6 +1427,10 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
       setNotice({ type: "error", message: "Variant image must be JPG, PNG, or WEBP." });
       return;
     }
+    if (Number(file.size || 0) > MAX_PRODUCT_IMAGE_SIZE) {
+      setNotice({ type: "error", message: "Variant image must be 5MB or smaller." });
+      return;
+    }
 
     try {
       setVariantImageUploadingId(variantId);
@@ -1399,6 +1449,22 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
     } finally {
       setVariantImageUploadingId(null);
     }
+  };
+
+  const handleRemoveVariantImage = (variantId) => {
+    updateVariantField(variantId, "image", null);
+  };
+
+  const handleSyncStockFromVariants = () => {
+    const totalActiveStock = variants
+      .filter((v) => (v.status || "active") !== "inactive")
+      .reduce((sum, v) => sum + Math.max(0, Number(v.quantity || 0)), 0);
+    setForm((prev) => ({ ...prev, stock: String(totalActiveStock) }));
+    toast.success(
+      isIdLocale
+        ? `Stok induk disinkronkan menjadi ${totalActiveStock}.`
+        : `Parent stock synced to ${totalActiveStock}.`
+    );
   };
 
   const submitProduct = async ({ intent = "publish" } = {}) => {
@@ -1462,23 +1528,36 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
       });
       return;
     }
-    if (
-      hasVariants &&
-      variants.some(
-        (variant) =>
-          variant.salePrice != null &&
-          variant.price != null &&
-          Number(variant.salePrice) > Number(variant.price)
-      )
-    ) {
-      setNotice({
-        type: "error",
-        message: "Variant sale price cannot be greater than variant price.",
+    if (hasVariants) {
+      if (selectedAttributes.length === 0 || variants.length === 0) {
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? "Produk dengan varian harus memiliki minimal 1 atribut dan 1 kombinasi varian. Klik 'Generate Kombinasi Varian' atau matikan opsi varian."
+            : "Products with variants must have at least one attribute and one generated variant. Click 'Generate Variants' or turn variants off.",
+        });
+        setActiveTab("combination");
+        setWizardStep(4);
+        setMaxVisitedWizardStep((current) => Math.max(current, 4));
+        return;
+      }
+      const invalidSalePriceVariant = variants.find((variant) => {
+        const vPrice = normalizeVariantNumber(variant.price);
+        const vSale = resolveSalePriceValue(variant.salePrice);
+        return vSale != null && vPrice != null && vSale >= vPrice;
       });
-      setActiveTab("combination");
-      setWizardStep(4);
-      setMaxVisitedWizardStep((current) => Math.max(current, 4));
-      return;
+      if (invalidSalePriceVariant) {
+        setNotice({
+          type: "error",
+          message: isIdLocale
+            ? `Harga promo varian "${invalidSalePriceVariant.combination}" harus lebih rendah dari harga normal varian.`
+            : `Sale price for variant "${invalidSalePriceVariant.combination}" must be lower than its regular price.`,
+        });
+        setActiveTab("combination");
+        setWizardStep(4);
+        setMaxVisitedWizardStep((current) => Math.max(current, 4));
+        return;
+      }
     }
 
     try {
@@ -1731,17 +1810,30 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
     }
 
     if (step === 4) {
-      if (
-        hasVariants &&
-        variants.some(
-          (variant) =>
-            variant.salePrice != null &&
-            variant.price != null &&
-            Number(variant.salePrice) > Number(variant.price)
-        )
-      ) {
-        setNotice({ type: "error", message: "Variant sale price cannot be greater than variant price." });
-        return false;
+      if (hasVariants) {
+        if (selectedAttributes.length === 0 || variants.length === 0) {
+          setNotice({
+            type: "error",
+            message: isIdLocale
+              ? "Produk dengan varian memerlukan minimal 1 atribut dan 1 kombinasi varian. Klik 'Generate Kombinasi Varian' atau matikan opsi varian."
+              : "Products with variants require at least one attribute and one generated variant. Click 'Generate Variants' or turn variants off.",
+          });
+          return false;
+        }
+        const invalidSalePriceVariant = variants.find((variant) => {
+          const vPrice = normalizeVariantNumber(variant.price);
+          const vSale = resolveSalePriceValue(variant.salePrice);
+          return vSale != null && vPrice != null && vSale >= vPrice;
+        });
+        if (invalidSalePriceVariant) {
+          setNotice({
+            type: "error",
+            message: isIdLocale
+              ? `Harga promo varian "${invalidSalePriceVariant.combination}" harus lebih rendah dari harga normal varian.`
+              : `Sale price for variant "${invalidSalePriceVariant.combination}" must be lower than its regular price.`,
+          });
+          return false;
+        }
       }
     }
 
@@ -1890,6 +1982,8 @@ export default function ProductForm({ mode = "page", onClose, onSuccess, product
         onVariantFieldChange={updateVariantField}
         onRemoveVariant={removeVariant}
         onVariantImageUpload={handleVariantImageUpload}
+        onRemoveVariantImage={handleRemoveVariantImage}
+        onSyncStockFromVariants={handleSyncStockFromVariants}
         onToggleCategory={onToggleCategory}
         onTagInputChange={setTagInput}
         onTagKeyDown={handleTagKeyDown}

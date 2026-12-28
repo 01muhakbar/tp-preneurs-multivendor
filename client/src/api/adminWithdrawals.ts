@@ -1,8 +1,14 @@
 import { api } from "./axios";
 
-export const listAdminWithdrawals = async (page = 1, limit = 20, status = "") => {
+export const listAdminWithdrawals = async (
+  page = 1,
+  limit = 20,
+  status = "",
+  q = ""
+) => {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (status) params.append("status", status);
+  if (q && q.trim()) params.append("q", q.trim());
 
   const response = await api.get(`/admin/withdrawals?${params.toString()}`);
   return response.data;

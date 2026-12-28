@@ -1,5 +1,7 @@
-import { ChevronRight, Pencil, RefreshCw, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { Check, ChevronRight, Copy, Pencil, RefreshCw, RotateCcw } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { resolveAssetUrl } from "../../../lib/assetUrl.js";
 import { formatCurrency } from "../../../utils/format.js";
 import "./admin-coupons-2026.css";
 
@@ -114,6 +116,20 @@ export default function CouponDetail2026View({
 }) {
   const { t, i18n } = useTranslation("admin");
   const isId = String(i18n.language || "").toLowerCase().startsWith("id");
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyCode = async () => {
+    if (!coupon?.code) return;
+    try {
+      await navigator.clipboard.writeText(coupon.code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const bannerUrl = resolveAssetUrl(coupon?.bannerImageUrl || "");
 
   const statusObj = coupon ? resolveCouponStatus(coupon, isId) : null;
   const isActive = coupon ? resolveCouponActive(coupon) : false;
@@ -206,9 +222,46 @@ export default function CouponDetail2026View({
           <div>
             <span className="ac26-detail-kicker">{isId ? "Detail Kupon" : t("coupons.Coupon Details", "Coupon Details")}</span>
             <h2 id="ac26-detail-title">{title}</h2>
-            <p>{coupon.code || "-"}</p>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 4 }}>
+              <p style={{ margin: 0 }}>{coupon.code || "-"}</p>
+              {coupon.code ? (
+                <button
+                  type="button"
+                  className="ac26-code-copy-btn"
+                  onClick={handleCopyCode}
+                  title={copied ? (isId ? "Kode tersalin!" : "Copied!") : (isId ? "Salin kode" : "Copy code")}
+                  aria-label={isId ? "Salin kode kupon" : "Copy coupon code"}
+                >
+                  {copied ? <Check size={14} style={{ color: "#10b981" }} /> : <Copy size={14} />}
+                </button>
+              ) : null}
+            </div>
           </div>
         </header>
+
+        {bannerUrl ? (
+          <section className="ac26-detail-section" style={{ marginBottom: 16 }}>
+            <h3>{isId ? "Banner Kupon" : "Coupon Banner"}</h3>
+            <div
+              style={{
+                borderRadius: 12,
+                overflow: "hidden",
+                border: "1px solid var(--ac26-border, rgba(148, 163, 184, 0.2))",
+                background: "var(--ac26-surface-soft, rgba(15, 23, 42, 0.25))",
+                maxHeight: 240,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <img
+                src={bannerUrl}
+                alt={`${title} banner`}
+                style={{ width: "100%", maxHeight: 240, objectFit: "contain" }}
+              />
+            </div>
+          </section>
+        ) : null}
 
         <section className="ac26-detail-summary" aria-label={isId ? "Ringkasan kupon" : "Coupon overview"}>
           <div>

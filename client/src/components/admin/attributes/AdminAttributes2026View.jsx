@@ -312,9 +312,11 @@ export default function AdminAttributes2026View({
 
   const fileInputRef = useRef(null);
   const openMenuRef = useRef(null);
+  const exportMenuRef = useRef(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [openActionMenuId, setOpenActionMenuId] = useState(null);
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [viewMode, setViewMode] = useState("table");
 
   const typeOptions = useMemo(
@@ -394,7 +396,25 @@ export default function AdminAttributes2026View({
   useEffect(() => {
     setOpenActionMenuId(null);
     setBulkMenuOpen(false);
+    setExportMenuOpen(false);
   }, [attributes, filters]);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (exportMenuRef.current?.contains(event.target)) return;
+      setExportMenuOpen(false);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setExportMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [exportMenuOpen]);
 
   const handleImportChange = (event) => {
     const file = event.target.files?.[0] || null;
@@ -425,9 +445,46 @@ export default function AdminAttributes2026View({
           </nav>
         </div>
         <div className="aa26-header__actions">
-          <ActionButton icon={Download} onClick={() => onExport("json")}>
-            {t("attributes.Export", "Export")}
-          </ActionButton>
+          <div className="aa26-more-actions" ref={exportMenuRef}>
+            <ActionButton
+              icon={Download}
+              onClick={() => setExportMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={exportMenuOpen}
+            >
+              {t("attributes.Export", "Export")}
+            </ActionButton>
+            {exportMenuOpen ? (
+              <div
+                className="aa26-more-menu"
+                role="menu"
+                style={{ left: 0, right: "auto", top: "calc(100% + 4px)", bottom: "auto", minWidth: 150, zIndex: 100 }}
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExport("csv");
+                  }}
+                >
+                  <Download size={14} />
+                  <span>{isIndo ? "Ekspor CSV" : "Export CSV"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExport("json");
+                  }}
+                >
+                  <Download size={14} />
+                  <span>{isIndo ? "Ekspor JSON" : "Export JSON"}</span>
+                </button>
+              </div>
+            ) : null}
+          </div>
           <ActionButton icon={Upload} onClick={() => fileInputRef.current?.click()}>
             {t("attributes.Import", "Import")}
           </ActionButton>
@@ -750,8 +807,50 @@ export default function AdminAttributes2026View({
                           type="button"
                           className="aa26-values-pill"
                           onClick={() => onManageValues(attribute)}
+                          title={
+                            Array.isArray(attribute.values) && attribute.values.length > 0
+                              ? attribute.values.join(", ")
+                              : undefined
+                          }
+                          style={{
+                            display: "inline-flex",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            gap: "4px",
+                            maxWidth: "100%",
+                          }}
                         >
-                          <span>{valueCount} {t(valueCount === 1 ? "attributes.value" : "attributes.values", valueCount === 1 ? "value" : "values")}</span>
+                          {Array.isArray(attribute.values) && attribute.values.length > 0 ? (
+                            <>
+                              {attribute.values.slice(0, 3).map((val) => (
+                                <span
+                                  key={val}
+                                  style={{
+                                    padding: "1px 6px",
+                                    borderRadius: "6px",
+                                    background: "rgba(3, 76, 133, 0.22)",
+                                    fontSize: "11px",
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {val}
+                                </span>
+                              ))}
+                              {attribute.values.length > 3 ? (
+                                <span style={{ fontSize: "11px", opacity: 0.85 }}>
+                                  +{attribute.values.length - 3}
+                                </span>
+                              ) : null}
+                            </>
+                          ) : (
+                            <span>
+                              {valueCount}{" "}
+                              {t(
+                                valueCount === 1 ? "attributes.value" : "attributes.values",
+                                valueCount === 1 ? "value" : "values"
+                              )}
+                            </span>
+                          )}
                         </button>
                       </td>
                       <td>

@@ -309,8 +309,15 @@ export default function AdminCouponsPage() {
   const [operationError, setOperationError] = useState("");
 
   const params = useMemo(
-    () => ({ page, limit, q: appliedSearch || undefined }),
-    [page, limit, appliedSearch]
+    () => ({
+      page,
+      limit,
+      q: appliedSearch || undefined,
+      scopeType: scopeTypeFilter !== "all" ? scopeTypeFilter : undefined,
+      discountType: discountTypeFilter !== "all" ? discountTypeFilter : undefined,
+      status: statusFilter !== "all" ? statusFilter : undefined,
+    }),
+    [page, limit, appliedSearch, scopeTypeFilter, discountTypeFilter, statusFilter]
   );
 
   const couponsQuery = useQuery({
@@ -345,8 +352,8 @@ export default function AdminCouponsPage() {
 
   const bulkDeleteMutation = useMutation({
     mutationFn: async (ids) => {
-      await Promise.all(ids.map((id) => deleteAdminCoupon(id)));
-      return ids.length;
+      const result = await bulkAdminCoupons("delete", ids);
+      return Number(result?.affected ?? ids.length);
     },
   });
 
@@ -407,13 +414,29 @@ export default function AdminCouponsPage() {
   const items = Array.isArray(couponsQuery.data?.data?.items)
     ? couponsQuery.data.data.items
     : EMPTY_COUPONS;
+  const displayItems = useMemo(
+    () =>
+      items.map((coupon) => {
+        const id = Number(coupon?.id);
+        if (id && typeof publishedOverrides[id] === "boolean") {
+          return {
+            ...coupon,
+            active: publishedOverrides[id],
+            published: publishedOverrides[id],
+          };
+        }
+        return coupon;
+      }),
+    [items, publishedOverrides]
+  );
   const filteredItems = useMemo(
     () =>
-      items.filter((coupon) => {
+      displayItems.filter((coupon) => {
         const published = resolvePublished(coupon, publishedOverrides);
         const status = resolveStatus(coupon, published);
-        if (discountTypeFilter !== "all" && coupon.discountType !== discountTypeFilter) return false;
+        if (discountTypeFilter && discountTypeFilter !== "all" && coupon.discountType !== discountTypeFilter) return false;
         if (
+          scopeTypeFilter &&
           scopeTypeFilter !== "all" &&
           String(coupon.scopeType || "PLATFORM").toUpperCase() !== scopeTypeFilter
         )
@@ -426,7 +449,7 @@ export default function AdminCouponsPage() {
         if (statusFilter === "scheduled" && status.label !== "Scheduled") return false;
         return true;
       }),
-    [items, discountTypeFilter, scopeTypeFilter, publishedFilter, publishedOverrides, statusFilter]
+    [displayItems, discountTypeFilter, scopeTypeFilter, publishedFilter, publishedOverrides, statusFilter]
   );
   const storeOptions = Array.isArray(couponMetaQuery.data?.data?.stores)
     ? couponMetaQuery.data.data.stores
@@ -444,11 +467,20 @@ export default function AdminCouponsPage() {
   );
 
   const stats = useMemo(() => {
-    const total = meta?.total || items.length;
+    const serverSummary = meta?.summary;
+    if (serverSummary && typeof serverSummary.total === "number") {
+      return {
+        total: Number(serverSummary.total || 0),
+        published: Number(serverSummary.published || 0),
+        platform: Number(serverSummary.platform || 0),
+        store: Number(serverSummary.store || 0),
+      };
+    }
+    const total = meta?.total || displayItems.length;
     let published = 0;
     let platform = 0;
     let store = 0;
-    items.forEach((coupon) => {
+    displayItems.forEach((coupon) => {
       const isPub = resolvePublished(coupon, publishedOverrides);
       if (isPub) published++;
       if (String(coupon.scopeType || "PLATFORM").toUpperCase() === "STORE") {
@@ -458,7 +490,7 @@ export default function AdminCouponsPage() {
       }
     });
     return { total, published, platform, store };
-  }, [items, meta?.total, publishedOverrides]);
+  }, [displayItems, meta?.summary, meta?.total, publishedOverrides]);
   const isDeletePending = deleteMutation.isPending || bulkDeleteMutation.isPending;
   const isBulkPending = bulkMutation.isPending;
   const isCreateBusy = Boolean(createMutation.isPending || createMutation.isLoading);
@@ -572,51 +604,44 @@ export default function AdminCouponsPage() {
     const scope = resolveCouponScope(coupon);
     const published = resolvePublished(coupon, {});
     const status = resolveStatus(coupon, published);
+    const rawDiscountType = coupon?.discountType === "fixed" ? "fixed" : "percent";
     return {
       id: coupon?.id ?? null,
       campaignName: resolveCampaignName(coupon),
       code: toText(coupon?.code).toUpperCase(),
       scope: scope.label,
       store: scope.scopeType === "STORE" ? scope.storeLabel : "",
-      discountType: coupon?.discountType === "fixed" ? "Fixed" : "Percent",
+      discountType: rawDiscountType,
+      discountTypeLabel: rawDiscountType === "fixed" ? "Fixed" : "Percent",
       discountValue: formatDiscount(coupon),
       minimumAmount: formatCurrency(Number(coupon?.minSpend || 0)),
       published: published ? "Published" : "Unpublished",
       status: status.label,
       startDate: formatDateLabel(resolveStartDate(coupon)),
       endDate: formatDateLabel(resolveEndDate(coupon)),
-      bannerImageUrl: toText(coupon?.bannerImageUrl),
+      bannerImageUrl: toText(coupon?.bannerImageUrl) || null,
       amount: Number(coupon?.amount || 0),
       minSpend: Number(coupon?.minSpend || 0),
-      discountTypeCode: coupon?.discountType === "fixed" ? "fixed" : "percent",
-      startsAt: resolveStartDate(coupon),
-      expiresAt: resolveEndDate(coupon),
+      discountTypeCode: rawDiscountType,
+      startsAt: coupon?.startsAt || null,
+      expiresAt: coupon?.expiresAt || null,
       scopeType: scope.scopeType,
       storeId: coupon?.governance?.storeId || coupon?.storeId || null,
       active: published,
+      usedCount: Number(coupon?.usedCount || 0),
     };
   };
 
-  const filterCouponsForCurrentView = (coupons) =>
-    coupons.filter((coupon) => {
-      const published = resolvePublished(coupon, {});
-      const status = resolveStatus(coupon, published);
-      if (publishedFilter === "published" && !published) return false;
-      if (publishedFilter === "unpublished" && published) return false;
-      if (statusFilter === "active" && status.label !== "Active") return false;
-      if (statusFilter === "expired" && status.label !== "Expired") return false;
-      if (statusFilter === "inactive" && status.label !== "Inactive") return false;
-      if (statusFilter === "scheduled" && status.label !== "Scheduled") return false;
-      return true;
-    });
-
   const handleExport = async (format) => {
     try {
-      const response = await exportAdminCoupons({ q: appliedSearch || undefined });
+      const response = await exportAdminCoupons({
+        q: appliedSearch || undefined,
+        scopeType: scopeTypeFilter !== "all" ? scopeTypeFilter : undefined,
+        discountType: discountTypeFilter !== "all" ? discountTypeFilter : undefined,
+        status: statusFilter !== "all" ? statusFilter : undefined,
+      });
       const payload = await response.json();
-      const exportItems = filterCouponsForCurrentView(
-        Array.isArray(payload?.items) ? payload.items : EMPTY_COUPONS
-      );
+      const exportItems = Array.isArray(payload?.items) ? payload.items : EMPTY_COUPONS;
       if (!exportItems.length) {
         showNotice(
           isId ? "Tidak ada kupon untuk diekspor." : t("coupons.No coupons available to export.", "No coupons available to export."),
@@ -636,7 +661,8 @@ export default function AdminCouponsPage() {
             total: serializedItems.length,
             filters: {
               q: appliedSearch || null,
-              published: publishedFilter,
+              scopeType: scopeTypeFilter,
+              discountType: discountTypeFilter,
               status: statusFilter,
             },
             items: serializedItems,
@@ -806,7 +832,13 @@ export default function AdminCouponsPage() {
     toggleMutation.mutate(
       { id, active: nextValue },
       {
-        onSuccess: () => {
+        onSuccess: async () => {
+          await invalidateAdminCouponSurfaces(qc);
+          setPublishedOverrides((prev) => {
+            const copy = { ...prev };
+            delete copy[id];
+            return copy;
+          });
           showNotice(
             isId
               ? `${resolveCampaignName(coupon)} ${nextValue ? "diaktifkan untuk checkout" : "disembunyikan dari checkout"}.`
@@ -815,7 +847,11 @@ export default function AdminCouponsPage() {
         },
         onError: (error) => {
           setOperationError(error?.response?.data?.message || GENERIC_ERROR);
-          setPublishedOverrides((prev) => ({ ...prev, [id]: previous }));
+          setPublishedOverrides((prev) => {
+            const copy = { ...prev };
+            delete copy[id];
+            return copy;
+          });
         },
         onSettled: () => {
           setTogglingIds((prev) => {
@@ -874,6 +910,7 @@ export default function AdminCouponsPage() {
           status: statusFilter,
         }}
         selectedIds={Array.from(selectedIds)}
+        togglingIds={Array.from(togglingIds)}
         isLoading={couponsQuery.isLoading}
         isError={couponsQuery.isError}
         errorMessage={tableErrorMessage}
@@ -881,11 +918,17 @@ export default function AdminCouponsPage() {
         onFilterChange={(newFilter) => {
           if (newFilter.q !== undefined) {
             setSearchInput(newFilter.q);
-            setAppliedSearch(newFilter.q);
+            if (!newFilter.q) setAppliedSearch("");
           }
-          if (newFilter.discountType !== undefined) setDiscountTypeFilter(newFilter.discountType);
-          if (newFilter.scopeType !== undefined) setScopeTypeFilter(newFilter.scopeType);
-          if (newFilter.status !== undefined) setStatusFilter(newFilter.status);
+          if (newFilter.discountType !== undefined) {
+            setDiscountTypeFilter(newFilter.discountType || "all");
+          }
+          if (newFilter.scopeType !== undefined) {
+            setScopeTypeFilter(newFilter.scopeType || "all");
+          }
+          if (newFilter.status !== undefined) {
+            setStatusFilter(newFilter.status || "all");
+          }
           setPage(1);
         }}
         onResetFilters={() => {
@@ -915,7 +958,7 @@ export default function AdminCouponsPage() {
         title={deleteTitle}
         description={deleteDescription}
         errorMessage={deleteModalError}
-        isSubmitting={isDeletePending}
+        isLoading={isDeletePending}
         onClose={closeDeleteModal}
         onConfirm={confirmDelete}
       />
@@ -925,33 +968,22 @@ export default function AdminCouponsPage() {
         onImport={handleImportSubmit}
         isSubmitting={importMutation.isPending}
         errorMessage={importMutation.error?.response?.data?.message || ""}
+        accept="application/json,.json,text/csv,.csv"
         title={isId ? "Impor kupon" : t("coupons.Import coupons", "Import coupons")}
         description={
           isId
-            ? "Unggah berkas JSON untuk mengimpor kupon kampanye ke Ruang Kerja Admin."
-            : t("coupons.Upload a JSON file to import coupon campaigns into Admin Workspace.", "Upload a JSON file to import coupon campaigns into Admin Workspace.")
+            ? "Unggah berkas JSON atau CSV untuk mengimpor kupon kampanye ke Ruang Kerja Admin."
+            : t("coupons.Upload a JSON or CSV file to import coupon campaigns into Admin Workspace.", "Upload a JSON or CSV file to import coupon campaigns into Admin Workspace.")
         }
         helperText={
           isId
-            ? "Format yang diterima: Berkas ekspor kupon JSON dari Ruang Kerja Admin."
-            : t("coupons.Accepted format: JSON coupon export from Admin Workspace.", "Accepted format: JSON coupon export from Admin Workspace.")
+            ? "Format yang diterima: Berkas ekspor kupon JSON atau CSV dari Ruang Kerja Admin."
+            : t("coupons.Accepted format: JSON or CSV coupon export from Admin Workspace.", "Accepted format: JSON or CSV coupon export from Admin Workspace.")
         }
         confirmLabel={isId ? "Impor Sekarang" : t("coupons.Import Now", "Import Now")}
         closeLabel={isId ? "Batal" : t("coupons.Cancel", "Cancel")}
-        selectPrompt={isId ? "Pilih berkas JSON kupon" : t("coupons.Choose JSON coupon file", "Choose JSON coupon file")}
+        selectPrompt={isId ? "Pilih berkas JSON / CSV kupon" : t("coupons.Choose JSON or CSV coupon file", "Choose JSON or CSV coupon file")}
         importingLabel={isId ? "Mengimpor..." : t("coupons.Importing...", "Importing...")}
-      />
-
-      <AddCouponDrawer
-        open={isAddDrawerOpen}
-        onClose={closeCreateDrawer}
-        onSubmit={handleCreateSubmit}
-        isSubmitting={createMutation.isPending}
-        storeOptions={storeOptions}
-        error={
-          createMutation.error?.response?.data?.message ||
-          (createMutation.isError ? GENERIC_ERROR : "")
-        }
       />
     </>
   );

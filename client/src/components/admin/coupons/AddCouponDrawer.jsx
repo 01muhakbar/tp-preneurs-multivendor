@@ -25,6 +25,17 @@ const toNumber = (value) => {
   return Number.isFinite(numeric) ? numeric : 0;
 };
 
+const getLocalTodayDateInput = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+const MAX_BANNER_BYTES = 5 * 1024 * 1024;
+const ALLOWED_BANNER_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
 const revokeObjectUrl = (value) => {
   if (typeof value === "string" && value.startsWith("blob:")) {
     URL.revokeObjectURL(value);
@@ -67,7 +78,8 @@ export function AddCouponFormPanel({
   compact = false,
   showLanguageField = true,
 }) {
-  const { t } = useTranslation("admin");
+  const { t, i18n } = useTranslation("admin");
+  const isId = Boolean(i18n?.language?.toLowerCase().startsWith("id"));
   const [form, setForm] = useState(initialForm);
   const [bannerFileName, setBannerFileName] = useState("");
   const [bannerPreview, setBannerPreview] = useState("");
@@ -116,6 +128,22 @@ export function AddCouponFormPanel({
   const handleFileChange = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (!ALLOWED_BANNER_TYPES.has(String(file.type || "").toLowerCase())) {
+      setBannerUploadError(
+        isId
+          ? "Format file harus PNG, JPG, atau WebP."
+          : "Banner must be a PNG, JPG, or WebP image."
+      );
+      event.target.value = "";
+      return;
+    }
+    if (file.size > MAX_BANNER_BYTES) {
+      setBannerUploadError(
+        isId ? "Ukuran banner maksimal 5MB." : "Banner image must be 5MB or smaller."
+      );
+      event.target.value = "";
+      return;
+    }
     revokeObjectUrl(bannerPreview);
     const localPreviewUrl = URL.createObjectURL(file);
     setValidationError("");
@@ -438,35 +466,100 @@ export function AddCouponFormPanel({
   );
 
   // --- Validity Period Content ---
+  const todayLocal = getLocalTodayDateInput();
+  const liveStatusInfo = (() => {
+    if (!form.active) {
+      return {
+        tone: "muted",
+        title: isId ? "Status: Nonaktif (Draf)" : "Status: Draft (Inactive)",
+        desc: isId
+          ? "Kupon disimpan sebagai draf dan tidak dapat digunakan pembeli saat checkout."
+          : "Coupon is saved as draft and hidden from checkout.",
+      };
+    }
+    if (form.endDate && form.endDate < todayLocal) {
+      return {
+        tone: "danger",
+        title: isId ? "Status: Kedaluwarsa (Expired)" : "Status: Expired",
+        desc: isId
+          ? "Tanggal berakhir sudah lewat. Pembeli tidak akan bisa memakai kupon ini."
+          : "End date has already passed. Buyers cannot redeem this coupon.",
+      };
+    }
+    if (form.startDate && form.startDate > todayLocal) {
+      return {
+        tone: "info",
+        title: isId ? "Status: Terjadwal (Scheduled)" : "Status: Scheduled",
+        desc: isId
+          ? `Kupon akan otomatis aktif di checkout mulai tanggal ${form.startDate}.`
+          : `Coupon will automatically become active at checkout on ${form.startDate}.`,
+      };
+    }
+    return {
+      tone: "success",
+      title: isId ? "Status: Langsung Aktif" : "Status: Active Immediately",
+      desc: isId
+        ? "Kupon langsung aktif dan dapat digunakan pembeli saat checkout."
+        : "Coupon is immediately active and redeemable at checkout.",
+    };
+  })();
+
   const validityContent = (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div>
-        <label htmlFor="admin-coupon-start-date" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          {t("coupons.Start Date", "Start Date")}
-        </label>
-        <input
-          id="admin-coupon-start-date"
-          name="startDate"
-          type="date"
-          value={form.startDate}
-          onChange={(event) => setField({ startDate: event.target.value })}
-          className={`h-11 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm text-slate-700 dark:text-slate-200 focus:outline-none${inputFocusClass}`}
-          disabled={isSubmitting}
-        />
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label htmlFor="admin-coupon-start-date" className="!mb-0 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              {t("coupons.Start Date", "Start Date")}
+            </label>
+            <button
+              type="button"
+              onClick={() => setField({ startDate: getLocalTodayDateInput() })}
+              disabled={isSubmitting}
+              className="text-[11px] font-bold text-[#fe6f05] hover:underline disabled:opacity-50"
+            >
+              {isId ? "Mulai Hari Ini" : "Start Today"}
+            </button>
+          </div>
+          <input
+            id="admin-coupon-start-date"
+            name="startDate"
+            type="date"
+            value={form.startDate}
+            onChange={(event) => setField({ startDate: event.target.value })}
+            className={`h-11 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm text-slate-700 dark:text-slate-200 focus:outline-none${inputFocusClass}`}
+            disabled={isSubmitting}
+          />
+        </div>
+        <div>
+          <label htmlFor="admin-coupon-end-date" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            {t("coupons.End Date", "End Date")}
+          </label>
+          <input
+            id="admin-coupon-end-date"
+            name="endDate"
+            type="date"
+            value={form.endDate}
+            onChange={(event) => setField({ endDate: event.target.value })}
+            className={`h-11 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm text-slate-700 dark:text-slate-200 focus:outline-none${inputFocusClass}`}
+            disabled={isSubmitting}
+          />
+        </div>
       </div>
-      <div>
-        <label htmlFor="admin-coupon-end-date" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          {t("coupons.End Date", "End Date")}
-        </label>
-        <input
-          id="admin-coupon-end-date"
-          name="endDate"
-          type="date"
-          value={form.endDate}
-          onChange={(event) => setField({ endDate: event.target.value })}
-          className={`h-11 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-sm text-slate-700 dark:text-slate-200 focus:outline-none${inputFocusClass}`}
-          disabled={isSubmitting}
-        />
+
+      <div
+        className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+          liveStatusInfo.tone === "success"
+            ? "border-emerald-200 bg-emerald-50/70 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+            : liveStatusInfo.tone === "info"
+              ? "border-sky-200 bg-sky-50/70 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300"
+              : liveStatusInfo.tone === "danger"
+                ? "border-rose-200 bg-rose-50/70 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+                : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300"
+        }`}
+      >
+        <p className="font-bold">{liveStatusInfo.title}</p>
+        <p className="mt-0.5 opacity-90">{liveStatusInfo.desc}</p>
       </div>
     </div>
   );
@@ -690,7 +783,7 @@ export function AddCouponFormPanel({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || bannerUploading}
               className="acf26-btn-submit"
             >
               {isSubmitting ? t("coupons.Adding...", "Adding...") : t("coupons.Add Coupon", "Add Coupon")}

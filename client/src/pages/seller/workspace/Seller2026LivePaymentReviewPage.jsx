@@ -1,20 +1,19 @@
-import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
+  AlertTriangle,
   ArrowRight,
-  Banknote,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock3,
   CreditCard,
   Download,
+  RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
   Wallet,
-  XCircle,
 } from "lucide-react";
 import { useSeller2026PaymentReview } from "../../../hooks/seller2026/useSeller2026PaymentReview.ts";
 import { downloadCsvFile } from "../../../utils/exportFiles.js";
@@ -38,10 +37,27 @@ const formatDateTime = (value, isId = false) => {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
-  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
+  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
   }).format(date);
+};
+
+const getPaymentStatusBadgeCopy = (status, isId, fallbackLabel) => {
+  const code = String(status || "").toUpperCase();
+  if (code === "PAID") return { className: "is-paid", label: isId ? "Lunas" : "Settled" };
+  if (code === "PENDING_CONFIRMATION" || code === "UNPAID" || code === "CREATED") {
+    return { className: "is-pending", label: isId ? "Menunggu Bayar" : "Pending" };
+  }
+  if (code === "CANCELLED") return { className: "is-rejected", label: isId ? "Dibatalkan" : "Cancelled" };
+  if (code === "EXPIRED") return { className: "is-rejected", label: isId ? "Kedaluwarsa" : "Expired" };
+  if (code === "FAILED") return { className: "is-rejected", label: isId ? "Gagal" : "Failed" };
+  if (code === "REJECTED") return { className: "is-rejected", label: isId ? "Ditolak" : "Rejected" };
+  return { className: "is-unpaid", label: fallbackLabel || code || "-" };
 };
 
 export default function Seller2026LivePaymentReviewPage() {
@@ -109,6 +125,10 @@ export default function Seller2026LivePaymentReviewPage() {
   };
 
   const exportCsv = () => {
+    const rowsToExport =
+      Array.isArray(review.data.filteredRows) && review.data.filteredRows.length > 0
+        ? review.data.filteredRows
+        : review.data.rows;
     downloadCsvFile(
       [
         { key: "orderNumber", label: isId ? "No. Pesanan" : "Order Number" },
@@ -119,13 +139,17 @@ export default function Seller2026LivePaymentReviewPage() {
         { key: "paymentStatus", label: isId ? "Status Pembayaran" : "Payment Status" },
         { key: "date", label: isId ? "Waktu Transaksi" : "Transaction Time" },
       ],
-      review.data.rows.map((row) => ({
+      rowsToExport.map((row) => ({
         orderNumber: row.orderNumber,
         suborderNumber: row.suborderNumber,
         buyerName: row.buyerName,
-        paymentMethod: row.paymentMethod || "Duitku Gateway",
+        paymentMethod: row.paymentMethod || "Payment Gateway",
         amount: row.expectedAmount,
-        paymentStatus: row.paymentStatus,
+        paymentStatus: getPaymentStatusBadgeCopy(
+          row.paymentStatus,
+          isId,
+          row.paymentStatusLabel
+        ).label,
         date: formatDateTime(row.submittedAt || row.createdAt, isId),
       })),
       `riwayat-pembayaran-${workspaceStoreSlug}-${new Date().toISOString().slice(0, 10)}.csv`
@@ -134,6 +158,7 @@ export default function Seller2026LivePaymentReviewPage() {
 
   const summary = review.data.summary;
   const counts = review.data.counts;
+  const pagination = review.data.pagination || { page: 1, limit: 10, total: 0, totalPages: 1 };
 
   const currentTab = query.status;
 
@@ -162,18 +187,29 @@ export default function Seller2026LivePaymentReviewPage() {
           <h1>{isId ? "Riwayat Pembayaran Masuk" : "Incoming Payments History"}</h1>
           <p>
             {isId
-              ? "Catatan transaksi pembayaran pesanan dari pembeli yang telah terverifikasi otomatis via Payment Gateway Duitku."
-              : "Automated payment settlement records from customer orders processed via Duitku Payment Gateway."}
+              ? "Catatan transaksi pembayaran pesanan dari pembeli yang terverifikasi otomatis melalui Payment Gateway TP Preneurs (iPaymu, Duitku & Direct Pay)."
+              : "Automated payment settlement records from customer orders processed via TP Preneurs Payment Gateways (iPaymu, Duitku & Direct Pay)."}
           </p>
         </div>
 
-        <div className="sph-header-actions">
+        <div className="sph-header-actions" style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          <button
+            type="button"
+            className="sph-btn-reset"
+            onClick={() => review.refetch()}
+            disabled={review.isLoading}
+            title={isId ? "Segarkan data" : "Refresh data"}
+          >
+            <RefreshCw size={14} className={review.isLoading ? "animate-spin" : ""} />
+            <span>{isId ? "Segarkan" : "Refresh"}</span>
+          </button>
+
           <button
             type="button"
             className="sph-btn-export"
             onClick={exportCsv}
-            disabled={review.data.rows.length === 0}
-            title={isId ? "Unduh laporan CSV" : "Export CSV report"}
+            disabled={(review.data.filteredRows?.length ?? review.data.rows.length) === 0}
+            title={isId ? "Unduh laporan CSV seluruh hasil filter" : "Export filtered CSV report"}
           >
             <Download size={15} />
             <span>{isId ? "Ekspor CSV" : "Export CSV"}</span>
@@ -236,9 +272,9 @@ export default function Seller2026LivePaymentReviewPage() {
           </div>
           <div className="sph-kpi-body">
             <span className="sph-kpi-label">{isId ? "Gateway Pembayaran" : "Payment Rail"}</span>
-            <strong className="sph-kpi-value">Duitku Gateway</strong>
+            <strong className="sph-kpi-value">{isId ? "Multi-Gateway" : "Multi-Gateway"}</strong>
             <span className="sph-kpi-sub">
-              {isId ? "Otomatis & Terpusat" : "Automated & Central"}
+              {isId ? "iPaymu, Duitku & Direct Pay" : "iPaymu, Duitku & Direct Pay"}
             </span>
           </div>
         </article>
@@ -308,8 +344,46 @@ export default function Seller2026LivePaymentReviewPage() {
           </div>
         </div>
 
-        {/* Table Content or Empty State */}
-        {review.data.rows.length === 0 ? (
+        {/* Table Content, Loading, Error, or Empty State */}
+        {review.isLoading ? (
+          <div className="sph-empty-state">
+            <div className="sph-empty-icon">
+              <RefreshCw size={24} className="animate-spin" />
+            </div>
+            <h2 className="sph-empty-title">
+              {isId ? "Memuat Riwayat Pembayaran..." : "Loading Payment History..."}
+            </h2>
+            <p className="sph-empty-text">
+              {isId
+                ? "Sedang menyinkronkan data transaksi terbaru dari server."
+                : "Synchronizing the latest payment transactions from the server."}
+            </p>
+          </div>
+        ) : review.isError ? (
+          <div className="sph-empty-state">
+            <div className="sph-empty-icon" style={{ color: "#ef4444" }}>
+              <AlertTriangle size={26} />
+            </div>
+            <h2 className="sph-empty-title">
+              {isId ? "Gagal Memuat Riwayat Pembayaran" : "Failed to Load Payment History"}
+            </h2>
+            <p className="sph-empty-text">
+              {review.error?.message ||
+                (isId
+                  ? "Terjadi gangguan saat mengambil data pembayaran. Silakan coba lagi."
+                  : "Something went wrong while fetching payment records. Please try again.")}
+            </p>
+            <button
+              type="button"
+              className="sph-btn-reset"
+              onClick={() => review.refetch()}
+              style={{ padding: "8px 16px" }}
+            >
+              <RefreshCw size={14} />
+              <span>{isId ? "Coba Lagi" : "Retry"}</span>
+            </button>
+          </div>
+        ) : review.data.rows.length === 0 ? (
           <div className="sph-empty-state">
             <div className="sph-empty-icon">
               <CreditCard size={28} />
@@ -334,109 +408,138 @@ export default function Seller2026LivePaymentReviewPage() {
             )}
           </div>
         ) : (
-          <div className="sph-table-wrap">
-            <table className="sph-table">
-              <thead>
-                <tr>
-                  <th style={{ width: "24%" }}>{isId ? "No. Pesanan" : "Order / Invoice"}</th>
-                  <th style={{ width: "22%" }}>{isId ? "Pelanggan" : "Customer"}</th>
-                  <th style={{ width: "22%" }}>{isId ? "Metode Pembayaran" : "Payment Method"}</th>
-                  <th style={{ width: "16%" }}>{isId ? "Status Pembayaran" : "Payment Status"}</th>
-                  <th style={{ width: "16%", textAlign: "right" }}>
-                    {isId ? "Jumlah & Aksi" : "Amount & Action"}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {review.data.rows.map((row) => {
-                  const isPaid = row.paymentStatus === "PAID";
-                  const isPending = row.paymentStatus === "PENDING_CONFIRMATION";
-                  const isRejected = row.paymentStatus === "REJECTED";
+          <>
+            <div className="sph-table-wrap">
+              <table className="sph-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: "24%" }}>{isId ? "No. Pesanan" : "Order / Invoice"}</th>
+                    <th style={{ width: "22%" }}>{isId ? "Pelanggan" : "Customer"}</th>
+                    <th style={{ width: "22%" }}>{isId ? "Metode Pembayaran" : "Payment Method"}</th>
+                    <th style={{ width: "16%" }}>{isId ? "Status Pembayaran" : "Payment Status"}</th>
+                    <th style={{ width: "16%", textAlign: "right" }}>
+                      {isId ? "Jumlah & Aksi" : "Amount & Action"}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {review.data.rows.map((row) => {
+                    const statusBadge = getPaymentStatusBadgeCopy(
+                      row.paymentStatus,
+                      isId,
+                      row.paymentStatusLabel
+                    );
 
-                  return (
-                    <tr key={row.id}>
-                      {/* Order Identity */}
-                      <td>
-                        <Link
-                          to={workspaceRoutes.orderDetail(row.suborderId)}
-                          className="sph-order-link"
-                          title={isId ? "Buka detail pesanan" : "View order details"}
-                        >
-                          {row.orderNumber || row.suborderNumber}
-                        </Link>
-                        <div className="sph-order-date">
-                          {formatDateTime(row.submittedAt || row.createdAt, isId)}
-                        </div>
-                      </td>
-
-                      {/* Customer */}
-                      <td>
-                        <div className="sph-buyer-name">{row.buyerName}</div>
-                        <div className="sph-buyer-meta">{row.buyerEmail || row.buyer?.phone || "-"}</div>
-                      </td>
-
-                      {/* Payment Method */}
-                      <td>
-                        <span className="sph-method-badge">
-                          <CreditCard size={13} style={{ color: "var(--sph-muted)" }} />
-                          <span>{row.paymentMethod || "Duitku Gateway"}</span>
-                        </span>
-                      </td>
-
-                      {/* Status */}
-                      <td>
-                        <span
-                          className={`sph-status-badge ${
-                            isPaid
-                              ? "is-paid"
-                              : isPending
-                              ? "is-pending"
-                              : isRejected
-                              ? "is-rejected"
-                              : "is-unpaid"
-                          }`}
-                        >
-                          <span className="sph-status-dot" />
-                          <span>
-                            {isPaid
-                              ? (isId ? "Lunas" : "Settled")
-                              : isPending
-                              ? (isId ? "Menunggu Bayar" : "Pending")
-                              : isRejected
-                              ? (isId ? "Kadaluwarsa" : "Expired")
-                              : row.paymentStatusLabel}
-                          </span>
-                        </span>
-                      </td>
-
-                      {/* Amount & Action Button */}
-                      <td style={{ textAlign: "right" }}>
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "flex-end",
-                            gap: "10px",
-                          }}
-                        >
-                          <strong style={{ fontSize: "14px", fontWeight: 700 }}>
-                            {formatMoney(row.expectedAmount)}
-                          </strong>
+                    return (
+                      <tr key={`suborder-${row.suborderId}`}>
+                        {/* Order Identity */}
+                        <td>
                           <Link
                             to={workspaceRoutes.orderDetail(row.suborderId)}
-                            className="sph-btn-detail"
-                            title={isId ? "Lihat Detail Pesanan" : "View Order Detail"}
+                            className="sph-order-link"
+                            title={isId ? "Buka detail pesanan" : "View order details"}
                           >
-                            <ArrowRight size={15} />
+                            {row.orderNumber || row.suborderNumber}
                           </Link>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          <div className="sph-order-date">
+                            {formatDateTime(row.submittedAt || row.createdAt, isId)}
+                          </div>
+                        </td>
+
+                        {/* Customer */}
+                        <td>
+                          <div className="sph-buyer-name">{row.buyerName}</div>
+                          <div className="sph-buyer-meta">
+                            {row.buyer?.phone || row.buyerEmail || "-"}
+                          </div>
+                        </td>
+
+                        {/* Payment Method */}
+                        <td>
+                          <span className="sph-method-badge">
+                            <CreditCard size={13} style={{ color: "var(--sph-muted)" }} />
+                            <span>{row.paymentMethod || "Payment Gateway"}</span>
+                          </span>
+                        </td>
+
+                        {/* Status */}
+                        <td>
+                          <span className={`sph-status-badge ${statusBadge.className}`}>
+                            <span className="sph-status-dot" />
+                            <span>{statusBadge.label}</span>
+                          </span>
+                        </td>
+
+                        {/* Amount & Action Button */}
+                        <td style={{ textAlign: "right" }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "flex-end",
+                              gap: "10px",
+                            }}
+                          >
+                            <strong style={{ fontSize: "14px", fontWeight: 700 }}>
+                              {formatMoney(row.expectedAmount)}
+                            </strong>
+                            <Link
+                              to={workspaceRoutes.orderDetail(row.suborderId)}
+                              className="sph-btn-detail"
+                              title={isId ? "Lihat Detail Pesanan" : "View Order Detail"}
+                            >
+                              <ArrowRight size={15} />
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {pagination.totalPages > 1 && (
+              <div
+                className="sph-pagination"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "14px 18px",
+                  borderTop: "1px solid var(--sph-border, rgba(255,255,255,0.08))",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <span style={{ fontSize: "13px", color: "var(--sph-muted, #94a3b8)" }}>
+                  {isId
+                    ? `Menampilkan halaman ${pagination.page} dari ${pagination.totalPages} (${pagination.total} transaksi)`
+                    : `Showing page ${pagination.page} of ${pagination.totalPages} (${pagination.total} transactions)`}
+                </span>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <button
+                    type="button"
+                    className="sph-btn-reset"
+                    disabled={pagination.page <= 1}
+                    onClick={() => changeQuery({ page: pagination.page - 1 })}
+                  >
+                    <ChevronLeft size={14} />
+                    <span>{isId ? "Sebelumnya" : "Previous"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="sph-btn-reset"
+                    disabled={pagination.page >= pagination.totalPages}
+                    onClick={() => changeQuery({ page: pagination.page + 1 })}
+                  >
+                    <span>{isId ? "Berikutnya" : "Next"}</span>
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </section>
     </div>

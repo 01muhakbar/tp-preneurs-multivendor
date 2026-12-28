@@ -1,60 +1,78 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ImagePlus, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ChevronRight, ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { uploadSellerCouponBannerImage } from "../../../api/sellerCoupons.ts";
 import { resolveAssetUrl } from "../../../lib/assetUrl.js";
+import "../../../pages/admin/couponForm2026/admin-coupon-form-2026.css";
 
-const emptyForm = {
-  campaignName: "",
-  code: "",
-  startsAt: "",
-  expiresAt: "",
-  discountType: "fixed",
-  amount: "",
-  minSpend: "",
-  usageLimit: "",
-  audience: "all",
-  notes: "",
-  active: true,
-  bannerImageUrl: "",
+const MAX_BANNER_BYTES = 5 * 1024 * 1024;
+const ALLOWED_BANNER_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+const getLocalTodayDateInput = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 };
 
-const toDateInput = (value) => {
+const toLocalDateInput = (value) => {
   if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toISOString().slice(0, 10);
+  const text = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text)) return text.slice(0, 10);
+  const parsed = new Date(text);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, "0");
+  const d = String(parsed.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 };
 
-const getTodayDateInput = () => {
-  const date = new Date();
-  return date.toISOString().slice(0, 10);
+const toNumber = (value) => {
+  const numeric = Number(String(value ?? "").replace(/[^\d]/g, ""));
+  return Number.isFinite(numeric) ? numeric : 0;
 };
 
-const createForm = (coupon, canManageStatus) => coupon ? {
-  ...emptyForm,
-  campaignName: coupon.title || coupon.name || coupon.code || "",
-  code: coupon.code || "",
-  startsAt: toDateInput(coupon.startsAt),
-  expiresAt: toDateInput(coupon.expiresAt),
-  discountType: coupon.discountType === "percent" ? "percent" : "fixed",
-  amount: coupon.amount ? String(coupon.amount) : "",
-  minSpend: coupon.minSpend ? String(coupon.minSpend) : "",
-  usageLimit: coupon.usageLimit ? String(coupon.usageLimit) : "",
-  active: Boolean(coupon.active),
-  bannerImageUrl: coupon.bannerImageUrl || "",
-} : {
-  ...emptyForm,
-  startsAt: getTodayDateInput(),
-  active: Boolean(canManageStatus),
+const revokeObjectUrl = (value) => {
+  if (typeof value === "string" && value.startsWith("blob:")) {
+    URL.revokeObjectURL(value);
+  }
 };
+
+const createInitialForm = (coupon, canManageStatus) =>
+  coupon
+    ? {
+        campaignName: String(coupon.title || coupon.campaignName || coupon.name || coupon.code || "").trim(),
+        code: String(coupon.code || "").trim().toUpperCase(),
+        startsAt: toLocalDateInput(coupon.startsAt),
+        expiresAt: toLocalDateInput(coupon.expiresAt),
+        discountType: coupon.discountType === "fixed" ? "fixed" : "percent",
+        amount: coupon.amount ? String(coupon.amount) : "",
+        minSpend: coupon.minSpend !== undefined && coupon.minSpend !== null ? String(coupon.minSpend) : "",
+        active: Boolean(coupon.active),
+        bannerImageUrl: String(coupon.bannerImageUrl || ""),
+      }
+    : {
+        campaignName: "",
+        code: "",
+        startsAt: "",
+        expiresAt: "",
+        discountType: "percent",
+        amount: "",
+        minSpend: "",
+        active: Boolean(canManageStatus),
+        bannerImageUrl: "",
+      };
 
 const validateFile = (file, isId) => {
-  if (!["image/png", "image/jpeg"].includes(file?.type)) {
-    return isId ? "Banner harus berformat PNG atau JPG." : "Banner must be a PNG or JPG image.";
+  if (!ALLOWED_BANNER_TYPES.has(String(file?.type || "").toLowerCase())) {
+    return isId
+      ? "Banner harus berformat PNG, JPG, atau WebP."
+      : "Banner must be a PNG, JPG, or WebP image.";
   }
-  if (file.size > 2 * 1024 * 1024) {
-    return isId ? "Ukuran banner maksimal 2MB." : "Banner image must be 2MB or smaller.";
+  if (file.size > MAX_BANNER_BYTES) {
+    return isId ? "Ukuran banner maksimal 5MB." : "Banner image must be 5MB or smaller.";
   }
   return "";
 };
@@ -62,6 +80,7 @@ const validateFile = (file, isId) => {
 export default function Seller2026CouponDrawer({
   open,
   coupon,
+  storeName = "",
   canManageStatus,
   isSubmitting,
   isId: propIsId,
@@ -69,311 +88,658 @@ export default function Seller2026CouponDrawer({
   onSubmit,
 }) {
   const { i18n } = useTranslation();
-  const isId = propIsId !== undefined ? Boolean(propIsId) : String(i18n?.language || "").toLowerCase().startsWith("id");
+  const isId =
+    propIsId !== undefined
+      ? Boolean(propIsId)
+      : String(i18n?.language || "").toLowerCase().startsWith("id");
   const fileInputRef = useRef(null);
-  const [form, setForm] = useState(() => createForm(coupon, canManageStatus));
-  const [errors, setErrors] = useState({});
+
+  const [form, setForm] = useState(() => createInitialForm(coupon, canManageStatus));
+  const [bannerPreview, setBannerPreview] = useState("");
+  const [bannerFileName, setBannerFileName] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [bannerUploadError, setBannerUploadError] = useState("");
+  const [validationError, setValidationError] = useState("");
   const [submitError, setSubmitError] = useState("");
 
   useEffect(() => {
     if (!open) return;
-    setForm(createForm(coupon, canManageStatus));
-    setErrors({});
+    revokeObjectUrl(bannerPreview);
+    setForm(createInitialForm(coupon, canManageStatus));
+    setBannerPreview("");
+    setBannerFileName("");
     setUploading(false);
+    setBannerUploadError("");
+    setValidationError("");
     setSubmitError("");
   }, [canManageStatus, coupon, open]);
 
   useEffect(() => {
-    if (!open) return undefined;
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !isSubmitting && !uploading) onClose();
+    return () => {
+      revokeObjectUrl(bannerPreview);
     };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isSubmitting, onClose, open, uploading]);
+  }, [bannerPreview]);
+
+  const discountInputAffix = useMemo(() => {
+    if (form.discountType === "fixed") {
+      return { prefix: "Rp", suffix: "" };
+    }
+    return { prefix: "", suffix: "%" };
+  }, [form.discountType]);
 
   if (!open) return null;
 
   const isEdit = Boolean(coupon?.id);
-  const updateField = (field, value) => {
-    setForm((current) => ({ ...current, [field]: value }));
-    setErrors((current) => ({ ...current, [field]: "" }));
+  const blocked = Boolean(isSubmitting || uploading);
+  const resolvedStoreLabel = String(storeName || coupon?.store?.name || "").trim() || (isId ? "Toko Aktif" : "Active Store");
+
+  const setField = (patch) => {
+    setValidationError("");
     setSubmitError("");
+    setForm((prev) => ({ ...prev, ...patch }));
   };
 
-  const uploadBanner = async (file) => {
+  const handleUploadBanner = async (file) => {
     if (!file) return;
     const fileError = validateFile(file, isId);
     if (fileError) {
-      setErrors((current) => ({ ...current, bannerImageUrl: fileError }));
+      setBannerUploadError(fileError);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
+
+    revokeObjectUrl(bannerPreview);
+    const localUrl = URL.createObjectURL(file);
+    setBannerUploadError("");
+    setValidationError("");
+    setBannerFileName(file.name);
+    setBannerPreview(localUrl);
+    setField({ bannerImageUrl: "" });
     setUploading(true);
-    setErrors((current) => ({ ...current, bannerImageUrl: "" }));
+
     try {
-      const url = await uploadSellerCouponBannerImage(file);
-      updateField("bannerImageUrl", url);
+      const uploadedUrl = await uploadSellerCouponBannerImage(file);
+      revokeObjectUrl(localUrl);
+      setBannerPreview("");
+      setField({ bannerImageUrl: uploadedUrl });
     } catch (error) {
-      setErrors((current) => ({
-        ...current,
-        bannerImageUrl: error?.response?.data?.message || error?.message || (isId ? "Gagal mengunggah banner." : "Unable to upload banner."),
-      }));
+      setBannerUploadError(
+        error?.response?.data?.message ||
+          error?.message ||
+          (isId ? "Gagal mengunggah gambar banner." : "Failed to upload banner image.")
+      );
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
-  const validate = () => {
-    const next = {};
-    const campaignName = form.campaignName.trim();
-    const code = form.code.trim();
-    const amount = Number(form.amount);
-    const minSpend = Number(form.minSpend || 0);
-
-    if (!campaignName) {
-      next.campaignName = isId ? "Nama kampanye wajib diisi." : "Campaign Name is required.";
-    }
-    if (!code) {
-      next.code = isId ? "Kode kupon wajib diisi." : "Campaign Code is required.";
-    } else if (/\s/.test(code)) {
-      next.code = isId ? "Kode kupon tidak boleh ada spasi." : "Campaign Code cannot contain spaces.";
-    }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      next.amount = isId ? "Diskon harus lebih dari 0." : "Discount must be greater than 0.";
-    } else if (form.discountType === "percent" && amount > 100) {
-      next.amount = isId ? "Persentase diskon maksimal 100%." : "Percentage must be between 1 and 100.";
-    }
-    if (!Number.isFinite(minSpend) || minSpend < 0) {
-      next.minSpend = isId ? "Minimal belanja harus 0 atau lebih." : "Minimum Amount must be 0 or greater.";
-    }
-    if (form.startsAt && form.expiresAt && new Date(form.expiresAt) < new Date(form.startsAt)) {
-      next.expiresAt = isId ? "Tanggal berakhir harus setelah tanggal mulai." : "End date must be on or after the start date.";
-    }
-    if (uploading) {
-      next.bannerImageUrl = isId ? "Tunggu proses unggah banner selesai." : "Wait for the banner upload to finish.";
-    }
-    setErrors(next);
-    return Object.keys(next).length === 0;
+  const handleRemoveBanner = () => {
+    revokeObjectUrl(bannerPreview);
+    setBannerFileName("");
+    setBannerPreview("");
+    setBannerUploadError("");
+    setField({ bannerImageUrl: "" });
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!validate()) return;
+    const campaignName = form.campaignName.trim();
+    const code = form.code.trim().toUpperCase().replace(/\s+/g, "");
+    const amount = toNumber(form.amount);
+    const minSpend = toNumber(form.minSpend);
+
+    if (uploading) {
+      setValidationError(
+        isId
+          ? "Tunggu proses unggah banner selesai sebelum menyimpan."
+          : "Wait for the banner image upload to finish before saving."
+      );
+      return;
+    }
+    if (bannerPreview && !form.bannerImageUrl) {
+      setValidationError(
+        isId
+          ? "Unggah banner gagal. Hapus atau unggah ulang gambar sebelum menyimpan."
+          : "Banner upload failed. Remove or re-upload the image before saving."
+      );
+      return;
+    }
+    if (!code) {
+      setValidationError(isId ? "Kode kupon wajib diisi." : "Campaign Code is required.");
+      return;
+    }
+    if (!campaignName) {
+      setValidationError(isId ? "Nama kampanye wajib diisi." : "Campaign Name is required.");
+      return;
+    }
+    if (amount <= 0) {
+      setValidationError(
+        isId ? "Nilai diskon harus lebih besar dari 0." : "Discount must be greater than 0."
+      );
+      return;
+    }
+    if (form.discountType === "percent" && amount > 100) {
+      setValidationError(
+        isId
+          ? "Diskon persentase harus antara 1% sampai 100%."
+          : "Percent discount must be between 1 and 100."
+      );
+      return;
+    }
+    if (minSpend < 0) {
+      setValidationError(
+        isId
+          ? "Minimal belanja tidak boleh kurang dari 0."
+          : "Minimum Amount must be greater than or equal to 0."
+      );
+      return;
+    }
+    if (form.startsAt && form.expiresAt && form.expiresAt < form.startsAt) {
+      setValidationError(
+        isId
+          ? "Tanggal berakhir tidak boleh lebih awal dari tanggal mulai."
+          : "End Date must be greater than or equal to Start Date."
+      );
+      return;
+    }
+
+    setValidationError("");
     setSubmitError("");
     try {
       await onSubmit({
-        campaignName: form.campaignName.trim(),
-        code: form.code.trim().toUpperCase(),
+        campaignName: campaignName || code,
+        code,
         discountType: form.discountType,
-        amount: Number(form.amount),
-        minSpend: Number(form.minSpend || 0),
+        amount,
+        minSpend,
         active: canManageStatus ? Boolean(form.active) : Boolean(coupon?.active),
         bannerImageUrl: form.bannerImageUrl || null,
         startsAt: form.startsAt ? new Date(`${form.startsAt}T00:00:00`).toISOString() : null,
         expiresAt: form.expiresAt ? new Date(`${form.expiresAt}T23:59:59`).toISOString() : null,
       });
     } catch (error) {
-      setSubmitError(error?.message || (isId ? "Gagal menyimpan kupon." : "Unable to save coupon."));
+      setSubmitError(
+        error?.message || (isId ? "Gagal menyimpan kupon." : "Failed to save coupon.")
+      );
     }
   };
 
-  const bannerUrl = resolveAssetUrl(form.bannerImageUrl);
-  const blocked = isSubmitting || uploading;
+  const todayLocal = getLocalTodayDateInput();
+  const liveStatusInfo = (() => {
+    if (!form.active) {
+      return {
+        tone: "muted",
+        title: isId ? "Status: Nonaktif (Draf)" : "Status: Draft (Inactive)",
+        desc: isId
+          ? "Kupon disimpan sebagai draf dan tidak dapat digunakan pembeli saat checkout."
+          : "Coupon is saved as draft and not redeemable by buyers.",
+      };
+    }
+    if (form.expiresAt && form.expiresAt < todayLocal) {
+      return {
+        tone: "danger",
+        title: isId ? "Status: Kedaluwarsa (Expired)" : "Status: Expired",
+        desc: isId
+          ? "Tanggal berakhir sudah lewat. Pembeli tidak akan bisa memakai kupon ini."
+          : "End date has already passed.",
+      };
+    }
+    if (form.startsAt && form.startsAt > todayLocal) {
+      return {
+        tone: "info",
+        title: isId ? "Status: Terjadwal (Scheduled)" : "Status: Scheduled",
+        desc: isId
+          ? `Kupon dijadwalkan dan otomatis aktif di checkout mulai tanggal ${form.startsAt}.`
+          : `Coupon is scheduled and becomes active at checkout on ${form.startsAt}.`,
+      };
+    }
+    return {
+      tone: "success",
+      title: isId ? "Status: Langsung Aktif" : "Status: Active Immediately",
+      desc: isId
+        ? "Kupon langsung aktif dan dapat digunakan pembeli untuk produk toko ini saat checkout."
+        : "Coupon is active immediately for this store's products at checkout.",
+    };
+  })();
+
+  const bannerPreviewSrc = bannerPreview || resolveAssetUrl(form.bannerImageUrl);
+  const activeError = validationError || submitError;
+  const pageTitle = isEdit
+    ? isId
+      ? `Edit Kupon${form.code ? `: ${form.code}` : ""}`
+      : `Edit Coupon${form.code ? `: ${form.code}` : ""}`
+    : isId
+      ? "Tambah Kupon"
+      : "Add Coupon";
 
   return (
-    <div className="s26-coupon-drawer" role="dialog" aria-modal="true" aria-labelledby="s26-coupon-drawer-title">
-      <button className="s26-coupon-drawer__backdrop" type="button" aria-label={isId ? "Tutup drawer kupon" : "Close coupon drawer"} disabled={blocked} onClick={onClose} />
-      <form className="s26-coupon-drawer__panel" noValidate onSubmit={handleSubmit}>
-        <header>
-          <div>
-            <h2 id="s26-coupon-drawer-title">{isEdit ? (isId ? "Edit Kupon" : "Edit Coupon") : (isId ? "Tambah Kupon" : "Add Coupon")}</h2>
-            <p>{isEdit ? (isId ? "Perbarui kupon toko." : "Update store coupon.") : (isId ? "Buat kupon diskon toko." : "Create store coupon.")}</p>
+    <div className="s26-coupons">
+      <div className="acf26-shell">
+        <header className="acf26-header">
+          <div className="acf26-header-titles">
+            <h1>{pageTitle}</h1>
+            <nav className="acf26-breadcrumb" aria-label="Breadcrumb">
+              <span>{isId ? "Katalog" : "Catalog"}</span>
+              <ChevronRight size={13} />
+              <button
+                type="button"
+                onClick={() => !blocked && onClose?.()}
+                disabled={blocked}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  color: "inherit",
+                  cursor: blocked ? "not-allowed" : "pointer",
+                }}
+              >
+                {isId ? "Kupon" : "Coupons"}
+              </button>
+              <ChevronRight size={13} />
+              <span className="acf26-breadcrumb-current">
+                {isEdit
+                  ? isId
+                    ? "Edit Kupon"
+                    : "Edit Coupon"
+                  : isId
+                    ? "Tambah Kupon"
+                    : "Add Coupon"}
+              </span>
+            </nav>
           </div>
-          <button type="button" aria-label={isId ? "Tutup drawer" : "Close drawer"} disabled={blocked} onClick={onClose}><X size={20} /></button>
+
+          <button
+            type="button"
+            className="acf26-back-btn"
+            onClick={() => !blocked && onClose?.()}
+            disabled={blocked}
+          >
+            <ArrowLeft size={16} />
+            <span>{isId ? "Kembali ke Kupon" : "Back to Coupons"}</span>
+          </button>
         </header>
 
-        <div className="s26-coupon-drawer__body">
-          <section className="s26-coupon-banner">
-            <div>
-              <strong>{isId ? "Banner Kupon" : "Coupon Banner"} <span>({isId ? "opsional" : "optional"})</span></strong>
-              <small>{isId ? "PNG/JPG, maks 2MB." : "PNG/JPG, max 2MB."}</small>
-            </div>
-            <input ref={fileInputRef} id="seller-coupon-file" name="bannerImage" type="file" accept="image/png,image/jpeg" hidden onChange={(event) => uploadBanner(event.target.files?.[0])} />
-            <button
-              type="button"
-              className={errors.bannerImageUrl ? "has-error" : ""}
-              disabled={blocked}
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => {
-                event.preventDefault();
-                uploadBanner(event.dataTransfer.files?.[0]);
-              }}
-            >
-              {bannerUrl ? <img src={bannerUrl} alt="Coupon banner preview" /> : <ImagePlus size={38} />}
-              <strong>{uploading ? (isId ? "Mengunggah..." : "Uploading...") : bannerUrl ? (isId ? "Ganti banner" : "Replace banner") : (isId ? "Pilih banner kupon" : "Select coupon banner")}</strong>
-              <span>{bannerUrl ? (isId ? "Klik ganti" : "Click to replace") : (isId ? "Klik untuk memilih file" : "Click to browse")}</span>
-              <small>{isId ? "Rasio 16:9 (1200x628px)" : "16:9 ratio (1200x628px)"}</small>
-            </button>
-            {bannerUrl ? <button type="button" className="s26-coupon-banner__remove" disabled={blocked} onClick={() => updateField("bannerImageUrl", "")}>{isId ? "Hapus banner" : "Remove banner"}</button> : null}
-            {errors.bannerImageUrl ? <em>{errors.bannerImageUrl}</em> : null}
-          </section>
+        <main className="acf26-content">
+          <div className="acf26-layout">
+            <form onSubmit={handleSubmit} className="acf26-page-form" noValidate>
+              {activeError ? (
+                <div className="mb-4 flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50/90 p-3.5 text-xs font-semibold text-rose-700 dark:border-rose-900/40 dark:bg-rose-950/40 dark:text-rose-300">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                  <span>{activeError}</span>
+                </div>
+              ) : null}
 
-          <div className="s26-coupon-form-grid">
-            <label className={errors.campaignName ? "has-error" : ""}>
-              <span>{isId ? "Nama Kampanye *" : "Campaign Name *"}</span>
-              <input id="seller-coupon-campaign-name" name="campaignName" value={form.campaignName} disabled={blocked} placeholder={isId ? "Nama kupon / kampanye" : "Coupon / campaign name"} onChange={(event) => updateField("campaignName", event.target.value)} />
-              {errors.campaignName ? <em>{errors.campaignName}</em> : null}
-            </label>
-            <label className={errors.code ? "has-error" : ""}>
-              <span>{isId ? "Kode Kupon *" : "Campaign Code *"}</span>
-              <input id="seller-coupon-code" name="code" value={form.code} disabled={blocked} placeholder={isId ? "KODE KUPON" : "CAMPAIGN CODE"} onChange={(event) => updateField("code", event.target.value.toUpperCase().replace(/\s+/g, ""))} />
-              {errors.code ? <em>{errors.code}</em> : null}
-            </label>
+              <div className="acf26-page-grid">
+                {/* Left Column: Campaign Identity, Discount & Condition, Validity Period */}
+                <div className="acf26-col-main">
+                  <section className="acf26-section">
+                    <div className="acf26-section-head">
+                      <h3>{isId ? "Identitas Kampanye" : "Campaign Identity"}</h3>
+                    </div>
 
-            <fieldset className="s26-coupon-validity">
-              <legend>{isId ? "Periode Kupon" : "Coupon Validity"}</legend>
-              <label>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                  <span>{isId ? "Tanggal Mulai" : "Start Date"}</span>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <label htmlFor="seller-coupon-scope">
+                          {isId ? "CAKUPAN" : "SCOPE"}
+                        </label>
+                        <input
+                          id="seller-coupon-scope"
+                          type="text"
+                          value={`${isId ? "Khusus Toko" : "Store-scoped"} — ${resolvedStoreLabel}`}
+                          readOnly
+                          disabled
+                          className="acf26-input opacity-80"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label htmlFor="seller-coupon-code">
+                          {isId ? "KODE KAMPANYE *" : "CAMPAIGN CODE *"}
+                        </label>
+                        <input
+                          id="seller-coupon-code"
+                          name="code"
+                          type="text"
+                          value={form.code}
+                          onChange={(event) =>
+                            setField({
+                              code: event.target.value.toUpperCase().replace(/\s+/g, ""),
+                            })
+                          }
+                          placeholder="WEEKEND25"
+                          className="acf26-input uppercase tracking-wider font-semibold"
+                          disabled={blocked}
+                          required
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label htmlFor="seller-coupon-campaign-name">
+                          {isId ? "NAMA KAMPANYE *" : "CAMPAIGN NAME *"}
+                        </label>
+                        <input
+                          id="seller-coupon-campaign-name"
+                          name="campaignName"
+                          type="text"
+                          value={form.campaignName}
+                          onChange={(event) => setField({ campaignName: event.target.value })}
+                          placeholder={isId ? "Promo Akhir Pekan" : "Weekend Store Sale"}
+                          className="acf26-input"
+                          disabled={blocked}
+                          required
+                        />
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="acf26-section">
+                    <div className="acf26-section-head">
+                      <h3>{isId ? "Diskon & Ketentuan" : "Discount & Condition"}</h3>
+                    </div>
+
+                    <div className="space-y-4">
+                      <div>
+                        <label>{isId ? "TIPE DISKON" : "DISCOUNT TYPE"}</label>
+                        <div className="acf26-segmented">
+                          <button
+                            type="button"
+                            onClick={() => setField({ discountType: "percent" })}
+                            className={`acf26-segment-btn ${form.discountType === "percent" ? "is-active" : ""}`}
+                            disabled={blocked}
+                          >
+                            {isId ? "Persentase (%)" : "Percent"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setField({ discountType: "fixed" })}
+                            className={`acf26-segment-btn ${form.discountType === "fixed" ? "is-active" : ""}`}
+                            disabled={blocked}
+                          >
+                            {isId ? "Nominal Tetap (Rp)" : "Fixed"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <label htmlFor="seller-coupon-amount">
+                            {isId ? "DISKON *" : "DISCOUNT *"}
+                          </label>
+                          <div className="relative">
+                            {discountInputAffix.prefix ? (
+                              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400">
+                                {discountInputAffix.prefix}
+                              </span>
+                            ) : null}
+                            <input
+                              id="seller-coupon-amount"
+                              name="amount"
+                              type="number"
+                              min={1}
+                              max={form.discountType === "percent" ? 100 : undefined}
+                              step="1"
+                              value={form.amount}
+                              onChange={(event) => setField({ amount: event.target.value })}
+                              placeholder="0"
+                              className="acf26-input"
+                              style={{
+                                paddingLeft: discountInputAffix.prefix ? 38 : 12,
+                                paddingRight: discountInputAffix.suffix ? 34 : 12,
+                              }}
+                              disabled={blocked}
+                              required
+                            />
+                            {discountInputAffix.suffix ? (
+                              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400">
+                                {discountInputAffix.suffix}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label htmlFor="seller-coupon-min-spend">
+                            {isId ? "MINIMAL BELANJA" : "MINIMUM AMOUNT"}
+                          </label>
+                          <div className="relative">
+                            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-slate-400">
+                              Rp
+                            </span>
+                            <input
+                              id="seller-coupon-min-spend"
+                              name="minSpend"
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={form.minSpend}
+                              onChange={(event) => setField({ minSpend: event.target.value })}
+                              placeholder="0"
+                              className="acf26-input"
+                              style={{ paddingLeft: 38 }}
+                              disabled={blocked}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="acf26-section">
+                    <div className="acf26-section-head">
+                      <h3>{isId ? "Periode Berlaku" : "Validity Period"}</h3>
+                    </div>
+
+                    <div className="space-y-4">
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div>
+                          <div className="mb-1 flex items-center justify-between gap-2">
+                            <label htmlFor="seller-coupon-starts-at" className="!mb-0">
+                              {isId ? "TANGGAL MULAI" : "START DATE"}
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setField({ startsAt: getLocalTodayDateInput() })}
+                              disabled={blocked}
+                              className="text-[11px] font-bold text-[#fe6f05] hover:underline disabled:opacity-50"
+                            >
+                              {isId ? "Mulai Hari Ini" : "Start Today"}
+                            </button>
+                          </div>
+                          <input
+                            id="seller-coupon-starts-at"
+                            name="startsAt"
+                            type="date"
+                            value={form.startsAt}
+                            onChange={(event) => setField({ startsAt: event.target.value })}
+                            className="acf26-input"
+                            disabled={blocked}
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="seller-coupon-expires-at">
+                            {isId ? "TANGGAL BERAKHIR" : "END DATE"}
+                          </label>
+                          <input
+                            id="seller-coupon-expires-at"
+                            name="expiresAt"
+                            type="date"
+                            value={form.expiresAt}
+                            onChange={(event) => setField({ expiresAt: event.target.value })}
+                            className="acf26-input"
+                            disabled={blocked}
+                          />
+                        </div>
+                      </div>
+
+                      <div
+                        className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                          liveStatusInfo.tone === "success"
+                            ? "border-emerald-200 bg-emerald-50/70 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300"
+                            : liveStatusInfo.tone === "info"
+                              ? "border-sky-200 bg-sky-50/70 text-sky-800 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300"
+                              : liveStatusInfo.tone === "danger"
+                                ? "border-rose-200 bg-rose-50/70 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+                                : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300"
+                        }`}
+                      >
+                        <p className="font-bold">{liveStatusInfo.title}</p>
+                        <p className="mt-0.5 opacity-90">{liveStatusInfo.desc}</p>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+
+                {/* Right Column: Published & Coupon Banner */}
+                <div className="acf26-col-side">
+                  <section className="acf26-section">
+                    <div className="acf26-section-head">
+                      <h3>{isId ? "Publikasi" : "Published"}</h3>
+                    </div>
+
+                    <div className="acf26-toggle-card">
+                      <div>
+                        <p className="title">{isId ? "Diterbitkan" : "Published"}</p>
+                        {!canManageStatus ? (
+                          <p className="desc">
+                            {isId
+                              ? "Memerlukan izin kelola status kupon."
+                              : "Requires coupon status permission."}
+                          </p>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={form.active}
+                        aria-label={isId ? "Diterbitkan" : "Published"}
+                        onClick={() => canManageStatus && setField({ active: !form.active })}
+                        disabled={blocked || !canManageStatus}
+                        className={`acf26-switch ${form.active ? "is-active" : ""}`}
+                      >
+                        <span className="acf26-switch-thumb" />
+                      </button>
+                    </div>
+                  </section>
+
+                  <section className="acf26-section">
+                    <div className="acf26-section-head">
+                      <h3>{isId ? "Banner Kupon" : "Coupon Banner"}</h3>
+                    </div>
+
+                    <div>
+                      <label
+                        className="acf26-upload-zone"
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={(event) => {
+                          event.preventDefault();
+                          if (!blocked) handleUploadBanner(event.dataTransfer.files?.[0]);
+                        }}
+                      >
+                        <input
+                          ref={fileInputRef}
+                          id="seller-coupon-file"
+                          name="bannerImage"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(event) => handleUploadBanner(event.target.files?.[0])}
+                          disabled={blocked}
+                        />
+                        {bannerPreviewSrc ? (
+                          <div className="space-y-3">
+                            <div className="acf26-upload-preview">
+                              <img src={bannerPreviewSrc} alt="Coupon banner preview" />
+                            </div>
+                            <div className="flex items-center justify-between gap-3 text-left">
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                  {bannerFileName ||
+                                    (isId ? "Banner kupon tersimpan" : "Stored coupon banner")}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  handleRemoveBanner();
+                                }}
+                                className="acf26-btn-remove"
+                                disabled={blocked}
+                              >
+                                <Trash2 size={13} style={{ marginRight: 4 }} />
+                                {isId ? "Hapus" : "Remove"}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-2 py-4 text-center">
+                            <span className="acf26-upload-icon">
+                              {uploading ? (
+                                <Loader2 className="h-5 w-5 animate-spin" />
+                              ) : (
+                                <ImagePlus className="h-5 w-5" />
+                              )}
+                            </span>
+                            <div>
+                              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                                {uploading
+                                  ? isId
+                                    ? "Mengunggah gambar banner..."
+                                    : "Uploading banner image..."
+                                  : isId
+                                    ? "Unggah gambar banner"
+                                    : "Upload banner image"}
+                              </p>
+                              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                PNG, JPG, WebP (Max 5MB)
+                              </p>
+                            </div>
+                          </div>
+                        )}
+                      </label>
+
+                      {bannerUploadError ? (
+                        <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/40 dark:bg-rose-950/40 dark:text-rose-300">
+                          {bannerUploadError}
+                        </div>
+                      ) : null}
+                    </div>
+                  </section>
+                </div>
+              </div>
+
+              <footer className="acf26-footer">
+                <div className="acf26-footer-inner">
                   <button
                     type="button"
-                    style={{ background: "none", border: "none", color: "#fe6f05", fontSize: "11px", fontWeight: "700", cursor: "pointer", padding: 0 }}
-                    onClick={() => updateField("startsAt", getTodayDateInput())}
+                    onClick={() => !blocked && onClose?.()}
+                    disabled={blocked}
+                    className="acf26-btn-cancel"
                   >
-                    {isId ? "Mulai Hari Ini" : "Start Today"}
+                    {isId ? "Batal" : "Cancel"}
+                  </button>
+                  <button type="submit" disabled={blocked} className="acf26-btn-submit">
+                    {isSubmitting
+                      ? isId
+                        ? "Menyimpan..."
+                        : "Saving..."
+                      : isEdit
+                        ? isId
+                          ? "Simpan Perubahan"
+                          : "Update Coupon"
+                        : isId
+                          ? "Tambah Kupon"
+                          : "Add Coupon"}
                   </button>
                 </div>
-                <input id="seller-coupon-starts-at" name="startsAt" type="date" value={form.startsAt} disabled={blocked} onChange={(event) => updateField("startsAt", event.target.value)} />
-              </label>
-              <label className={errors.expiresAt ? "has-error" : ""}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
-                  <span>{isId ? "Tanggal Berakhir" : "End Date"}</span>
-                </div>
-                <input id="seller-coupon-expires-at" name="expiresAt" type="date" value={form.expiresAt} disabled={blocked} onChange={(event) => updateField("expiresAt", event.target.value)} />
-                {errors.expiresAt ? <em>{errors.expiresAt}</em> : null}
-              </label>
-            </fieldset>
-
-            {/* Live Operational Status Indicator */}
-            <div style={{
-              borderRadius: "10px",
-              padding: "10px 12px",
-              fontSize: "12px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "4px",
-              border: form.active && form.startsAt && form.startsAt > getTodayDateInput()
-                ? "1px solid rgba(59, 130, 246, 0.4)"
-                : form.expiresAt && form.expiresAt < getTodayDateInput()
-                  ? "1px solid rgba(244, 63, 94, 0.4)"
-                  : form.active
-                    ? "1px solid rgba(16, 185, 129, 0.4)"
-                    : "1px solid rgba(148, 163, 184, 0.2)",
-              background: form.active && form.startsAt && form.startsAt > getTodayDateInput()
-                ? "rgba(59, 130, 246, 0.1)"
-                : form.expiresAt && form.expiresAt < getTodayDateInput()
-                  ? "rgba(244, 63, 94, 0.1)"
-                  : form.active
-                    ? "rgba(16, 185, 129, 0.1)"
-                    : "rgba(15, 23, 42, 0.4)",
-              color: form.active && form.startsAt && form.startsAt > getTodayDateInput()
-                ? "#93c5fd"
-                : form.expiresAt && form.expiresAt < getTodayDateInput()
-                  ? "#fda4af"
-                  : form.active
-                    ? "#6ee7b7"
-                    : "#94a3b8",
-            }}>
-              <strong style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                <span style={{
-                  width: "8px",
-                  height: "8px",
-                  borderRadius: "50%",
-                  backgroundColor: form.active && form.startsAt && form.startsAt > getTodayDateInput()
-                    ? "#60a5fa"
-                    : form.expiresAt && form.expiresAt < getTodayDateInput()
-                      ? "#f43f5e"
-                      : form.active
-                        ? "#10b981"
-                        : "#64748b",
-                }} />
-                {form.active && form.startsAt && form.startsAt > getTodayDateInput()
-                  ? (isId ? "Status: Terjadwal (Scheduled)" : "Status: Scheduled")
-                  : form.expiresAt && form.expiresAt < getTodayDateInput()
-                    ? (isId ? "Status: Kedaluwarsa (Expired)" : "Status: Expired")
-                    : form.active
-                      ? (isId ? "Status: Langsung Aktif (Active)" : "Status: Active Immediately")
-                      : (isId ? "Status: Nonaktif (Draft)" : "Status: Draft (Inactive)")}
-              </strong>
-              <span style={{ opacity: 0.9, lineHeight: 1.4 }}>
-                {form.active && form.startsAt && form.startsAt > getTodayDateInput()
-                  ? (isId
-                      ? `⚠️ Kupon dijadwalkan di masa depan. Kupon baru akan aktif dan dapat digunakan pembeli di checkout mulai tanggal ${form.startsAt}.`
-                      : `⚠️ Coupon is scheduled for future. It will become active for checkout on ${form.startsAt}.`)
-                  : form.expiresAt && form.expiresAt < getTodayDateInput()
-                    ? (isId ? "⚠️ Tanggal akhir kupon sudah terlewati." : "⚠️ Expiration date has already passed.")
-                    : form.active
-                      ? (isId
-                          ? "✅ Kupon langsung aktif dan dapat digunakan pembeli di checkout hari ini."
-                          : "✅ Coupon is active and can be used by buyers at checkout today.")
-                      : (isId
-                          ? "Kupon tersimpan sebagai draf dan tidak dapat digunakan pembeli."
-                          : "Coupon is saved as draft and not usable by buyers.")}
-              </span>
-            </div>
-
-            <div className="s26-coupon-form-field">
-              <span>{isId ? "Tipe Diskon" : "Discount Type"}</span>
-              <div className="s26-coupon-segmented">
-                <button type="button" className={form.discountType === "fixed" ? "is-active" : ""} disabled={blocked} onClick={() => updateField("discountType", "fixed")}>{isId ? "Nominal Tetap" : "Fixed"}</button>
-                <button type="button" className={form.discountType === "percent" ? "is-active" : ""} disabled={blocked} onClick={() => updateField("discountType", "percent")}>{isId ? "Persentase" : "Percentage"}</button>
-              </div>
-            </div>
-            <label className={errors.amount ? "has-error" : ""}>
-              <span>{isId ? "Nilai Diskon *" : "Discount *"}</span>
-              <div className="s26-coupon-affix"><b>{form.discountType === "fixed" ? "Rp" : "%"}</b><input id="seller-coupon-amount" name="amount" type="number" min="0" max={form.discountType === "percent" ? 100 : undefined} value={form.amount} disabled={blocked} placeholder="0" onChange={(event) => updateField("amount", event.target.value)} /></div>
-              <small>{form.discountType === "fixed" ? (isId ? "Nominal potongan harga" : "Fixed discount amount") : (isId ? "Persentase 1-100%" : "Value 1-100%")}</small>
-              {errors.amount ? <em>{errors.amount}</em> : null}
-            </label>
-            <label className={errors.minSpend ? "has-error" : ""}>
-              <span>{isId ? "Minimal Belanja" : "Minimum Spend"}</span>
-              <div className="s26-coupon-affix"><b>Rp</b><input id="seller-coupon-min-spend" name="minSpend" type="number" min="0" value={form.minSpend} disabled={blocked} placeholder="0" onChange={(event) => updateField("minSpend", event.target.value)} /></div>
-              {errors.minSpend ? <em>{errors.minSpend}</em> : null}
-            </label>
-            <label>
-              <span>{isId ? "Target Pelanggan" : "Audience / Scope"}</span>
-              <select id="seller-coupon-audience" name="audience" value={form.audience} disabled={blocked} onChange={(event) => updateField("audience", event.target.value)}>
-                <option value="all">{isId ? "Semua Produk · Semua Pelanggan" : "All Products · All Customers"}</option>
-              </select>
-            </label>
-            <label>
-              <span>{isId ? "Batas Penggunaan" : "Usage Limit"}</span>
-              <input id="seller-coupon-usage-limit" name="usageLimit" type="number" min="0" value={form.usageLimit} disabled={blocked} placeholder={isId ? "Tanpa batas (opsional)" : "Unlimited (optional)"} onChange={(event) => updateField("usageLimit", event.target.value)} />
-            </label>
-            <div className="s26-coupon-form-field">
-              <span>{isId ? "Status Kupon" : "Status"}</span>
-              <div className="s26-coupon-segmented">
-                <button type="button" className={form.active ? "is-active" : ""} disabled={blocked || !canManageStatus} onClick={() => updateField("active", true)}>{isId ? "Aktif" : "Active"}</button>
-                <button type="button" className={!form.active ? "is-active" : ""} disabled={blocked || !canManageStatus} onClick={() => updateField("active", false)}>{isId ? "Nonaktif" : "Inactive"}</button>
-              </div>
-            </div>
-            <label className="is-full">
-              <span>{isId ? "Catatan Internal (opsional)" : "Notes (optional)"}</span>
-              <textarea id="seller-coupon-notes" name="notes" rows={3} value={form.notes} disabled={blocked} placeholder={isId ? "Catatan internal..." : "Internal notes..."} onChange={(event) => updateField("notes", event.target.value)} />
-            </label>
+              </footer>
+            </form>
           </div>
-
-          {submitError ? <div className="s26-coupon-form-error">{submitError}</div> : null}
-        </div>
-
-        <footer>
-          <button type="button" disabled={blocked} onClick={onClose}>{isId ? "Batal" : "Cancel"}</button>
-          <button type="submit" className="is-primary" disabled={blocked}>{isSubmitting ? (isId ? "Menyimpan..." : "Saving...") : isEdit ? (isId ? "Simpan Perubahan" : "Update Coupon") : (isId ? "Buat Kupon" : "Create Coupon")}</button>
-        </footer>
-      </form>
+        </main>
+      </div>
     </div>
   );
 }

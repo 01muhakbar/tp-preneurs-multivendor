@@ -30,6 +30,9 @@
    -------------------------------------------------------------------------- */
 .admin-theme-dark,
 [data-admin-theme="dark"],
+[data-seller-theme="dark"],
+[data-theme="dark"],
+body.dark,
 .dark {
   --acf26-bg: var(--admin-bg, #001429);
   --acf26-surface: var(--admin-surface, #071d36);
@@ -111,6 +114,8 @@
 
 .admin-theme-dark .acf26-breadcrumb-current,
 [data-admin-theme="dark"] .acf26-breadcrumb-current,
+[data-seller-theme="dark"] .acf26-breadcrumb-current,
+[data-theme="dark"] .acf26-breadcrumb-current,
 .dark .acf26-breadcrumb-current {
   color: #38bdf8;
 }
@@ -141,6 +146,8 @@
 
 .admin-theme-dark .acf26-back-btn:hover,
 [data-admin-theme="dark"] .acf26-back-btn:hover,
+[data-seller-theme="dark"] .acf26-back-btn:hover,
+[data-theme="dark"] .acf26-back-btn:hover,
 .dark .acf26-back-btn:hover {
   color: #38bdf8;
   border-color: #38bdf8;

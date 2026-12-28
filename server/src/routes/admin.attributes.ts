@@ -268,8 +268,23 @@ const parseListOptions = (query: Record<string, unknown>) => {
   const rawSort = toTrimmedText(query.sort);
   let sortKey = "name";
   let direction: "ASC" | "DESC" = "ASC";
+  let hasExplicitSort = false;
   if (rawSort) {
-    if (rawSort.startsWith("-")) {
+    hasExplicitSort = true;
+    const lowerSort = rawSort.toLowerCase();
+    if (lowerSort === "date_added" || lowerSort === "newest") {
+      sortKey = "createdat";
+      direction = "DESC";
+    } else if (lowerSort === "date_updated" || lowerSort === "recently_updated") {
+      sortKey = "updatedat";
+      direction = "DESC";
+    } else if (lowerSort === "name_asc") {
+      sortKey = "name";
+      direction = "ASC";
+    } else if (lowerSort === "name_desc") {
+      sortKey = "name";
+      direction = "DESC";
+    } else if (rawSort.startsWith("-")) {
       sortKey = rawSort.slice(1);
       direction = "DESC";
     } else {
@@ -302,6 +317,7 @@ const parseListOptions = (query: Record<string, unknown>) => {
     paginate,
     page,
     limit,
+    hasExplicitSort,
     sortColumn,
     sortDirection: direction,
   };
@@ -438,7 +454,10 @@ const listAttributeReadModels = async (
   }
 
   const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(" AND ")}` : "";
-  const [countRows, rowResults] = await Promise.all([
+  const orderBySql = options.hasExplicitSort
+    ? `${options.sortColumn} ${options.sortDirection}, a.id ASC`
+    : `CASE WHEN a.scope = 'store' THEN 0 ELSE 1 END ASC, ${options.sortColumn} ${options.sortDirection}, a.id ASC`;
+  const [countRows, rowResults, summaryRows] = await Promise.all([
     sequelize.query<{ total: number }>(
       `
         SELECT COUNT(*) AS total
@@ -471,10 +490,7 @@ const listAttributeReadModels = async (
         FROM attributes a
         LEFT JOIN stores s ON s.id = a.store_id
         ${whereSql}
-        ORDER BY
-          CASE WHEN a.scope = 'store' THEN 0 ELSE 1 END ASC,
-          ${options.sortColumn} ${options.sortDirection},
-          a.id ASC
+        ORDER BY ${orderBySql}
         ${options.paginate ? "LIMIT ? OFFSET ?" : ""}
       `,
       {
@@ -485,12 +501,32 @@ const listAttributeReadModels = async (
         transaction,
       }
     ),
+    sequelize.query<{
+      total: number;
+      published: number;
+      globalCount: number;
+      storeCount: number;
+    }>(
+      `
+        SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN published = 1 THEN 1 ELSE 0 END) AS published,
+          SUM(CASE WHEN scope = 'store' THEN 0 ELSE 1 END) AS globalCount,
+          SUM(CASE WHEN scope = 'store' THEN 1 ELSE 0 END) AS storeCount
+        FROM attributes
+      `,
+      {
+        type: QueryTypes.SELECT,
+        transaction,
+      }
+    ),
   ]);
 
   const total = Number(countRows[0]?.total || 0);
   const rows = rowResults.map((row) => normalizeAttributeRow(row));
   const data = await buildAttributeReadModels(rows, transaction);
   const effectiveLimit = options.paginate ? options.limit : Math.max(total, data.length, 1);
+  const summaryRow = summaryRows[0];
 
   return {
     data,
@@ -499,6 +535,12 @@ const listAttributeReadModels = async (
       limit: effectiveLimit,
       total,
       totalPages: options.paginate ? Math.max(1, Math.ceil(total / options.limit)) : 1,
+      summary: {
+        total: Number(summaryRow?.total || 0),
+        published: Number(summaryRow?.published || 0),
+        global: Number(summaryRow?.globalCount || 0),
+        store: Number(summaryRow?.storeCount || 0),
+      },
     },
   };
 };
@@ -730,16 +772,105 @@ const syncAttributeValues = async (
   }
 };
 
+const parseCsvLines = (rawText: string): string[][] => {
+  const text = rawText.replace(/^\uFEFF/, "");
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n") {
+      row.push(cell);
+      if (row.some((entry) => entry.trim() !== "")) rows.push(row);
+      row = [];
+      cell = "";
+    } else if (ch !== "\r") {
+      cell += ch;
+    }
+  }
+  row.push(cell);
+  if (row.some((entry) => entry.trim() !== "")) rows.push(row);
+  return rows;
+};
+
+const parseAttributeCsvPayload = (rawText: string) => {
+  const rows = parseCsvLines(rawText);
+  if (rows.length < 2) {
+    throw createHttpError(400, "CSV file must include a header row and at least one data row.");
+  }
+  const headers = rows[0].map((h) => h.trim().toLowerCase().replace(/[^a-z0-9]/g, ""));
+  const idx = (aliases: string[]) => headers.findIndex((h) => aliases.includes(h));
+  const nameIdx = idx(["name", "attributename"]);
+  if (nameIdx < 0) {
+    throw createHttpError(400, "CSV file must include a 'name' column.");
+  }
+  const displayIdx = idx(["displayname", "display", "label"]);
+  const typeIdx = idx(["type", "optiontype", "inputtype"]);
+  const publishedIdx = idx(["published", "ispublished", "status"]);
+  const valuesIdx = idx(["values", "variantvalues", "options"]);
+
+  return rows.slice(1).map((cols) => {
+    const rawValues = valuesIdx >= 0 ? String(cols[valuesIdx] || "").trim() : "";
+    const values = rawValues
+      ? rawValues
+          .split(rawValues.includes("|") ? "|" : ",")
+          .map((v) => v.trim())
+          .filter(Boolean)
+      : [];
+    const rawPublished = publishedIdx >= 0 ? String(cols[publishedIdx] || "").trim().toLowerCase() : "";
+    const published =
+      rawPublished === ""
+        ? true
+        : ["true", "1", "yes", "published", "active"].includes(rawPublished);
+    return {
+      name: String(cols[nameIdx] || "").trim(),
+      displayName: displayIdx >= 0 ? String(cols[displayIdx] || "").trim() : undefined,
+      type: typeIdx >= 0 ? String(cols[typeIdx] || "").trim().toLowerCase() || "dropdown" : "dropdown",
+      published,
+      values,
+    };
+  });
+};
+
 const parseImportPayload = (req: any) => {
   if (req.file?.buffer) {
+    const rawText = req.file.buffer.toString("utf8");
+    const filename = String(req.file.originalname || "").toLowerCase();
+    const mime = String(req.file.mimetype || "").toLowerCase();
+    const looksLikeCsv =
+      filename.endsWith(".csv") ||
+      mime.includes("csv") ||
+      (!rawText.trim().startsWith("[") && !rawText.trim().startsWith("{"));
+
+    if (looksLikeCsv) {
+      return parseAttributeCsvPayload(rawText);
+    }
     try {
-      const parsed = JSON.parse(req.file.buffer.toString("utf8"));
+      const parsed = JSON.parse(rawText);
       if (Array.isArray(parsed)) return parsed;
       if (Array.isArray(parsed?.data)) return parsed.data;
       if (Array.isArray(parsed?.items)) return parsed.items;
       return parsed;
     } catch {
-      throw createHttpError(400, "Invalid JSON file.");
+      throw createHttpError(400, "Invalid JSON or CSV file.");
     }
   }
   if (Array.isArray(req.body)) return req.body;

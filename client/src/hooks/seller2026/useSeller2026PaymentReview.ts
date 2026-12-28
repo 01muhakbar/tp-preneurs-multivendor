@@ -32,7 +32,8 @@ type UseSeller2026PaymentReviewOptions = {
   canReview?: boolean;
 };
 
-const REVIEW_STATUSES = ["PENDING_CONFIRMATION", "PAID", "REJECTED"] as const;
+const AWAITING_STATUSES = new Set(["PENDING_CONFIRMATION", "UNPAID", "CREATED"]);
+const CLOSED_NEGATIVE_STATUSES = new Set(["REJECTED", "EXPIRED", "CANCELLED", "FAILED"]);
 
 const fail = (message: string) => {
   throw new Error(message);
@@ -46,9 +47,9 @@ const readDate = (value: string | undefined, endOfDay = false) => {
 
 const matchesTab = (paymentStatus: string, tab: string) => {
   if (tab === "all") return true;
-  if (tab === "awaiting") return paymentStatus === "PENDING_CONFIRMATION";
+  if (tab === "awaiting") return AWAITING_STATUSES.has(paymentStatus);
   if (tab === "approved") return paymentStatus === "PAID";
-  if (tab === "rejected") return paymentStatus === "REJECTED";
+  if (tab === "rejected") return CLOSED_NEGATIVE_STATUSES.has(paymentStatus);
   return true;
 };
 
@@ -61,12 +62,9 @@ export function useSeller2026PaymentReview(
   const enabled = Boolean(storeId) && options.enabled !== false;
   const reviewQuery = useQuery({
     queryKey: ["seller2026", "payment-review", storeId],
-    queryFn: async () =>
-      Promise.all(
-        REVIEW_STATUSES.map((status) =>
-          getSellerPaymentReviewSuborders(storeId as number | string, status)
-        )
-      ),
+    queryFn: async () => [
+      await getSellerPaymentReviewSuborders(storeId as number | string, "ALL"),
+    ],
     enabled,
     retry: false,
   });
@@ -144,27 +142,28 @@ export function useSeller2026PaymentReview(
     return {
       ...completeData,
       rows: filteredRows.slice(start, start + limit),
+      filteredRows,
       counts: {
-        awaiting: completeData.rows.filter(
-          (row) => row.paymentStatus === "PENDING_CONFIRMATION"
+        awaiting: completeData.rows.filter((row) =>
+          AWAITING_STATUSES.has(row.paymentStatus)
         ).length,
         approved: completeData.rows.filter((row) => row.paymentStatus === "PAID")
           .length,
-        rejected: completeData.rows.filter(
-          (row) => row.paymentStatus === "REJECTED"
+        rejected: completeData.rows.filter((row) =>
+          CLOSED_NEGATIVE_STATUSES.has(row.paymentStatus)
         ).length,
         all: completeData.rows.length,
       },
       summary: {
-        awaiting: completeData.rows.filter(
-          (row) => row.paymentStatus === "PENDING_CONFIRMATION"
+        awaiting: completeData.rows.filter((row) =>
+          AWAITING_STATUSES.has(row.paymentStatus)
         ).length,
         approvedToday: completeData.rows.filter(
           (row) => row.paymentStatus === "PAID" && isToday(row.reviewedAt || row.submittedAt)
         ).length,
         rejectedToday: completeData.rows.filter(
           (row) =>
-            row.paymentStatus === "REJECTED" &&
+            CLOSED_NEGATIVE_STATUSES.has(row.paymentStatus) &&
             isToday(row.reviewedAt || row.submittedAt)
         ).length,
         verifiedAmount: completeData.rows

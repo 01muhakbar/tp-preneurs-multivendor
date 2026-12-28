@@ -30,6 +30,10 @@ const normalizeSellerCoupon = (payload: any) => {
     bannerImageUrl: textOrNull(payload.bannerImageUrl),
     scopeType: "STORE",
     storeId: numberOrZero(payload.storeId),
+    usedCount: numberOrZero(payload.usedCount ?? payload.usageCount),
+    usageCount: numberOrZero(payload.usageCount ?? payload.usedCount),
+    totalDiscountGiven: numberOrZero(payload.totalDiscountGiven ?? payload.discountGiven),
+    discountGiven: numberOrZero(payload.discountGiven ?? payload.totalDiscountGiven),
     startsAt: payload.startsAt || null,
     expiresAt: payload.expiresAt || null,
     status: {
@@ -67,6 +71,17 @@ export const listSellerCoupons = async (storeId: number | string) => {
           .map((entry: any) => normalizeSellerCoupon(entry))
           .filter(Boolean)
       : [],
+    summary: data?.data?.summary
+      ? {
+          total: numberOrZero(data.data.summary.total),
+          active: numberOrZero(data.data.summary.active),
+          scheduled: numberOrZero(data.data.summary.scheduled),
+          expired: numberOrZero(data.data.summary.expired),
+          inactive: numberOrZero(data.data.summary.inactive),
+          redemptions: numberOrZero(data.data.summary.redemptions),
+          discountGiven: numberOrZero(data.data.summary.discountGiven),
+        }
+      : null,
     store: data?.data?.store
       ? {
           id: numberOrZero(data.data.store.id),
@@ -105,7 +120,33 @@ export const deleteSellerCoupon = async (
   couponId: number | string
 ) => {
   const { data } = await api.delete(`/seller/stores/${storeId}/coupons/${couponId}`);
-  return normalizeSellerCoupon(data?.data ?? null);
+  return {
+    deleted: Boolean(data?.deleted),
+    archived: Boolean(data?.archived),
+    message: textOrNull(data?.message),
+    coupon: normalizeSellerCoupon(data?.data ?? null),
+  };
+};
+
+export const importSellerCoupons = async (storeId: number | string, file: File) => {
+  const form = new FormData();
+  form.append("file", file);
+  const { data } = await api.post(`/seller/stores/${storeId}/coupons/import`, form, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return data?.data ?? data;
+};
+
+export const bulkSellerCoupons = async (
+  storeId: number | string,
+  action: "activate" | "deactivate" | "delete",
+  ids: Array<number | string>
+) => {
+  const { data } = await api.post(`/seller/stores/${storeId}/coupons/bulk`, {
+    action,
+    ids: ids.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0),
+  });
+  return data?.data ?? data;
 };
 
 export const uploadSellerCouponBannerImage = async (file: File) => {

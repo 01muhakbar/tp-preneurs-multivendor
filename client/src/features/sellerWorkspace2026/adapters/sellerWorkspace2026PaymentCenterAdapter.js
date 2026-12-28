@@ -72,44 +72,40 @@ export const fetchSellerWorkspace2026PaymentCenter = async (storeSlug) => {
       return getUnavailablePaymentCenterFallback();
     }
 
-    const [reviewsData, profileData, financeSummary] = await Promise.all([
-      getSellerPaymentReviewSuborders(storeProfile.id, "PENDING_CONFIRMATION"),
+    const [profileData, financeSummary] = await Promise.all([
       getSellerPaymentProfile(storeProfile.id).catch(() => null),
       getSellerFinanceSummary(storeProfile.id).catch(() => null)
     ]);
 
-    const paymentReviews = (reviewsData?.items || []).map(item => ({
-      id: item.payment?.id || item.suborderId,
-      paymentId: item.payment?.id,
-      orderId: item.suborderId,
-      invoiceNumber: item.payment?.internalReference || item.suborderNumber,
-      buyerName: item.buyer?.name || "Customer",
-      buyerEmail: item.buyer?.email || "",
-      buyerPhone: item.buyer?.phone || "",
-      amount: item.payment?.amount || item.totalAmount || 0,
-      method: item.payment?.paymentType || "Unknown",
-      status: mapReviewStatus(item.payment?.status || item.paymentStatus),
-      submittedAt: item.payment?.proof?.transferTime || item.payment?.proof?.createdAt || item.createdAt,
-      proofThumbnails: item.payment?.proof?.proofImageUrl ? [item.payment.proof.proofImageUrl] : [],
-      allowedActions: item.payment?.reviewActionability?.canReview ? ["APPROVE", "REJECT"] : []
-    }));
-
     const activeSnapshot = profileData?.activeSnapshot || null;
-    const payoutDestination = activeSnapshot
+    const pendingRequest = profileData?.pendingRequest || null;
+    const requestCode = String(
+      profileData?.requestStatus?.code || pendingRequest?.requestStatus || ""
+    ).toUpperCase();
+    const displayBankSource =
+      activeSnapshot?.bankName && activeSnapshot?.accountNumber
+        ? activeSnapshot
+        : pendingRequest?.bankName && pendingRequest?.accountNumber
+          ? pendingRequest
+          : null;
+    const payoutDestination = displayBankSource
       ? {
-          bankName: activeSnapshot.bankName || null,
-          accountNumber: activeSnapshot.accountNumber || null,
-          accountNumberMasked: maskAccountNumber(activeSnapshot.accountNumber),
-          accountHolderName: activeSnapshot.accountHolderName || activeSnapshot.accountName || null,
+          bankName: displayBankSource.bankName || null,
+          accountNumber: displayBankSource.accountNumber || null,
+          accountNumberMasked: maskAccountNumber(displayBankSource.accountNumber),
+          accountHolderName:
+            displayBankSource.accountHolderName || displayBankSource.accountName || null,
           label:
-            activeSnapshot.bankName && activeSnapshot.accountNumber
-              ? `${activeSnapshot.bankName} - ${maskAccountNumber(activeSnapshot.accountNumber)}`
+            displayBankSource.bankName && displayBankSource.accountNumber
+              ? `${displayBankSource.bankName} - ${maskAccountNumber(displayBankSource.accountNumber)}`
               : null,
+          isPendingSubmission: !(activeSnapshot?.isActive && activeSnapshot?.bankName),
         }
       : null;
 
     const payoutProfile = profileData ? {
       status: mapProfileStatus(profileData.requestStatus?.code || profileData.activeSnapshot?.snapshotStatus),
+      requestCode,
       readiness: profileData.readModel?.completeness?.allRequiredPresent ? "Ready" : "Missing Information",
       bankAccounts: payoutDestination?.bankName ? [{
         name: payoutDestination.accountHolderName,
@@ -126,6 +122,7 @@ export const fetchSellerWorkspace2026PaymentCenter = async (storeSlug) => {
       activationStatus: profileData.activeSnapshot?.isActive ? "Active" : "Inactive"
     } : {
       status: "Unknown",
+      requestCode: "",
       readiness: "Unknown",
       bankAccounts: [],
       primaryBank: null,
@@ -146,7 +143,7 @@ export const fetchSellerWorkspace2026PaymentCenter = async (storeSlug) => {
         status: storeProfile.status
       },
       summary: {
-        pendingReviews: paymentReviews.filter(r => r.status === "Pending Review").length,
+        pendingReviews: financeSummary?.paymentReviewCounts?.awaitingReview || 0,
         verifiedPayments: financeSummary?.suborderPaymentSummary?.paidCount || 0,
         awaitingDeliveredPayments:
           financeSummary?.eligiblePaidSubordersSummary?.waitingDeliveryCount ||
@@ -158,7 +155,7 @@ export const fetchSellerWorkspace2026PaymentCenter = async (storeSlug) => {
         nextPayoutDate: financeSummary?.eligiblePaidSubordersSummary?.nextPayoutDate || new Date().toISOString(),
         estimatedPayoutAmount: financeSummary?.eligiblePaidSubordersSummary?.estimatedPayoutAmount || 0
       },
-      paymentReviews,
+      paymentReviews: [],
       payoutProfile,
       governance: {
         adminAuditFinal: true,

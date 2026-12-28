@@ -6,6 +6,7 @@ import {
   Order,
   Payment,
   PaymentProof,
+  Shipment,
   Store,
   StorePaymentProfile,
   StorePaymentProfileRequest,
@@ -31,6 +32,7 @@ import { loadSellerWorkspaceAnalyticsSummary } from "../services/sellerWorkspace
 import { buildStoreShippingSetupReadiness } from "../services/sellerShippingSetup.service.js";
 import {
   openSellerPaymentRequestStatuses,
+  requiredStorePaymentProfileFields,
   storePaymentProfileRequestAttributes,
 } from "../services/sharedContracts/storePaymentProfileState.js";
 import { buildWithdrawalEligibilityMeta } from "../services/withdrawals/withdrawalEligibility.service.js";
@@ -91,11 +93,7 @@ const serializeSellerWorkspaceContext = (sellerAccess: any, storeRecord: any = n
   };
 };
 
-const requiredPaymentProfileFields = [
-  { key: "accountName", label: "Account name" },
-  { key: "merchantName", label: "Merchant name" },
-  { key: "qrisImageUrl", label: "QRIS image" },
-] as const;
+const requiredPaymentProfileFields = requiredStorePaymentProfileFields;
 
 const getAttr = (row: any, key: string) =>
   row?.getDataValue?.(key) ?? row?.get?.(key) ?? row?.dataValues?.[key];
@@ -396,27 +394,33 @@ const summarizeSuborders = (suborders: any[]) => {
 
 const summarizeEligiblePaidSuborders = (suborders: any[]) => {
   const paid = suborders.filter(
-    (suborder) => toUpper(getAttr(suborder, "paymentStatus"), "UNPAID") === "PAID"
+    (suborder) =>
+      toUpper(getAttr(suborder, "paymentStatus"), "UNPAID") === "PAID" &&
+      toUpper(getAttr(suborder, "fulfillmentStatus"), "UNFULFILLED") !== "CANCELLED"
   );
-  const eligibilityRows = paid.map((suborder) =>
-    buildWithdrawalEligibilityMeta({
+  const eligibilityRows = paid.map((suborder) => {
+    const parentOrder = suborder?.order ?? suborder?.get?.("order") ?? null;
+    const shipment = suborder?.shipment ?? suborder?.get?.("shipment") ?? null;
+    const deliveredAt =
+      getAttr(shipment, "updatedAt") ||
+      getAttr(suborder, "updatedAt") ||
+      getAttr(parentOrder, "updatedAt") ||
+      getAttr(suborder, "createdAt");
+
+    return buildWithdrawalEligibilityMeta({
       paymentStatus: getAttr(suborder, "paymentStatus"),
       fulfillmentStatus: getAttr(suborder, "fulfillmentStatus"),
-      orderStatus: getAttr(suborder?.order, "status"),
+      shippingStatus: getAttr(shipment, "status"),
+      returnStatus: getAttr(suborder, "returnStatus"),
+      approvedRefundAmount: getAttr(suborder, "returnApprovedRefundAmount"),
+      orderStatus: getAttr(parentOrder, "status"),
       totalAmount: getAttr(suborder, "totalAmount"),
       serviceFeeAmount: getAttr(suborder, "serviceFeeAmount"),
-    })
-  );
-  const eligible = paid.filter(
-    (suborder) =>
-      buildWithdrawalEligibilityMeta({
-        paymentStatus: getAttr(suborder, "paymentStatus"),
-        fulfillmentStatus: getAttr(suborder, "fulfillmentStatus"),
-        orderStatus: getAttr(suborder?.order, "status"),
-        totalAmount: getAttr(suborder, "totalAmount"),
-        serviceFeeAmount: getAttr(suborder, "serviceFeeAmount"),
-      }).code === "ELIGIBLE"
-  );
+      deliveredAt,
+      customerConfirmed: String(getAttr(parentOrder, "status") || "").toLowerCase() === "completed",
+    });
+  });
+  const eligible = paid.filter((_suborder, idx) => eligibilityRows[idx]?.code === "ELIGIBLE");
 
   return {
     visible: true,
@@ -861,16 +865,26 @@ router.get(
                 "orderId",
                 "suborderNumber",
                 "totalAmount",
+                "serviceFeeAmount",
                 "paymentStatus",
                 "fulfillmentStatus",
+                "returnStatus",
+                "returnApprovedRefundAmount",
                 "paidAt",
+                "updatedAt",
                 "createdAt",
               ],
               include: [
                 {
                   model: Order,
                   as: "order",
-                  attributes: ["id", "status"],
+                  attributes: ["id", "status", "updatedAt", "createdAt"],
+                  required: false,
+                },
+                {
+                  model: Shipment,
+                  as: "shipment",
+                  attributes: ["id", "status", "updatedAt", "createdAt"],
                   required: false,
                 },
               ],

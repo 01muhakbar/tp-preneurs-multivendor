@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import toast from "react-hot-toast";
 import {
+  AlertTriangle,
   Building2,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Copy,
   CreditCard,
@@ -14,7 +18,7 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
-  Upload,
+  ShieldCheck,
   Wallet,
   X,
 } from "lucide-react";
@@ -39,13 +43,13 @@ const formatDateTime = (value, isId = false) => {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
-  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-US", {
+  return new Intl.DateTimeFormat(isId ? "id-ID" : "en-GB", {
     day: "numeric",
     month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: !isId,
+    hour12: false,
   }).format(date);
 };
 
@@ -71,15 +75,32 @@ export function AdminWithdrawalsPage() {
   const isId = String(i18n.language || "").toLowerCase().startsWith("id");
 
   const [withdrawals, setWithdrawals] = useState([]);
+  const [meta, setMeta] = useState({
+    total: 0,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
+    summary: null,
+  });
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedWithdrawal, setSelectedWithdrawal] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [adminNote, setAdminNote] = useState("");
   const [proofFile, setProofFile] = useState(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState(null);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     if (!proofFile) {
@@ -91,18 +112,39 @@ export function AdminWithdrawalsPage() {
     return () => URL.revokeObjectURL(url);
   }, [proofFile]);
 
-  const fetchWithdrawals = async () => {
+  const openReviewModal = (withdrawal) => {
+    setSelectedWithdrawal(withdrawal);
+    setAdminNote(withdrawal?.adminNote || "");
+    setProofFile(null);
+    setError(null);
+  };
+
+  const closeReviewModal = () => {
+    setSelectedWithdrawal(null);
+    setAdminNote("");
+    setProofFile(null);
+  };
+
+  const fetchWithdrawals = async (targetPage = page) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await listAdminWithdrawals(1, 100, statusFilter);
+      const res = await listAdminWithdrawals(targetPage, 20, statusFilter, debouncedSearch);
       setWithdrawals(res.data || []);
+      setMeta({
+        total: Number(res.meta?.total ?? (res.data || []).length),
+        page: Number(res.meta?.page ?? targetPage),
+        limit: Number(res.meta?.limit ?? 20),
+        totalPages: Math.max(1, Number(res.meta?.totalPages ?? 1)),
+        summary: res.meta?.summary || null,
+      });
     } catch (err) {
       console.error(err);
       setError(
-        isId
-          ? "Gagal memuat daftar penarikan dana."
-          : "Failed to load withdrawals."
+        err?.response?.data?.message ||
+          (isId
+            ? "Gagal memuat daftar penarikan dana."
+            : "Failed to load withdrawals.")
       );
     } finally {
       setLoading(false);
@@ -110,15 +152,26 @@ export function AdminWithdrawalsPage() {
   };
 
   useEffect(() => {
-    fetchWithdrawals();
+    fetchWithdrawals(page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, i18n.language]);
+  }, [statusFilter, debouncedSearch, page, i18n.language]);
 
   const summary = useMemo(() => {
+    if (meta.summary) {
+      return {
+        total: Number(meta.summary.total || 0),
+        pending: Number(meta.summary.pending || 0),
+        processing: Number(meta.summary.processing || 0),
+        completed: Number(meta.summary.completed || 0),
+        rejected: Number(meta.summary.rejected || 0),
+        totalDisbursed: Number(meta.summary.totalDisbursed || 0),
+      };
+    }
     const total = withdrawals.length;
     const pending = withdrawals.filter((w) => w.status === "PENDING").length;
     const processing = withdrawals.filter((w) => w.status === "PROCESSING").length;
     const completed = withdrawals.filter((w) => w.status === "COMPLETED").length;
+    const rejected = withdrawals.filter((w) => w.status === "REJECTED").length;
     const totalDisbursed = withdrawals
       .filter((w) => w.status === "COMPLETED")
       .reduce(
@@ -126,38 +179,23 @@ export function AdminWithdrawalsPage() {
         0
       );
 
-    return { total, pending, processing, completed, totalDisbursed };
-  }, [withdrawals]);
+    return { total, pending, processing, completed, rejected, totalDisbursed };
+  }, [meta.summary, withdrawals]);
 
-  const filteredWithdrawals = useMemo(() => {
-    if (!searchQuery.trim()) return withdrawals;
-    const q = searchQuery.toLowerCase().trim();
-    return withdrawals.filter((w) => {
-      const idStr = String(w.id || "");
-      const storeName = String(w.store?.name || "").toLowerCase();
-      const storeSlug = String(w.store?.slug || "").toLowerCase();
-      const bankName = String(w.bankName || "").toLowerCase();
-      const accNum = String(w.accountNumber || "").toLowerCase();
-      const accName = String(w.accountName || "").toLowerCase();
-
-      return (
-        idStr.includes(q) ||
-        storeName.includes(q) ||
-        storeSlug.includes(q) ||
-        bankName.includes(q) ||
-        accNum.includes(q) ||
-        accName.includes(q)
-      );
-    });
-  }, [withdrawals, searchQuery]);
+  const filteredWithdrawals = withdrawals;
 
   const handleCopy = (text, label) => {
     if (!text) return;
-    navigator.clipboard.writeText(text).then(() => {
-      toast.success(
-        isId ? `${label} berhasil disalin.` : `${label} copied to clipboard.`
-      );
-    });
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        toast.success(
+          isId ? `${label} berhasil disalin.` : `${label} copied to clipboard.`
+        );
+      })
+      .catch(() => {
+        toast.error(isId ? "Gagal menyalin ke clipboard." : "Failed to copy.");
+      });
   };
 
   const handleAction = async (status) => {
@@ -166,24 +204,39 @@ export function AdminWithdrawalsPage() {
     setError(null);
 
     try {
-      let proofUrl = undefined;
+      let proofUrl = selectedWithdrawal.proofImageUrl || undefined;
 
       if (status === "COMPLETED" && proofFile) {
         const uploadRes = await uploadWithdrawalProof(selectedWithdrawal.id, proofFile);
         proofUrl = uploadRes?.data?.proofImageUrl;
       }
 
-      await updateWithdrawalStatus(selectedWithdrawal.id, status, adminNote, proofUrl);
+      const updateRes = await updateWithdrawalStatus(
+        selectedWithdrawal.id,
+        status,
+        adminNote,
+        proofUrl
+      );
       const statusMeta = getWithdrawalStatusMeta(status, { isId });
       toast.success(
         isId
           ? `Status penarikan diubah menjadi ${statusMeta.label}.`
           : `Withdrawal marked as ${statusMeta.label}.`
       );
-      setSelectedWithdrawal(null);
-      setAdminNote("");
-      setProofFile(null);
-      fetchWithdrawals();
+
+      if (status === "PROCESSING") {
+        // Keep modal open with updated PROCESSING state so Admin can immediately upload proof & Complete
+        setSelectedWithdrawal((prev) => ({
+          ...(prev || {}),
+          ...(updateRes?.data || {}),
+          store: prev?.store || updateRes?.data?.store,
+          status: "PROCESSING",
+          adminNote: adminNote.trim() || prev?.adminNote || null,
+        }));
+      } else {
+        closeReviewModal();
+      }
+      fetchWithdrawals(page);
     } catch (err) {
       const msg =
         err.response?.data?.message ||
@@ -223,7 +276,7 @@ export function AdminWithdrawalsPage() {
           <div className="withdrawals-title-text">
             <div className="withdrawals-title-row">
               <h1>{isId ? "Penarikan Dana" : "Withdrawals"}</h1>
-              <span className="withdrawals-badge-count">{withdrawals.length}</span>
+              <span className="withdrawals-badge-count">{summary.total}</span>
             </div>
             <p>
               {isId
@@ -233,11 +286,19 @@ export function AdminWithdrawalsPage() {
           </div>
         </div>
 
-        <div className="withdrawals-actions">
+        <div className="withdrawals-actions" style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <Link
+            to="/admin/online-store/payment-profiles"
+            className="withdrawals-btn"
+            title={isId ? "Buka halaman verifikasi rekening toko" : "Open store payment profile verification"}
+          >
+            <ShieldCheck size={14} />
+            {isId ? "Verifikasi Rekening Toko" : "Verify Store Accounts"}
+          </Link>
           <button
             type="button"
             className="withdrawals-btn"
-            onClick={fetchWithdrawals}
+            onClick={() => fetchWithdrawals(page)}
             disabled={loading}
             title={isId ? "Segarkan data" : "Refresh list"}
           >
@@ -246,6 +307,37 @@ export function AdminWithdrawalsPage() {
           </button>
         </div>
       </header>
+
+      {/* ERROR BANNER */}
+      {error && !selectedWithdrawal && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "12px",
+            padding: "12px 16px",
+            borderRadius: "10px",
+            background: "rgba(239, 68, 68, 0.14)",
+            border: "1px solid rgba(239, 68, 68, 0.4)",
+            color: "#fca5a5",
+            fontSize: "0.85rem",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <AlertTriangle size={16} style={{ color: "#ef4444", flexShrink: 0 }} />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            className="withdrawals-btn withdrawals-btn--sm"
+            onClick={() => fetchWithdrawals(page)}
+          >
+            <RefreshCw size={12} />
+            {isId ? "Coba Lagi" : "Retry"}
+          </button>
+        </div>
+      )}
 
       {/* METRICS SUMMARY KPI CARDS */}
       <section className="withdrawals-metrics" aria-label="Withdrawal metrics summary">
@@ -324,7 +416,10 @@ export function AdminWithdrawalsPage() {
         <div className="withdrawals-quick-chips">
           <button
             type="button"
-            onClick={() => setStatusFilter("")}
+            onClick={() => {
+              setStatusFilter("");
+              setPage(1);
+            }}
             className={`withdrawals-quick-chip ${!statusFilter ? "is-active" : ""}`}
           >
             {isId ? "Semua" : "All"}
@@ -332,7 +427,10 @@ export function AdminWithdrawalsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setStatusFilter("PENDING")}
+            onClick={() => {
+              setStatusFilter("PENDING");
+              setPage(1);
+            }}
             className={`withdrawals-quick-chip ${statusFilter === "PENDING" ? "is-active is-orange" : ""}`}
           >
             {isId ? "Menunggu" : "Pending"}
@@ -340,7 +438,10 @@ export function AdminWithdrawalsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setStatusFilter("PROCESSING")}
+            onClick={() => {
+              setStatusFilter("PROCESSING");
+              setPage(1);
+            }}
             className={`withdrawals-quick-chip ${statusFilter === "PROCESSING" ? "is-active" : ""}`}
           >
             {isId ? "Diproses" : "Processing"}
@@ -348,7 +449,10 @@ export function AdminWithdrawalsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setStatusFilter("COMPLETED")}
+            onClick={() => {
+              setStatusFilter("COMPLETED");
+              setPage(1);
+            }}
             className={`withdrawals-quick-chip ${statusFilter === "COMPLETED" ? "is-active is-green" : ""}`}
           >
             {isId ? "Selesai" : "Completed"}
@@ -356,10 +460,14 @@ export function AdminWithdrawalsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setStatusFilter("REJECTED")}
+            onClick={() => {
+              setStatusFilter("REJECTED");
+              setPage(1);
+            }}
             className={`withdrawals-quick-chip ${statusFilter === "REJECTED" ? "is-active" : ""}`}
           >
             {isId ? "Ditolak" : "Rejected"}
+            <span className="withdrawals-quick-count">{summary.rejected}</span>
           </button>
         </div>
 
@@ -387,7 +495,10 @@ export function AdminWithdrawalsPage() {
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
             className="withdrawals-select"
             aria-label={isId ? "Filter status penarikan" : "Filter withdrawal status"}
           >
@@ -405,6 +516,7 @@ export function AdminWithdrawalsPage() {
               onClick={() => {
                 setStatusFilter("");
                 setSearchQuery("");
+                setPage(1);
               }}
               className="withdrawals-btn"
               title={isId ? "Atur ulang filter" : "Reset filters"}
@@ -423,7 +535,7 @@ export function AdminWithdrawalsPage() {
             {isId ? "Menampilkan " : "Showing "}
             <strong>{filteredWithdrawals.length}</strong>
             {isId ? " dari " : " of "}
-            <strong>{withdrawals.length}</strong>
+            <strong>{meta.total}</strong>
             {isId ? " pengajuan penarikan" : " withdrawal requests"}
           </div>
         </div>
@@ -541,7 +653,7 @@ export function AdminWithdrawalsPage() {
                         <td style={{ textAlign: "right" }}>
                           <button
                             type="button"
-                            onClick={() => setSelectedWithdrawal(withdrawal)}
+                            onClick={() => openReviewModal(withdrawal)}
                             className="withdrawals-action-btn"
                             title={isId ? "Tinjau pengajuan" : "Review withdrawal"}
                           >
@@ -625,7 +737,7 @@ export function AdminWithdrawalsPage() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => setSelectedWithdrawal(withdrawal)}
+                        onClick={() => openReviewModal(withdrawal)}
                         className="withdrawals-btn withdrawals-btn--primary withdrawals-btn--sm"
                       >
                         <Eye size={13} />
@@ -636,6 +748,46 @@ export function AdminWithdrawalsPage() {
                 );
               })}
             </div>
+
+            {meta.totalPages > 1 && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "12px 18px",
+                  borderTop: "1px solid var(--withdrawals-border-subtle)",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                }}
+              >
+                <span style={{ fontSize: "0.8rem", color: "var(--withdrawals-muted)" }}>
+                  {isId
+                    ? `Halaman ${meta.page} dari ${meta.totalPages} (${meta.total} pengajuan)`
+                    : `Page ${meta.page} of ${meta.totalPages} (${meta.total} requests)`}
+                </span>
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    type="button"
+                    className="withdrawals-btn withdrawals-btn--sm"
+                    disabled={page <= 1 || loading}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    <ChevronLeft size={14} />
+                    {isId ? "Sebelumnya" : "Previous"}
+                  </button>
+                  <button
+                    type="button"
+                    className="withdrawals-btn withdrawals-btn--sm"
+                    disabled={page >= meta.totalPages || loading}
+                    onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
+                  >
+                    {isId ? "Berikutnya" : "Next"}
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+            )}
           </>
         )}
       </section>
@@ -644,7 +796,7 @@ export function AdminWithdrawalsPage() {
       {selectedWithdrawal && (
         <div
           className="withdrawals-modal-overlay"
-          onClick={() => setSelectedWithdrawal(null)}
+          onClick={closeReviewModal}
           role="dialog"
           aria-modal="true"
         >
@@ -665,7 +817,7 @@ export function AdminWithdrawalsPage() {
                     </h2>
                     <button
                       type="button"
-                      onClick={() => setSelectedWithdrawal(null)}
+                      onClick={closeReviewModal}
                       className="withdrawals-modal-close"
                       title={isId ? "Tutup" : "Close"}
                     >
@@ -947,7 +1099,7 @@ export function AdminWithdrawalsPage() {
                           disabled={
                             actionLoading ||
                             selectedWithdrawal.status !== "PROCESSING" ||
-                            !proofFile
+                            (!proofFile && !selectedWithdrawal.proofImageUrl)
                           }
                           onClick={() => handleAction("COMPLETED")}
                           className="withdrawals-btn withdrawals-btn--emerald"
@@ -957,7 +1109,7 @@ export function AdminWithdrawalsPage() {
                               ? isId
                                 ? "Ubah status ke Diproses terlebih dahulu"
                                 : "Must be in Processing status first"
-                              : !proofFile
+                              : !proofFile && !selectedWithdrawal.proofImageUrl
                               ? isId
                                 ? "Unggah bukti transfer terlebih dahulu"
                                 : "Upload transfer proof first"

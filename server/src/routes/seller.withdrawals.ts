@@ -1,9 +1,11 @@
 import express, { Request, Response } from "express";
 import requireSellerStoreAccess from "../middleware/requireSellerStoreAccess.js";
 import { StoreWithdrawal } from "../models/StoreWithdrawal.js";
+import { sellerHasPermission } from "../services/seller/resolveSellerAccess.js";
 import {
   calculateWithdrawalBalance,
   createWithdrawalRequest,
+  listWithdrawalOrderBreakdown,
   WithdrawalWorkflowError,
 } from "../services/withdrawals/withdrawalWorkflow.service.js";
 
@@ -27,17 +29,23 @@ export const listSellerWithdrawals = async (req: Request, res: Response) => {
   try {
     const storeId = toPositiveInteger(req.params.storeId);
     const page = toPositiveInteger(req.query.page, 1);
-    const limit = Math.min(toPositiveInteger(req.query.limit, 10), 50);
+    const limit = Math.min(toPositiveInteger(req.query.limit, 20), 100);
     const offset = (page - 1) * limit;
+    const sellerAccess = (req as any).sellerAccess;
+    const canRequestWithdrawal = sellerHasPermission(sellerAccess, "PAYMENT_PROFILE_EDIT");
 
-    const { count, rows } = await StoreWithdrawal.findAndCountAll({
-      where: { storeId } as any,
-      order: [["requestedAt", "DESC"]],
-      limit,
-      offset,
-    });
+    const [{ count, rows }, balance, orderBreakdown] = await Promise.all([
+      StoreWithdrawal.findAndCountAll({
+        where: { storeId } as any,
+        order: [["requestedAt", "DESC"]],
+        limit,
+        offset,
+      }),
+      calculateWithdrawalBalance(storeId),
+      listWithdrawalOrderBreakdown(storeId),
+    ]);
 
-    const balance = await calculateWithdrawalBalance(storeId);
+    const totalPages = Math.max(1, Math.ceil(Number(count || 0) / limit));
 
     return res.status(200).json({
       success: true,
@@ -46,8 +54,11 @@ export const listSellerWithdrawals = async (req: Request, res: Response) => {
         total: count,
         page,
         limit,
+        totalPages,
         balance,
         availableBalance: balance.availableBalance,
+        orderBreakdown,
+        canRequestWithdrawal,
       },
     });
   } catch (error: any) {
@@ -85,6 +96,6 @@ export const requestWithdrawal = async (req: Request, res: Response) => {
 
 const router = express.Router();
 router.get("/stores/:storeId/withdrawals", requireSellerStoreAccess(["STORE_VIEW"]), listSellerWithdrawals);
-router.post("/stores/:storeId/withdrawals", requireSellerStoreAccess(["PAYMENT_PROFILE_VIEW"]), requestWithdrawal);
+router.post("/stores/:storeId/withdrawals", requireSellerStoreAccess(["PAYMENT_PROFILE_EDIT"]), requestWithdrawal);
 
 export default router;

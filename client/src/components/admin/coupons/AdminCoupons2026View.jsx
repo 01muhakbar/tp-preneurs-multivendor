@@ -322,12 +322,85 @@ function formatDateDisplay(dateValue, isId) {
   }
 }
 
+function ExportMenu({ open, onToggle, onClose, onExport, isId, t }) {
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const handlePointerDown = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
+        onClose();
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, onClose]);
+
+  return (
+    <div className="ac26-more-actions" ref={menuRef}>
+      <ActionButton
+        icon={Download}
+        onClick={onToggle}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        {isId ? "Ekspor" : t("coupons.Export", "Export")}
+      </ActionButton>
+      {open ? (
+        <div
+          className="ac26-more-menu"
+          role="menu"
+          style={{
+            left: 0,
+            right: "auto",
+            top: "calc(100% + 4px)",
+            bottom: "auto",
+            minWidth: 168,
+            zIndex: 100,
+          }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onClose();
+              onExport?.("csv");
+            }}
+          >
+            <Download size={15} />
+            <span>{isId ? "Ekspor CSV" : "Export CSV"}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onClose();
+              onExport?.("json");
+            }}
+          >
+            <Download size={15} />
+            <span>{isId ? "Ekspor JSON" : "Export JSON"}</span>
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function AdminCoupons2026View({
   coupons,
   stats,
   meta,
   filters,
   selectedIds,
+  togglingIds = [],
   isLoading,
   isError,
   errorMessage,
@@ -351,6 +424,7 @@ export default function AdminCoupons2026View({
 
   const [openActionMenuId, setOpenActionMenuId] = useState(null);
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [viewMode, setViewMode] = useState("table");
   const [copiedCode, setCopiedCode] = useState(null);
 
@@ -411,6 +485,7 @@ export default function AdminCoupons2026View({
   };
 
   const selectedSet = useMemo(() => new Set(selectedIds || []), [selectedIds]);
+  const togglingSet = useMemo(() => new Set((togglingIds || []).map((v) => Number(v))), [togglingIds]);
   const anySelected = selectedSet.size > 0;
   const allSelected =
     safeCoupons.length > 0 && safeCoupons.every((item) => selectedSet.has(Number(item.id)));
@@ -438,9 +513,14 @@ export default function AdminCoupons2026View({
           </nav>
         </div>
         <div className="ac26-header__actions">
-          <ActionButton icon={Download} onClick={() => onExport("csv")}>
-            {isId ? "Ekspor" : t("coupons.Export", "Export")}
-          </ActionButton>
+          <ExportMenu
+            open={exportMenuOpen}
+            onToggle={() => setExportMenuOpen((open) => !open)}
+            onClose={() => setExportMenuOpen(false)}
+            onExport={onExport}
+            isId={isId}
+            t={t}
+          />
           <ActionButton icon={Upload} onClick={onImport}>
             {isId ? "Impor" : t("coupons.Import", "Import")}
           </ActionButton>
@@ -529,21 +609,21 @@ export default function AdminCoupons2026View({
         <FieldSelect
           label={isId ? "Tipe Diskon" : t("coupons.Discount Type", "Discount Type")}
           value={safeFilters.discountType || "all"}
-          onChange={(value) => onFilterChange({ discountType: value === "all" ? "" : value })}
+          onChange={(value) => onFilterChange({ discountType: value || "all" })}
           options={discountTypeOptions}
         />
 
         <FieldSelect
           label={isId ? "Cakupan" : t("coupons.Scope", "Scope")}
           value={safeFilters.scopeType || "all"}
-          onChange={(value) => onFilterChange({ scopeType: value === "all" ? "" : value })}
+          onChange={(value) => onFilterChange({ scopeType: value || "all" })}
           options={scopeOptions}
         />
 
         <FieldSelect
           label={isId ? "Status" : t("coupons.Status", "Status")}
           value={safeFilters.status || "all"}
-          onChange={(value) => onFilterChange({ status: value === "all" ? "" : value })}
+          onChange={(value) => onFilterChange({ status: value || "all" })}
           options={statusOptions}
         />
 
@@ -746,8 +826,8 @@ export default function AdminCoupons2026View({
                     </span>
                     <PublishToggle
                       checked={isActive}
-                      disabled={false}
-                      busy={false}
+                      disabled={togglingSet.has(id)}
+                      busy={togglingSet.has(id)}
                       onChange={() => onToggleActive(coupon)}
                       label={
                         isActive
@@ -928,8 +1008,8 @@ export default function AdminCoupons2026View({
                         <div className="ac26-published-cell">
                           <PublishToggle
                             checked={isActive}
-                            disabled={false}
-                            busy={false}
+                            disabled={togglingSet.has(id)}
+                            busy={togglingSet.has(id)}
                             onChange={() => onToggleActive(coupon)}
                             label={
                               isActive
@@ -1004,9 +1084,29 @@ export default function AdminCoupons2026View({
               <ChevronLeft size={18} />
             </IconButton>
             <span className="ac26-page-group">
-              <button type="button" className="is-active" disabled>
-                {safeMeta.page}
-              </button>
+              {Array.from({ length: Math.max(1, Number(safeMeta.totalPages || 1)) }, (_, idx) => idx + 1)
+                .filter((p) => {
+                  const total = Math.max(1, Number(safeMeta.totalPages || 1));
+                  if (total <= 5) return true;
+                  return p === 1 || p === total || Math.abs(p - safeMeta.page) <= 1;
+                })
+                .map((p, index, arr) => {
+                  const prev = arr[index - 1];
+                  const needsGap = prev && p - prev > 1;
+                  return (
+                    <span key={p} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      {needsGap ? <span style={{ padding: "0 4px", opacity: 0.6 }}>...</span> : null}
+                      <button
+                        type="button"
+                        className={p === safeMeta.page ? "is-active" : ""}
+                        disabled={p === safeMeta.page}
+                        onClick={() => onPageChange(p)}
+                      >
+                        {p}
+                      </button>
+                    </span>
+                  );
+                })}
             </span>
             <IconButton
               label={isId ? "Halaman berikutnya" : t("coupons.Next page", "Next page")}

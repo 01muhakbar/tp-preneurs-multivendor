@@ -1,13 +1,22 @@
 import { Op, Transaction } from "sequelize";
 import {
   Order,
+  OrderPaymentAttempt,
+  Payment,
   sequelize,
   Shipment,
+  Store,
   StoreAuditLog,
   StorePaymentProfile,
   StoreWithdrawal,
   Suborder,
+  User,
 } from "../../models/index.js";
+import {
+  createNotification,
+  createSellerNotificationsForStoreRecipients,
+  formatCompactOrderNumber,
+} from "../notification.service.js";
 import { buildWithdrawalEligibilityMeta } from "./withdrawalEligibility.service.js";
 
 export type WithdrawalStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "REJECTED";
@@ -253,6 +262,179 @@ export const calculateWithdrawalBalance = async (storeIdInput: number, options: 
   };
 };
 
+const isFixtureEmail = (email: string) => /@local\.dev$/i.test(email.trim());
+
+const resolveCleanPaymentMethodLabel = (suborder: any): string => {
+  const order = suborder?.order ?? suborder?.get?.("order") ?? null;
+  const attempts = Array.isArray(order?.paymentAttempts) ? order.paymentAttempts : [];
+  const latestAttempt = [...attempts].sort(
+    (a: any, b: any) =>
+      new Date(getAttr(b, "createdAt") || 0).getTime() -
+      new Date(getAttr(a, "createdAt") || 0).getTime()
+  )[0];
+  const payments = Array.isArray(suborder?.payments) ? suborder.payments : [];
+  const latestPayment = [...payments].sort(
+    (a: any, b: any) =>
+      new Date(getAttr(b, "createdAt") || 0).getTime() -
+      new Date(getAttr(a, "createdAt") || 0).getTime()
+  )[0];
+
+  const provider = String(
+    getAttr(latestAttempt, "provider") ||
+      getAttr(latestPayment, "paymentChannel") ||
+      getAttr(latestPayment, "paymentType") ||
+      ""
+  )
+    .trim()
+    .toUpperCase();
+
+  if (provider.includes("IPAYMU")) return "iPaymu";
+  if (provider.includes("DUITKU")) return "Duitku";
+  if (provider.includes("DIRECT")) return "Direct Pay";
+  if (provider.includes("QRIS")) return "QRIS";
+  if (provider.includes("BANK")) return "Transfer Bank";
+  return provider ? provider.replaceAll("_", " ") : "Payment Gateway";
+};
+
+export const listWithdrawalOrderBreakdown = async (storeIdInput: number) => {
+  const storeId = toPositiveInteger(storeIdInput);
+  if (!storeId) {
+    throw new WithdrawalWorkflowError(400, "INVALID_STORE_ID", "Invalid store id.");
+  }
+
+  const paidSuborders = await Suborder.findAll({
+    where: {
+      storeId,
+      paymentStatus: "PAID",
+      fulfillmentStatus: { [Op.ne]: "CANCELLED" },
+    } as any,
+    attributes: [
+      "id",
+      "orderId",
+      "suborderNumber",
+      "totalAmount",
+      "serviceFeeAmount",
+      "paymentStatus",
+      "fulfillmentStatus",
+      "returnStatus",
+      "returnApprovedRefundAmount",
+      "paidAt",
+      "updatedAt",
+      "createdAt",
+    ],
+    include: [
+      {
+        model: Order,
+        as: "order",
+        attributes: [
+          "id",
+          "invoiceNo",
+          "customerName",
+          "customerPhone",
+          "status",
+          "updatedAt",
+          "createdAt",
+        ],
+        required: false,
+        include: [
+          {
+            model: User,
+            as: "customer",
+            attributes: ["id", "name", "email"],
+            required: false,
+          },
+          {
+            model: OrderPaymentAttempt,
+            as: "paymentAttempts",
+            attributes: ["id", "provider", "status", "createdAt"],
+            required: false,
+          },
+        ],
+      },
+      {
+        model: Shipment,
+        as: "shipment",
+        attributes: ["id", "status", "updatedAt", "createdAt"],
+        required: false,
+      },
+      {
+        model: Payment,
+        as: "payments",
+        attributes: ["id", "paymentChannel", "paymentType", "paidAt", "createdAt"],
+        required: false,
+      },
+    ],
+    order: [["createdAt", "DESC"]],
+  } as any);
+
+  return paidSuborders.map((suborder: any) => {
+    const parentOrder = suborder.order ?? suborder.get?.("order") ?? null;
+    const shipment = suborder.shipment ?? suborder.get?.("shipment") ?? null;
+    const customer = parentOrder?.customer ?? parentOrder?.get?.("customer") ?? null;
+    const deliveredAt =
+      getAttr(shipment, "updatedAt") ||
+      getAttr(suborder, "updatedAt") ||
+      getAttr(parentOrder, "updatedAt") ||
+      getAttr(suborder, "createdAt");
+
+    const eligibility = buildWithdrawalEligibilityMeta({
+      paymentStatus: getAttr(suborder, "paymentStatus"),
+      fulfillmentStatus: getAttr(suborder, "fulfillmentStatus"),
+      shippingStatus: getAttr(shipment, "status"),
+      returnStatus: getAttr(suborder, "returnStatus"),
+      approvedRefundAmount: getAttr(suborder, "returnApprovedRefundAmount"),
+      orderStatus: getAttr(parentOrder, "status"),
+      totalAmount: getAttr(suborder, "totalAmount"),
+      serviceFeeAmount: getAttr(suborder, "serviceFeeAmount"),
+      deliveredAt,
+      customerConfirmed: String(getAttr(parentOrder, "status") || "").toLowerCase() === "completed",
+    });
+
+    const orderId = toPositiveInteger(getAttr(suborder, "orderId"));
+    const rawInvoiceNo = String(getAttr(parentOrder, "invoiceNo") || "").trim();
+    const orderNumber = formatCompactOrderNumber(
+      rawInvoiceNo,
+      orderId,
+      getAttr(parentOrder, "createdAt") || getAttr(suborder, "createdAt")
+    );
+    const rawBuyerEmail = String(getAttr(customer, "email") || "").trim();
+    const buyerEmail = rawBuyerEmail && !isFixtureEmail(rawBuyerEmail) ? rawBuyerEmail : "";
+    const buyerName =
+      String(getAttr(parentOrder, "customerName") || "").trim() ||
+      String(getAttr(customer, "name") || "").trim() ||
+      "Pelanggan";
+
+    return {
+      id: toPositiveInteger(getAttr(suborder, "id")),
+      suborderId: toPositiveInteger(getAttr(suborder, "id")),
+      orderId,
+      orderNumber,
+      suborderNumber: String(getAttr(suborder, "suborderNumber") || orderNumber),
+      buyerName,
+      buyerPhone: String(getAttr(parentOrder, "customerPhone") || "").trim() || null,
+      buyerEmail: buyerEmail || null,
+      paymentMethod: resolveCleanPaymentMethodLabel(suborder),
+      totalAmount: toNumber(getAttr(suborder, "totalAmount")),
+      serviceFeeAmount: toNumber(getAttr(suborder, "serviceFeeAmount")),
+      netAmount: eligibility.netAmount,
+      grossAmount: eligibility.grossAmount,
+      fulfillmentStatus: String(getAttr(suborder, "fulfillmentStatus") || "UNFULFILLED"),
+      shippingStatus: getAttr(shipment, "status") ? String(getAttr(shipment, "status")) : null,
+      returnStatus: String(getAttr(suborder, "returnStatus") || "NONE"),
+      orderStatus: String(getAttr(parentOrder, "status") || "pending"),
+      eligibility: {
+        code: eligibility.code,
+        label: eligibility.label,
+        description: eligibility.description,
+        tone: eligibility.tone,
+        isEligible: eligibility.isEligible,
+      },
+      paidAt: getAttr(suborder, "paidAt") || getAttr(suborder, "createdAt") || null,
+      createdAt: getAttr(suborder, "createdAt") || null,
+    };
+  });
+};
+
 export const createWithdrawalRequest = async ({
   storeId: storeIdInput,
   amount: amountInput,
@@ -264,11 +446,11 @@ export const createWithdrawalRequest = async ({
   if (!storeId) {
     throw new WithdrawalWorkflowError(400, "INVALID_STORE_ID", "Invalid store id.");
   }
-  if (!Number.isFinite(amount) || amount < 50000) {
-    throw new WithdrawalWorkflowError(400, "WITHDRAWAL_MINIMUM_NOT_MET", "Minimum withdrawal amount is Rp 50.000.");
+  if (!Number.isFinite(amount) || !Number.isInteger(amount) || amount < 50000) {
+    throw new WithdrawalWorkflowError(400, "WITHDRAWAL_MINIMUM_NOT_MET", "Minimum withdrawal amount is Rp 50.000 (whole Rupiah).");
   }
 
-  return sequelize.transaction(async (transaction) => {
+  const result = await sequelize.transaction(async (transaction) => {
     const balance = await calculateWithdrawalBalance(storeId, {
       transaction,
       lock: transaction.LOCK.UPDATE,
@@ -337,6 +519,29 @@ export const createWithdrawalRequest = async ({
     const updatedBalance = await calculateWithdrawalBalance(storeId, { transaction });
     return { withdrawal, balance: updatedBalance };
   });
+
+  // Non-fatal in-app notification to Admin
+  try {
+    const storeRow = await Store.findByPk(storeId, { attributes: ["id", "name", "slug"] });
+    const storeName = String(getAttr(storeRow, "name") || `Toko #${storeId}`);
+    const formattedAmt = `Rp ${new Intl.NumberFormat("id-ID").format(amount)}`;
+    await createNotification({
+      type: "WITHDRAWAL_REQUESTED",
+      title: `Pengajuan penarikan dana ${formattedAmt} dari ${storeName}`,
+      meta: {
+        withdrawalId: Number(getAttr(result.withdrawal, "id") || 0),
+        storeId,
+        storeName,
+        storeSlug: String(getAttr(storeRow, "slug") || ""),
+        amount,
+        route: "/admin/withdrawals",
+      },
+    });
+  } catch (notifyErr) {
+    console.error("[withdrawal] admin notification failed:", notifyErr);
+  }
+
+  return result;
 };
 
 export const transitionWithdrawalStatus = async ({
@@ -356,7 +561,7 @@ export const transitionWithdrawalStatus = async ({
     throw new WithdrawalWorkflowError(400, "INVALID_WITHDRAWAL_STATUS", "Invalid withdrawal status.");
   }
 
-  return sequelize.transaction(async (transaction) => {
+  const updatedWithdrawal = await sequelize.transaction(async (transaction) => {
     const withdrawal = await StoreWithdrawal.findByPk(withdrawalId, {
       transaction,
       lock: transaction.LOCK.UPDATE,
@@ -416,4 +621,47 @@ export const transitionWithdrawalStatus = async ({
 
     return withdrawal;
   });
+
+  // Non-fatal in-app notification to Seller store recipients
+  try {
+    const storeId = toPositiveInteger(getAttr(updatedWithdrawal, "storeId"));
+    if (storeId) {
+      const storeRow = await Store.findByPk(storeId, { attributes: ["id", "name", "slug"] });
+      const storeSlug = String(getAttr(storeRow, "slug") || "");
+      const withdrawalCode = `#WDR-${String(withdrawalId).padStart(4, "0")}`;
+      const formattedNet = `Rp ${new Intl.NumberFormat("id-ID").format(
+        toNumber(getAttr(updatedWithdrawal, "netTransferAmount"))
+      )}`;
+      const statusTitleMap: Record<string, string> = {
+        PROCESSING: `Penarikan ${withdrawalCode} sedang diproses Admin`,
+        COMPLETED: `Penarikan ${withdrawalCode} selesai ditransfer (${formattedNet})`,
+        REJECTED: `Penarikan ${withdrawalCode} ditolak oleh Admin`,
+      };
+      const statusMessageMap: Record<string, string> = {
+        PROCESSING: "Admin sedang menyiapkan proses transfer ke rekening toko Anda.",
+        COMPLETED: "Dana telah ditransfer dan bukti transfer sudah tersedia di halaman Penarikan Dana.",
+        REJECTED:
+          String(getAttr(updatedWithdrawal, "adminNote") || "").trim() ||
+          "Pengajuan ditolak dan saldo telah dikembalikan ke Saldo Tersedia.",
+      };
+      await createSellerNotificationsForStoreRecipients({
+        storeId,
+        type: `WITHDRAWAL_${status}`,
+        title: statusTitleMap[status] || `Status penarikan ${withdrawalCode} diperbarui`,
+        actionCode: `WITHDRAWAL_${status}`,
+        message: statusMessageMap[status] || null,
+        route: storeSlug ? `/seller/stores/${storeSlug}/withdrawals` : null,
+        meta: {
+          withdrawalId,
+          status,
+          amount: toNumber(getAttr(updatedWithdrawal, "amount")),
+          netTransferAmount: toNumber(getAttr(updatedWithdrawal, "netTransferAmount")),
+        },
+      });
+    }
+  } catch (notifyErr) {
+    console.error("[withdrawal] seller notification failed:", notifyErr);
+  }
+
+  return updatedWithdrawal;
 };

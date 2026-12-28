@@ -107,10 +107,16 @@ const tone = (value: unknown) => {
   return "slate";
 };
 
-const paymentMethodLabel = (channel: unknown, type: unknown) => {
+const paymentMethodLabel = (channel: unknown, type: unknown, display?: unknown) => {
+  const directDisplay = text(display);
+  if (directDisplay) return directDisplay;
   const normalized = text(channel || type, "Payment");
-  if (normalized.toUpperCase().includes("QRIS")) return "QRIS";
-  if (normalized.toUpperCase().includes("BANK")) return "Bank Transfer";
+  const upper = normalized.toUpperCase();
+  if (upper.includes("IPAYMU")) return "iPaymu";
+  if (upper.includes("DUITKU")) return "Duitku";
+  if (upper.includes("DIRECT")) return "Direct Pay";
+  if (upper.includes("QRIS")) return "QRIS";
+  if (upper.includes("BANK")) return "Bank Transfer";
   return normalized.replaceAll("_", " ");
 };
 
@@ -192,10 +198,12 @@ export function adaptSeller2026PaymentProof(
   const proof = payment?.proof;
   const expectedAmount = amount(payment?.amount || entry.totalAmount);
   const paidAmount = amount(proof?.transferAmount);
-  const paymentStatus = text(
+  const rawPaymentStatus = text(
     payment?.status || entry.paymentStatus,
-    "PENDING_CONFIRMATION"
+    "UNPAID"
   ).toUpperCase();
+  const paymentStatus =
+    rawPaymentStatus === "CREATED" ? "UNPAID" : rawPaymentStatus;
   const proofStatus = text(proof?.reviewStatus, "PENDING").toUpperCase();
   const buyerName = text(entry.buyer?.name, "Customer");
   const proofImageUrl = text(proof?.proofImageUrl) || null;
@@ -223,7 +231,8 @@ export function adaptSeller2026PaymentProof(
     items: Array.isArray(entry.items) ? entry.items : [],
     paymentMethod: paymentMethodLabel(
       payment?.paymentChannel,
-      payment?.paymentType
+      payment?.paymentType,
+      (entry as { paymentMethodDisplay?: string }).paymentMethodDisplay
     ),
     paymentType: text(payment?.paymentType),
     collection,
@@ -289,7 +298,7 @@ export function adaptSeller2026PaymentReview(
   payloads.forEach((payload) => {
     (payload?.items || []).forEach((entry) => {
       const row = adaptSeller2026PaymentProof(entry);
-      uniqueRows.set(String(row.paymentId), row);
+      uniqueRows.set(`suborder-${row.suborderId}`, row);
     });
   });
 

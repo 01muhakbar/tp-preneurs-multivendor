@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listSellerCoupons } from "../../api/sellerCoupons.ts";
 import {
   archiveSeller2026Coupon,
+  bulkSeller2026Coupons,
   createSeller2026Coupon,
+  importSeller2026Coupons,
   setSeller2026CouponStatus,
   updateSeller2026Coupon,
   type Seller2026CouponPayload,
@@ -92,22 +94,24 @@ export function useSeller2026Coupons(
       const matchesType = type === "all" ? true : item.type === type;
       return matchesSearch && matchesStatus && matchesType;
     });
-    const expired = coupons.filter((item) => item.status === "expired").length;
-    const inactive = coupons.filter((item) => item.status === "inactive").length;
-    const scheduled = coupons.filter((item) => item.status === "scheduled").length;
+    const allCoupons = adapted.coupons;
+    const expired = allCoupons.filter((item) => item.status === "expired").length;
+    const inactive = allCoupons.filter((item) => item.status === "inactive").length;
+    const scheduled = allCoupons.filter((item) => item.status === "scheduled").length;
 
     return {
       ...adapted,
+      allCoupons,
       coupons,
       summary: {
         ...adapted.summary,
-        total: coupons.length,
-        active: coupons.filter((item) => item.status === "active").length,
+        total: allCoupons.length,
+        active: allCoupons.filter((item) => item.status === "active").length,
         inactive,
         expired,
         scheduled,
-        archived: coupons.filter((item) => item.isArchived).length,
-        needsAttention: expired + coupons.filter((item) => item.code === "NO-CODE" || item.isPlatformCoupon).length,
+        archived: allCoupons.filter((item) => item.isArchived).length,
+        needsAttention: expired + allCoupons.filter((item) => item.code === "NO-CODE" || item.isPlatformCoupon).length,
       },
     };
   }, [
@@ -158,6 +162,32 @@ export function useSeller2026Coupons(
     },
     onSuccess: invalidateCoupons,
   });
+  const importMutation = useMutation({
+    mutationFn: async (file: File) => {
+      if (!enabled || !storeId || !canCreate) throw new Error("Coupon import is not available.");
+      const result = await importSeller2026Coupons({ storeId, file });
+      if (!result.ok) throw result.error;
+      return result.data;
+    },
+    onSuccess: invalidateCoupons,
+  });
+  const bulkMutation = useMutation({
+    mutationFn: async ({
+      action,
+      ids,
+    }: {
+      action: "activate" | "deactivate" | "delete";
+      ids: Array<number | string>;
+    }) => {
+      if (!enabled || !storeId || !canManageStatus) {
+        throw new Error("Bulk coupon action is not available.");
+      }
+      const result = await bulkSeller2026Coupons({ storeId, action, ids });
+      if (!result.ok) throw result.error;
+      return result.data;
+    },
+    onSuccess: invalidateCoupons,
+  });
 
   return {
     data,
@@ -169,12 +199,21 @@ export function useSeller2026Coupons(
     updatingId: updateMutation.isPending ? updateMutation.variables?.couponId || null : null,
     statusChangingId: statusMutation.isPending ? statusMutation.variables?.couponId || null : null,
     deletingId: archiveMutation.isPending ? archiveMutation.variables || null : null,
+    importing: importMutation.isPending,
+    bulking: bulkMutation.isPending,
     mutationError:
-      createMutation.error || updateMutation.error || statusMutation.error || archiveMutation.error,
+      createMutation.error ||
+      updateMutation.error ||
+      statusMutation.error ||
+      archiveMutation.error ||
+      importMutation.error ||
+      bulkMutation.error,
     createCoupon: createMutation.mutateAsync,
     updateCoupon: updateMutation.mutateAsync,
     changeCouponStatus: statusMutation.mutateAsync,
     deleteOrArchiveCoupon: archiveMutation.mutateAsync,
+    importCoupons: importMutation.mutateAsync,
+    bulkActionCoupons: bulkMutation.mutateAsync,
     canCreate,
     canUpdate,
     canDelete,
