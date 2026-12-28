@@ -50,6 +50,12 @@ export const IconTarget = (props) => (
   </svg>
 );
 
+export const IconZap = (props) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>
+    <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />
+  </svg>
+);
+
 export const IconUsers = (props) => (
   <svg viewBox="0 0 24 24" aria-hidden="true" {...props}>
     <circle cx="9" cy="8" r="3" />
@@ -167,7 +173,7 @@ export const ADMIN_NAVIGATION = [
     section: "Catalog",
     label: "Flash Sale",
     to: "/admin/catalog/flash-sale",
-    icon: IconTarget,
+    icon: IconZap,
     perm: "COUPONS_CRUD",
   },
   {

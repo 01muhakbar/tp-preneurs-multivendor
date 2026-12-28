@@ -35,6 +35,32 @@ function toSafeBool(value: unknown, fallback = false): boolean {
   return fallback;
 }
 
+function sanitizeHelpArticleHtml(rawHtml: string): string {
+  let html = String(rawHtml ?? "");
+  if (!html.trim()) return "";
+  html = html.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gis, "");
+  html = html.replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gis, "");
+  html = html.replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gis, "");
+  html = html.replace(/<object\b[^<]*(?:(?!<\/object>)<[^<]*)*<\/object>/gis, "");
+  html = html.replace(/<embed\b[^>]*>/gi, "");
+  html = html.replace(/\son\w+\s*=\s*"[^"]*"/gi, "");
+  html = html.replace(/\son\w+\s*=\s*'[^']*'/gi, "");
+  html = html.replace(/\son\w+\s*=\s*[^\s>]+/gi, "");
+  html = html.replace(
+    /\s(href|src)\s*=\s*"javascript:[^"]*"/gi,
+    (_m, attr) => ` ${String(attr).toLowerCase()}="#"`
+  );
+  html = html.replace(
+    /\s(href|src)\s*=\s*'javascript:[^']*'/gi,
+    (_m, attr) => ` ${String(attr).toLowerCase()}='#'`
+  );
+  html = html.replace(
+    /\s(href|src)\s*=\s*javascript:[^\s>]+/gi,
+    (_m, attr) => ` ${String(attr).toLowerCase()}="#"`
+  );
+  return html.trim();
+}
+
 // ---------------------------------------------------------------------------
 // SUMMARY
 // ---------------------------------------------------------------------------
@@ -441,8 +467,8 @@ export async function createAdminHelpArticle(req: Request, res: Response) {
     const categoryId = toSafeInt(body.categoryId, 0);
     const titleId = String(body.titleId || "").trim();
     const titleEn = String(body.titleEn || titleId).trim();
-    const contentHtmlId = String(body.contentHtmlId || "").trim();
-    const contentHtmlEn = String(body.contentHtmlEn || contentHtmlId).trim();
+    const contentHtmlId = sanitizeHelpArticleHtml(String(body.contentHtmlId || ""));
+    const contentHtmlEn = sanitizeHelpArticleHtml(String(body.contentHtmlEn || contentHtmlId));
     const slug = slugify(body.slug || titleId || titleEn);
 
     if (!categoryId || !titleId || !contentHtmlId || !slug) {
@@ -540,9 +566,13 @@ export async function updateAdminHelpArticle(req: Request, res: Response) {
     const nextTitleEn =
       body.titleEn !== undefined ? String(body.titleEn).trim() : article.titleEn;
     const nextContentHtmlId =
-      body.contentHtmlId !== undefined ? String(body.contentHtmlId).trim() : article.contentHtmlId;
+      body.contentHtmlId !== undefined
+        ? sanitizeHelpArticleHtml(String(body.contentHtmlId || ""))
+        : article.contentHtmlId;
     const nextContentHtmlEn =
-      body.contentHtmlEn !== undefined ? String(body.contentHtmlEn).trim() : article.contentHtmlEn;
+      body.contentHtmlEn !== undefined
+        ? sanitizeHelpArticleHtml(String(body.contentHtmlEn || ""))
+        : article.contentHtmlEn;
     const nextSlug =
       body.slug !== undefined ? slugify(String(body.slug)) : article.slug;
 

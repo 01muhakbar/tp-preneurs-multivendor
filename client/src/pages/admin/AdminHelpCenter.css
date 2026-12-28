@@ -1,0 +1,86 @@
+/* Scoped dark-mode protection for Help Center Admin CMS
+   Prevents MainLayout.css global `.admin-theme-dark .admin-page-shell .rounded-xl/.rounded-2xl`
+   !important rules from erasing brand button/tab/alert colors. */
+
+.hc-btn-primary,
+.admin-theme-dark .admin-page-shell .hc-btn-primary {
+  background: #fe6f05 !important;
+  border-color: #fe6f05 !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px -4px rgba(254, 111, 5, 0.35) !important;
+}
+
+.hc-btn-primary:hover:not(:disabled),
+.admin-theme-dark .admin-page-shell .hc-btn-primary:hover:not(:disabled) {
+  background: #e05e00 !important;
+  border-color: #e05e00 !important;
+}
+
+.hc-btn-navy,
+.admin-theme-dark .admin-page-shell .hc-btn-navy {
+  background: #034c85 !important;
+  border-color: #034c85 !important;
+  color: #ffffff !important;
+}
+
+.hc-btn-navy:hover:not(:disabled),
+.admin-theme-dark .admin-page-shell .hc-btn-navy:hover:not(:disabled) {
+  background: #02365e !important;
+  border-color: #02365e !important;
+}
+
+.hc-tab-active,
+.admin-theme-dark .admin-page-shell .hc-tab-active {
+  background: #034c85 !important;
+  border-color: #034c85 !important;
+  color: #ffffff !important;
+}
+
+.hc-icon-chip-active,
+.admin-theme-dark .admin-page-shell .hc-icon-chip-active {
+  background: #034c85 !important;
+  border-color: #034c85 !important;
+  color: #ffffff !important;
+}
+
+.hc-lang-pill-active,
+.admin-theme-dark .admin-page-shell .hc-lang-pill-active {
+  background: #034c85 !important;
+  color: #ffffff !important;
+}
+
+.hc-notice-success {
+  background: #ecfdf5 !important;
+  border: 1px solid #a7f3d0 !important;
+  color: #065f46 !important;
+}
+
+.admin-theme-dark .admin-page-shell .hc-notice-success {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border: 1px solid rgba(16, 185, 129, 0.45) !important;
+  color: #a7f3d0 !important;
+}
+
+.hc-notice-error {
+  background: #fef2f2 !important;
+  border: 1px solid #fecaca !important;
+  color: #991b1b !important;
+}
+
+.admin-theme-dark .admin-page-shell .hc-notice-error {
+  background: rgba(239, 68, 68, 0.15) !important;
+  border: 1px solid rgba(248, 113, 113, 0.5) !important;
+  color: #fecaca !important;
+}
+
+.hc-preview-html img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+  border: 1px solid #cbd5e1;
+  margin: 0.75rem 0;
+}
+
+.admin-theme-dark .hc-preview-html img {
+  border-color: #334155;
+}

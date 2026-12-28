@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -16,11 +17,14 @@ import {
   Mail,
   Menu,
   MessageCircle,
+  Moon,
+  RefreshCw,
   Search,
   Send,
   ShieldCheck,
   Sparkles,
   Store,
+  Sun,
   ThumbsDown,
   ThumbsUp,
   X,
@@ -33,6 +37,7 @@ import {
   submitHelpArticleFeedback,
 } from "../../api/helpCenter.ts";
 import useStoreBranding from "../../hooks/useStoreBranding.js";
+import { useTheme } from "../../theme/ThemeProvider.jsx";
 import { CANONICAL_CLIENT_LOGO_URL, getClientLogoUrl } from "../../lib/branding.js";
 import { resolveAssetUrl } from "../../lib/assetUrl.js";
 import { resolveHelpCategoryIcon } from "../../utils/helpCenterIcons.js";
@@ -57,17 +62,23 @@ const FEEDBACK_REASONS = {
 
 function sanitizeInternalAndExternalLinks(html) {
   const safe = sanitizeRichTextHtml(html || "");
-  // Keep internal app routes opening in same tab for smoother help navigation
-  return safe.replace(
-    /<a([^>]*?)href="(\/[^"]*)"([^>]*?)>/gi,
-    (_m, before, href, after) => {
-      const cleaned = `${before} ${after}`
-        .replace(/\starget\s*=\s*"[^"]*"/gi, "")
-        .replace(/\srel\s*=\s*"[^"]*"/gi, "");
-      return `<a${cleaned} href="${href}">`;
-    }
-  );
+  // Keep internal app routes opening in same tab and resolve /uploads/... image paths
+  return safe
+    .replace(
+      /<a([^>]*?)href="(\/[^"]*)"([^>]*?)>/gi,
+      (_m, before, href, after) => {
+        const cleaned = `${before} ${after}`
+          .replace(/\starget\s*=\s*"[^"]*"/gi, "")
+          .replace(/\srel\s*=\s*"[^"]*"/gi, "");
+        return `<a${cleaned} href="${href}">`;
+      }
+    )
+    .replace(/<img([^>]*?)src="(\/[^"]+)"([^>]*?)>/gi, (_m, before, src, after) => {
+      return `<img${before}src="${resolveAssetUrl(src)}" loading="lazy"${after}>`;
+    });
 }
+
+const isExternalCtaUrl = (url) => /^(https?:\/\/|mailto:|tel:)/i.test(String(url || "").trim());
 
 export default function StoreHelpCenterPage({ mode = "home" }) {
   const { slug } = useParams();
@@ -75,14 +86,22 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { lang, isId, setStoreLang } = useStorePolicyLang();
   const { branding } = useStoreBranding();
+  const { resolvedTheme, setTheme } = useTheme();
+  const isDarkTheme = resolvedTheme === "dark";
 
-  const initialQuery = searchParams.get("q") || "";
-  const [searchInput, setSearchInput] = useState(initialQuery);
-  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
+  const urlQuery = searchParams.get("q") || "";
+  const [searchInput, setSearchInput] = useState(urlQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openCategories, setOpenCategories] = useState(() => new Set());
   const searchBoxRef = useRef(null);
+
+  // Sync URL ?q= parameter into search state when clicking Home/Beranda or Back/Forward
+  useEffect(() => {
+    setSearchInput(urlQuery);
+    setDebouncedQuery(urlQuery.trim());
+  }, [urlQuery]);
 
   // Feedback widget state
   const [feedbackVote, setFeedbackVote] = useState(null); // null | true | false
@@ -124,19 +143,24 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
   const overviewQuery = useQuery({
     queryKey: ["help-center", "overview"],
     queryFn: fetchHelpCenterOverview,
-    staleTime: 60 * 1000,
+    staleTime: 15 * 1000,
+    refetchOnWindowFocus: true,
   });
 
   const categoryQuery = useQuery({
     queryKey: ["help-center", "category", slug],
     queryFn: () => fetchHelpCategoryBySlug(slug),
     enabled: mode === "category" && Boolean(slug),
+    staleTime: 15 * 1000,
+    refetchOnWindowFocus: true,
   });
 
   const articleQuery = useQuery({
     queryKey: ["help-center", "article", slug],
     queryFn: () => fetchHelpArticleBySlug(slug),
     enabled: mode === "article" && Boolean(slug),
+    staleTime: 15 * 1000,
+    refetchOnWindowFocus: true,
   });
 
   const searchQuery = useQuery({
@@ -329,7 +353,8 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                     }`}
                   />
                   <span
-                    className={`truncate text-sm font-bold ${
+                    title={catName}
+                    className={`line-clamp-2 text-sm font-bold leading-snug ${
                       isActiveCategory
                         ? "text-[#034c85] dark:text-sky-300"
                         : "text-slate-800 dark:text-slate-200"
@@ -437,6 +462,17 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
               <span>{isId ? "Portal Penjual" : "Seller Portal"}</span>
             </Link>
 
+            {/* Theme Toggle */}
+            <button
+              type="button"
+              onClick={() => setTheme(isDarkTheme ? "light" : "dark")}
+              aria-label={isId ? "Ubah tema terang/gelap" : "Toggle light/dark theme"}
+              title={isId ? "Ubah tema terang/gelap" : "Toggle light/dark theme"}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-100 text-slate-600 transition hover:border-[#034c85] hover:text-[#034c85] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:text-amber-300"
+            >
+              {isDarkTheme ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
+
             {/* Bilingual Toggle */}
             <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-extrabold dark:border-slate-700 dark:bg-slate-800">
               <button
@@ -474,8 +510,8 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
           </h1>
           <p className="mt-2 text-xs text-sky-100/90 sm:text-sm">
             {isId
-              ? "Cari panduan akun, belanja, pembayaran iPaymu, produk digital, retur, hingga buka toko Edupreneur."
-              : "Search guides for accounts, shopping, iPaymu payments, digital downloads, returns, and Edupreneur selling."}
+              ? "Cari panduan akun, belanja, pembayaran (VA, QRIS, transfer), produk digital, retur, hingga buka toko Edupreneur."
+              : "Search guides for accounts, shopping, payments (VA, QRIS, transfer), digital downloads, returns, and Edupreneur selling."}
           </p>
 
           {/* Search Box with Live Autocomplete */}
@@ -493,8 +529,8 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                   onChange={(e) => setSearchInput(e.target.value)}
                   placeholder={
                     isId
-                      ? "Cari topik... (mis. cara daftar akun, OTP, iPaymu, refund)"
-                      : "Search topics... (e.g. create account, OTP, iPaymu, refund)"
+                      ? "Cari topik... (mis. cara daftar akun, OTP, pembayaran, QRIS, refund)"
+                      : "Search topics... (e.g. create account, OTP, payment, QRIS, refund)"
                   }
                   className="w-full bg-transparent py-2.5 pl-10 pr-8 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
                 />
@@ -690,6 +726,27 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
 
             {/* VIEW B: HELP CENTER HOME */}
             {mode === "home" && !isShowingSearchResults ? (
+              overviewQuery.isError && !overviewQuery.data ? (
+                <section className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center dark:border-rose-500/30 dark:bg-rose-950/20">
+                  <AlertCircle className="mx-auto h-8 w-8 text-rose-500" />
+                  <h2 className="mt-3 text-base font-extrabold text-slate-900 dark:text-white">
+                    {isId ? "Gagal memuat Pusat Bantuan" : "Failed to load Help Center"}
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    {isId
+                      ? "Terjadi kendala jaringan saat mengambil daftar panduan terbaru."
+                      : "A network error occurred while fetching the latest help guides."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => overviewQuery.refetch()}
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#034c85] px-4 py-2 text-xs font-bold text-white hover:bg-[#02365e]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>{isId ? "Coba Lagi" : "Retry"}</span>
+                  </button>
+                </section>
+              ) : (
               <>
                 {/* Popular / Featured Articles */}
                 <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
@@ -781,6 +838,7 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                   </div>
                 </section>
               </>
+              )
             ) : null}
 
             {/* VIEW C: CATEGORY DETAIL */}
@@ -953,20 +1011,32 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                       dangerouslySetInnerHTML={{ __html: sanitizedArticleHtml }}
                     />
 
-                    {/* Optional Direct Action CTA */}
+                    {/* Optional Direct Action CTA (supports both internal routes and external URLs) */}
                     {activeArticle.ctaUrl && (isId ? activeArticle.ctaLabelId : activeArticle.ctaLabelEn) ? (
                       <div className="mt-7 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#034c85]/20 bg-[#034c85]/[0.04] px-5 py-4 dark:border-sky-500/30 dark:bg-sky-950/30">
                         <div className="flex items-center gap-2.5 text-sm font-bold text-[#034c85] dark:text-sky-200">
                           <BookOpen className="h-4 w-4 text-[#fe6f05]" />
                           <span>{isId ? "Siap melanjutkan langkah di atas?" : "Ready to take the next step?"}</span>
                         </div>
-                        <Link
-                          to={activeArticle.ctaUrl}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#fe6f05] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#e05d00]"
-                        >
-                          <span>{isId ? activeArticle.ctaLabelId : activeArticle.ctaLabelEn}</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Link>
+                        {isExternalCtaUrl(activeArticle.ctaUrl) ? (
+                          <a
+                            href={activeArticle.ctaUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#fe6f05] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#e05d00]"
+                          >
+                            <span>{isId ? activeArticle.ctaLabelId : activeArticle.ctaLabelEn}</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </a>
+                        ) : (
+                          <Link
+                            to={activeArticle.ctaUrl}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#fe6f05] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#e05d00]"
+                          >
+                            <span>{isId ? activeArticle.ctaLabelId : activeArticle.ctaLabelEn}</span>
+                            <ArrowRight className="h-3.5 w-3.5" />
+                          </Link>
+                        )}
                       </div>
                     ) : null}
 
@@ -1078,6 +1148,13 @@ export default function StoreHelpCenterPage({ mode = "home" }) {
                                 <span>{isId ? "Kirim Masukan" : "Submit Feedback"}</span>
                               </button>
                             </form>
+                          ) : null}
+                          {feedbackMutation.isError ? (
+                            <p className="mt-3 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                              {isId
+                                ? "Gagal mengirim masukan. Silakan coba lagi beberapa saat."
+                                : "Failed to submit feedback. Please try again shortly."}
+                            </p>
                           ) : null}
                         </>
                       )}

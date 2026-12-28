@@ -8,7 +8,7 @@ const POPULAR_TAGS = {
   id: [
     "Daftar Akun",
     "Verifikasi OTP",
-    "Pembayaran iPaymu",
+    "Pembayaran & QRIS",
     "Lacak Pesanan",
     "Produk Digital",
     "Retur & Refund",
@@ -17,7 +17,7 @@ const POPULAR_TAGS = {
   en: [
     "Create Account",
     "OTP Verification",
-    "iPaymu Payment",
+    "Payments & QRIS",
     "Track Order",
     "Digital Products",
     "Return & Refund",
@@ -192,18 +192,27 @@ export async function searchHelpArticles(req: Request, res: Response) {
     };
 
     if (q) {
-      const pattern = `%${q}%`;
-      whereClause[Op.or] = [
-        { titleId: { [Op.like]: pattern } },
-        { titleEn: { [Op.like]: pattern } },
-        { summaryId: { [Op.like]: pattern } },
-        { summaryEn: { [Op.like]: pattern } },
-        { tagId: { [Op.like]: pattern } },
-        { tagEn: { [Op.like]: pattern } },
-        { keywords: { [Op.like]: pattern } },
-        { contentHtmlId: { [Op.like]: pattern } },
-        { contentHtmlEn: { [Op.like]: pattern } },
-      ];
+      const normalizedPhrase = q.replace(/[&/|,]+/g, " ").replace(/\s+/g, " ").trim();
+      const tokens = normalizedPhrase
+        .split(" ")
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2);
+      const searchTerms = Array.from(new Set([q, ...(tokens.length > 1 ? tokens : [])]));
+
+      whereClause[Op.or] = searchTerms.flatMap((term) => {
+        const pattern = `%${term}%`;
+        return [
+          { titleId: { [Op.like]: pattern } },
+          { titleEn: { [Op.like]: pattern } },
+          { summaryId: { [Op.like]: pattern } },
+          { summaryEn: { [Op.like]: pattern } },
+          { tagId: { [Op.like]: pattern } },
+          { tagEn: { [Op.like]: pattern } },
+          { keywords: { [Op.like]: pattern } },
+          { contentHtmlId: { [Op.like]: pattern } },
+          { contentHtmlEn: { [Op.like]: pattern } },
+        ];
+      });
     }
 
     const items = await HelpArticle.findAll({

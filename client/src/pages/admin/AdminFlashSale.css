@@ -1,0 +1,83 @@
+/* Scoped overrides to protect Flash Sale brand controls from MainLayout.css
+   global `.admin-theme-dark .admin-page-shell .rounded-xl/.rounded-2xl` !important rules */
+
+.fs-btn-primary,
+.admin-theme-dark .admin-page-shell .fs-btn-primary {
+  background: #fe6f05 !important;
+  border-color: #fe6f05 !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px -4px rgba(254, 111, 5, 0.4) !important;
+}
+
+.fs-btn-primary:hover:not(:disabled),
+.admin-theme-dark .admin-page-shell .fs-btn-primary:hover:not(:disabled) {
+  background: #e05e00 !important;
+  border-color: #e05e00 !important;
+}
+
+.fs-btn-navy,
+.admin-theme-dark .admin-page-shell .fs-btn-navy {
+  background: #034c85 !important;
+  border-color: #034c85 !important;
+  color: #ffffff !important;
+}
+
+.fs-btn-navy:hover:not(:disabled),
+.admin-theme-dark .admin-page-shell .fs-btn-navy:hover:not(:disabled) {
+  background: #023863 !important;
+  border-color: #023863 !important;
+}
+
+.fs-unsaved-banner {
+  background: #fffbeb !important;
+  border: 1px solid #fcd34d !important;
+  color: #92400e !important;
+}
+
+.admin-theme-dark .admin-page-shell .fs-unsaved-banner {
+  background: rgba(254, 111, 5, 0.14) !important;
+  border: 1px solid rgba(254, 111, 5, 0.55) !important;
+  color: #fde68a !important;
+}
+
+.fs-mode-card {
+  position: relative;
+  border-width: 2px !important;
+  transition: all 0.2s ease;
+}
+
+.fs-mode-card.is-selected,
+.admin-theme-dark .admin-page-shell .fs-mode-card.is-selected {
+  border-color: #fe6f05 !important;
+  background: rgba(254, 111, 5, 0.12) !important;
+  box-shadow: 0 0 0 1px rgba(254, 111, 5, 0.35), 0 8px 20px -8px rgba(254, 111, 5, 0.35) !important;
+}
+
+.fs-show-all-btn.is-active,
+.admin-theme-dark .admin-page-shell .fs-show-all-btn.is-active {
+  border-color: #fe6f05 !important;
+  background: rgba(254, 111, 5, 0.15) !important;
+  color: #fe6f05 !important;
+}
+
+.fs-hero-preview,
+.admin-theme-dark .admin-page-shell .fs-hero-preview {
+  background-color: #034c85 !important;
+  background-image: var(--fs-hero-bg, linear-gradient(135deg, #034c85 0%, #012d50 100%)) !important;
+  background-size: cover !important;
+  background-position: center !important;
+  border: 1px solid rgba(56, 189, 248, 0.28) !important;
+  color: #ffffff !important;
+}
+
+.fs-lang-hint-banner {
+  background: #f0f9ff !important;
+  border: 1px solid #bae6fd !important;
+  color: #0369a1 !important;
+}
+
+.admin-theme-dark .admin-page-shell .fs-lang-hint-banner {
+  background: rgba(3, 76, 133, 0.25) !important;
+  border: 1px solid rgba(56, 189, 248, 0.4) !important;
+  color: #bae6fd !important;
+}

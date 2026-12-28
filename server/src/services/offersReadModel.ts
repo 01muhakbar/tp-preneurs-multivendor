@@ -121,7 +121,29 @@ const resolvePublicOffersCouponSelection = async (activeCouponCode: string) => {
   };
 };
 
-const hydrateCuratedFlashSaleProducts = async (productIds: number[], maxProducts: number) => {
+export const countActiveDiscountedProducts = async (): Promise<number> => {
+  try {
+    const count = await Product.count({
+      where: {
+        isPublished: true,
+        [Op.and]: [
+          sequelize.literal(
+            "Product.sale_price IS NOT NULL AND Product.sale_price > 0 AND Product.sale_price < Product.price"
+          ),
+        ],
+      } as any,
+    });
+    return Number(count || 0);
+  } catch (error) {
+    console.warn("[offersReadModel] failed to count discounted products", error);
+    return 0;
+  }
+};
+
+export const hydrateCuratedFlashSaleProducts = async (
+  productIds: number[],
+  maxProducts: number
+) => {
   if (!Array.isArray(productIds) || productIds.length === 0) return [];
   const limitedIds = productIds.slice(0, maxProducts);
 

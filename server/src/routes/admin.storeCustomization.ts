@@ -13,6 +13,10 @@ import {
   WHATSAPP_LINK_ERROR_MESSAGE,
 } from "../services/sharedContracts/storeCustomizationSanitizer.js";
 import { syncAboutUsMediaFromIndonesian } from "../services/sharedContracts/aboutUsMediaSync.js";
+import {
+  countActiveDiscountedProducts,
+  hydrateCuratedFlashSaleProducts,
+} from "../services/offersReadModel.js";
 import { isMissingUploadAsset } from "../utils/uploadAsset.js";
 
 const router = Router();
@@ -2675,6 +2679,25 @@ router.get("/", async (req, res, next) => {
           mirrorClears: false,
         });
       }
+    }
+
+    const currentFlashSale = (payload as any)?.offers?.flashSale;
+    const currentCuratedIds = Array.isArray(currentFlashSale?.productIds)
+      ? currentFlashSale.productIds
+      : [];
+    const [curatedProducts, activeDiscountedCount] = await Promise.all([
+      currentCuratedIds.length > 0
+        ? hydrateCuratedFlashSaleProducts(currentCuratedIds, 48)
+        : Promise.resolve([]),
+      countActiveDiscountedProducts(),
+    ]);
+
+    if ((payload as any)?.offers?.flashSale) {
+      (payload as any).offers.flashSale = {
+        ...(payload as any).offers.flashSale,
+        curatedProducts,
+        activeDiscountedCount,
+      };
     }
 
     return res.json({

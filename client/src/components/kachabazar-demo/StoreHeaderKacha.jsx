@@ -89,6 +89,14 @@ const getNavItems = (t) => [
 const isNavItemActive = (pathname, href) => {
   if (href === "/") return pathname === "/";
   if (href === "/shop") return pathname === "/shop" || pathname === "/search";
+  if (href === "/offers") {
+    return (
+      pathname === "/offers" ||
+      pathname.startsWith("/offers/") ||
+      pathname === "/flash-sale" ||
+      pathname.startsWith("/flash-sale/")
+    );
+  }
   return pathname === href || pathname.startsWith(`${href}/`);
 };
 
